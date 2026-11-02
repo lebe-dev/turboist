@@ -311,3 +311,39 @@ describe('isOverdue', () => {
 		expect(isOverdue('2026-04-28T20:00:00.000Z', 'UTC', now)).toBe(false);
 	});
 });
+
+// Constructing an Intl.DateTimeFormat costs far more than formatting with one,
+// and list rows format a date or two each: a week view of hundreds of tasks
+// spent ~100 ms building formatters. One per timezone and option set is enough.
+describe('formatter reuse', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it('builds a timezone formatter once and reuses it', () => {
+		const tz = 'Asia/Kolkata';
+		const now = new Date('2026-01-15T00:00:00Z');
+		const formatAll = (day: Date) => {
+			dayKeyInTz(day, tz);
+			dayStartUtcInTz('2026-03-10', tz);
+			timeKeyInTz(day, tz);
+			formatDay(day, true, tz, now);
+		};
+		// Warm every option set the loop below uses: the weekday, same-year and
+		// other-year branches of formatDay each want their own formatter.
+		for (const iso of ['2026-01-17T12:00:00Z', '2026-03-01T12:00:00Z', '2027-03-01T12:00:00Z']) {
+			formatAll(new Date(iso));
+		}
+		const ctor = vi.spyOn(Intl, 'DateTimeFormat');
+		for (let i = 0; i < 50; i++) formatAll(new Date(Date.UTC(2026, 0, 1 + i * 10, 12)));
+		expect(ctor).not.toHaveBeenCalled();
+	});
+
+	it('still answers per timezone', () => {
+		const instant = new Date('2026-05-01T22:30:00Z');
+		expect(dayKeyInTz(instant, 'UTC')).toBe('2026-05-01');
+		expect(dayKeyInTz(instant, 'Europe/Moscow')).toBe('2026-05-02');
+		expect(timeKeyInTz(instant, 'UTC')).toBe('22:30');
+		expect(timeKeyInTz(instant, 'Europe/Moscow')).toBe('01:30');
+	});
+});

@@ -1,7 +1,7 @@
 import type { CalendarEvent, ConfigResponse, DayPart } from '$lib/api/types';
 import { isCalendarReauthError } from '$lib/api/errors';
 import { calendarReauthStore } from '$lib/stores/calendarReauth.svelte';
-import { dayKeyInTz, dayStartUtcInTz, timeKeyInTz } from './format';
+import { dateTimeFormat, dayKeyInTz, dayStartUtcInTz, timeKeyInTz } from './format';
 
 export interface CalendarDayGroup {
 	dayKey: string;
@@ -117,7 +117,7 @@ function eventDayPart(
 
 function hourInTz(date: Date, tz?: string | null): number {
 	if (!tz) return date.getHours();
-	const parts = new Intl.DateTimeFormat('en-US', {
+	const parts = dateTimeFormat('en-US', {
 		hour12: false,
 		hour: '2-digit',
 		timeZone: tz
