@@ -97,8 +97,10 @@
 			return;
 		}
 		// Native: the server URL is now known, so telemetry config can be fetched.
-		// Web: already initialised from hooks.client.ts (guarded no-op).
-		await initSentry();
+		// Web: already initialised from hooks.client.ts (guarded no-op). Not awaited:
+		// telemetry is best-effort, and waiting on its config request would put one
+		// more round trip in front of every launch.
+		void initSentry();
 		authStore = createAuthStore({ baseUrl: serverUrl || undefined });
 		await authStore.bootstrap();
 		bootstrapped = true;
