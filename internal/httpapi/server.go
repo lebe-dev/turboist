@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/compress"
 	"github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/lebe-dev/turboist/internal/auth"
 	"github.com/lebe-dev/turboist/internal/config"
@@ -117,7 +118,26 @@ func NewApp(deps Deps) *fiber.App {
 	if deps.Log != nil {
 		app.Use(AccessLogMiddleware(deps.Log))
 	}
+	app.Use(compress.New(compress.Config{
+		Next:  skipCompression,
+		Level: compress.LevelBestSpeed,
+	}))
 	return app
+}
+
+// eventStreamPath is the SSE endpoint; see skipCompression.
+const eventStreamPath = "/api/v1/events"
+
+// skipCompression keeps the SSE stream out of the compressor: compression
+// buffers its output, so events would wait in the buffer instead of reaching
+// the browser as they happen. Everything else — the JSON API and the SPA's
+// assets — is compressed for clients that accept it. The SPA is used mostly
+// from a phone, and a reverse proxy in front of the server cannot be relied on
+// to do it (nginx compresses only text/html unless told otherwise).
+// The fastest level is used: the bulk of the saving comes at any level, and
+// these are dynamic responses compressed on every request.
+func skipCompression(c fiber.Ctx) bool {
+	return c.Path() == eventStreamPath
 }
 
 // RegisterRoutes wires the public endpoints and returns the authenticated API

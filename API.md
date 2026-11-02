@@ -220,9 +220,17 @@ curl -X POST "$BASE/api/v1/tasks/42/complete" \
 
 ### Conditional requests
 
-`GET /api/v1/config` carries a strong `ETag` over the body bytes. Send it back
-as `If-None-Match` and an unchanged workspace answers `304 Not Modified` with an
-empty body. The ETag changes whenever any embedded section does.
+`GET /api/v1/config` carries a weak `ETag` (`W/"…"`) over the uncompressed body
+bytes. Send it back as `If-None-Match` and an unchanged workspace answers
+`304 Not Modified` with an empty body. The ETag changes whenever any embedded
+section does. It is weak so that it survives response compression; the same tag
+without the `W/` prefix matches too.
+
+### Compression
+
+Responses are compressed (`br`, `zstd`, `gzip` or `deflate`, by the request's
+`Accept-Encoding`). The SSE stream `GET /api/v1/events` is never compressed, so
+events are not held in a compressor's buffer.
 
 ---
 
