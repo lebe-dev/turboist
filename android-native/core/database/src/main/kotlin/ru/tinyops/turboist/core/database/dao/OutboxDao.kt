@@ -112,6 +112,21 @@ abstract class OutboxDao {
         localId: Long,
     ): Boolean = isReferenced(entity, localId, OutboxState.BLOCKING)
 
+    @Query("SELECT DISTINCT entity, entityLocalId FROM outbox WHERE state IN (:states)")
+    abstract suspend fun referencedRows(states: Collection<OutboxState>): List<OutboxReference>
+
+    /**
+     * Every dirty row at once, by kind.
+     *
+     * The queue is short and a batch of incoming records is long, so a pull asks
+     * this once and answers each record from memory rather than asking the
+     * database once per record.
+     */
+    suspend fun dirtyRows(): Map<ReplicaEntityKind, Set<Long>> =
+        referencedRows(OutboxState.BLOCKING)
+            .groupBy({ it.entity }, { it.entityLocalId })
+            .mapValues { (_, ids) -> ids.toHashSet() }
+
     /** The same question asked for a whole page of incoming records at once. */
     suspend fun dirtyLocalIds(
         entity: ReplicaEntityKind,
@@ -197,3 +212,9 @@ abstract class OutboxDao {
         )
     }
 }
+
+/** One row an unsent write names: which kind of record, and which one. */
+data class OutboxReference(
+    val entity: ReplicaEntityKind,
+    val entityLocalId: Long,
+)
