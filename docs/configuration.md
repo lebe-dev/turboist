@@ -10,14 +10,15 @@ Load from `.env` if present (copy `.env.example` to get started):
 |---|---|---|
 | `BIND` | ✓ | Listen address, e.g. `0.0.0.0:8080` |
 | `BASE_URL` | ✓ | Public base URL used when building `Task.URL` |
-| `JWT_SECRET` | ✓ | Base64-encoded secret, ≥ 32 bytes |
-| `API_TOKEN_SALT` | ✓ | HMAC salt for API tokens, ≥ 32 bytes. Rotating it invalidates all existing tokens. |
+| `JWT_SECRET` | ✓ | Secret for signing JWT access tokens, >= 32 bytes. Also derives the key that encrypts stored calendar credentials. Keep stable. |
+| `API_TOKEN_SALT` | ✓ | HMAC salt for API tokens, >= 32 bytes. Rotating it invalidates all existing tokens. |
 | `LOG_LEVEL` | — | `debug\|info\|warn\|error`, default `info` |
-| `GOOGLE_CALENDAR_CLIENT_ID` | — | Google OAuth client ID for read-only calendar integration |
-| `GOOGLE_CALENDAR_CLIENT_SECRET` | — | Google OAuth client secret. Redirect URI: `<BASE_URL>/api/v1/calendars/google/callback` |
-| `CALENDAR_TOKEN_KEY` | — | Encryption key for stored calendar OAuth tokens. Defaults to `JWT_SECRET`; keep stable. |
+| `DATA_PATH` | — | Path to the SQLite database file. Default `data/turboist.db`. WAL mode is enabled, so back up the `.db`, `.db-wal` and `.db-shm` files together. |
+| `ARGON2_MEMORY_KIB` | — | Argon2id memory cost in KiB, default `19456`. Higher values make password hashing slower and more resistant to cracking. |
+| `ARGON2_TIME` | — | Argon2id iteration count, default `2`. |
+| `ARGON2_THREADS` | — | Argon2id parallelism, default `1`. |
 | `CALENDAR_CACHE_TTL` | — | Server-side TTL for the in-memory calendar event cache, as a Go duration (e.g. `30s`, `2m`). Default `10m`. Lower it to see edits made in Google Calendar sooner, at the cost of more API calls (and, on mobile, more radio wake-ups: the day/week views refetch events on every catch-up refresh). Must be positive. |
-| `TOTP_SECRET_KEY` | — | Encryption key (≥ 32 bytes) for TOTP secrets at rest. Required to enable 2FA; if empty, `/auth/totp/*` returns an error. Keep stable — rotating invalidates all enrolled secrets. |
+| `TOTP_SECRET_KEY` | — | Encryption key (≥ 32 bytes) for TOTP secrets at rest. Required to enable 2FA; if empty, `/auth/totp/*` returns an error. Keep stable - rotating invalidates all enrolled secrets. |
 | `WEBAUTHN_RP_ID` | — | Relying Party ID for passkeys. Defaults to the host of `BASE_URL`. Set it only to bind credentials to a parent domain (`example.com` while the app runs on `todo.example.com`). **Changing it invalidates every registered passkey.** |
 | `WEBAUTHN_ORIGINS` | — | Extra allowed origins for passkey ceremonies, comma-separated. The origin derived from `BASE_URL` is always allowed. Needed for the Android app, whose native origin is `android:apk-key-hash:<sha256>` rather than an HTTPS URL. |
 | `WELL_KNOWN_PATH` | — | Directory served under `/.well-known/`. Used to publish `apple-app-site-association` and `assetlinks.json`, which iOS/Android require before the native apps may use this domain's passkeys. Leave empty when a reverse proxy already serves those paths. |
@@ -34,6 +35,8 @@ Load from `.env` if present (copy `.env.example` to get started):
 | `INBOX_PROCESSING_TIMEOUT` | — | Timeout of a single model request, Go duration. Default `60s`. |
 | `LINK_TITLES_RENDERER_URL` | — | Optional "URL → Markdown" service asked for a page title when the page itself has none (see [Link titles](link-titles.md)). The link is appended, or substituted for `{url}`. Example: `https://markdown.new/`. Empty disables the fallback. The feature itself is switched on in Settings. |
 | `LINK_TITLES_RENDERER_TIMEOUT` | — | Timeout of one renderer request, Go duration. Default `30s`. |
+
+Google Calendar OAuth credentials are not configured through environment variables. The client id and secret are entered per user in **Settings → Calendars** and stored encrypted in the database with a key derived from `JWT_SECRET`; the redirect URI is `<BASE_URL>/api/v1/calendars/google/callback`.
 
 ### Sentry error reporting
 

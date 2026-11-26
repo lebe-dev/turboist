@@ -45,7 +45,8 @@ See [docs/configuration.md](docs/configuration.md) for all environment variables
 - [Installation](docs/install.md) — nginx config
 - [Upgrading](docs/upgrade.md) — how to update to a new version
 - [Configuration](docs/configuration.md) — env vars, log levels, config.yml
-- [Backend architecture](docs/architecture/backend.md) — endpoints, auth, storage, dev commands
+- [Architecture](docs/architecture/README.md) - backend, frontend, native Android, offline
+- [Backend architecture](docs/architecture/backend.md) - endpoints, auth, storage, dev commands
 - [API reference](API.md)
 - [Passkeys](docs/passkey.md) — WebAuthn sign-in, and the native app setup it needs
 - [Task relations](docs/task-relations.md) — `related` / `blocks`, and how blocking works

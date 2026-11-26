@@ -67,8 +67,8 @@ The whole data layer (cache + outbox) lives in `frontend/src/lib/offline/` and w
   (`DB_VERSION` guards the object stores). On a mismatch the cached responses are wiped
   and incompatible outbox rows are quarantined; pending ops at the current version
   survive. Bump it whenever a cached payload gains a field the new code reads
-  unconditionally — v1.15 did, when `/api/v1/config` grew `harpoon` and `taskTemplates`.
-  The cost is one cold-cache launch after upgrading.
+  unconditionally, such as a new `/api/v1/config` slice. The cost is one cold-cache launch
+  after upgrading.
 - **Semantic outbox.** A whitelisted mutation issued offline is matched to one of the three
   ops, synthesized into an optimistic response, applied to the cache (so it survives a
   restart), and enqueued (`outbox.ts`, `ops/`). The replay engine drains the queue FIFO
@@ -114,7 +114,7 @@ in the JS layer — they work on native automatically. The service worker is use
 deliver the web shell and never touches `/api/*`. See [docs/mobile.md](mobile.md) for the
 native specifics.
 
-## Known limitations (FEATURE-OFFLINE-ARCH.md §5.4)
+## Known limitations
 
 - **Safari / iOS ITP eviction.** Cache Storage and IndexedDB may be evicted after ~7 days
   of not using the site. This degrades to "needs connection", not a crash. Installing the
@@ -134,7 +134,7 @@ native specifics.
   cache holds no reverse edges, so it cannot know which tasks a just-completed task was
   blocking. Those tasks stay disabled until the next online refetch.
 
-## Offline — manual acceptance checklist (FEATURE-OFFLINE-ARCH.md §6)
+## Offline - manual acceptance checklist
 
 Automated unit/integration tests cover the internals of every scenario below
 (`frontend/src/lib/offline/*.test.ts`, `frontend/src/lib/api/client.test.ts`,
