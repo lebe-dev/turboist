@@ -86,8 +86,9 @@ type VersionResponse struct {
 // PublicConfigResponse is the body of GET /api/config: what the SPA needs
 // before anybody has signed in.
 type PublicConfigResponse struct {
-	Sentry   PublicSentryConfig   `json:"sentry"`
-	Passkeys PublicPasskeysConfig `json:"passkeys"`
+	Sentry       PublicSentryConfig       `json:"sentry"`
+	Passkeys     PublicPasskeysConfig     `json:"passkeys"`
+	Capabilities PublicCapabilitiesConfig `json:"capabilities"`
 }
 
 // PublicSentryConfig tells the SPA how to start Sentry; a blank DSN leaves it off.
@@ -100,6 +101,14 @@ type PublicSentryConfig struct {
 type PublicPasskeysConfig struct {
 	Enabled   bool `json:"enabled"`
 	Available bool `json:"available"`
+}
+
+// PublicCapabilitiesConfig advertises optional server features so a native
+// client can check support before offering them. Boolean fields are additive:
+// an absent field means the server predates the feature, and false means the
+// feature is unavailable on this instance.
+type PublicCapabilitiesConfig struct {
+	DesktopSessions bool `json:"desktopSessions"`
 }
 
 // NewApp creates a Fiber app with the custom error handler and standard middleware.
@@ -156,6 +165,9 @@ func RegisterRoutes(app *fiber.App, deps Deps) fiber.Router {
 			Passkeys: PublicPasskeysConfig{
 				Enabled:   deps.PasskeyRepo != nil,
 				Available: passkeysAvailable,
+			},
+			Capabilities: PublicCapabilitiesConfig{
+				DesktopSessions: true,
 			},
 		})
 	})

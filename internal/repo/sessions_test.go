@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -47,6 +48,30 @@ func TestSessionRepo_CreateAndGet(t *testing.T) {
 	}
 	if got.ID != s.ID {
 		t.Errorf("id: got %d, want %d", got.ID, s.ID)
+	}
+}
+
+func TestSessionRepo_ClientKindConstraint(t *testing.T) {
+	db := setupTestDB(t)
+	mustCreateUser(t, db)
+	r := NewSessionRepo(db)
+	ctx := context.Background()
+	exp := time.Now().Add(time.Hour)
+
+	kinds := []model.ClientKind{
+		model.ClientWeb, model.ClientIOS, model.ClientCLI, model.ClientAndroid, model.ClientDesktop,
+	}
+	for i, kind := range kinds {
+		if _, err := r.Create(ctx, CreateSessionParams{
+			UserID: 1, TokenHash: fmt.Sprintf("kind-%d", i), ClientKind: kind, ExpiresAt: exp,
+		}); err != nil {
+			t.Errorf("create %q: %v", kind, err)
+		}
+	}
+	if _, err := r.Create(ctx, CreateSessionParams{
+		UserID: 1, TokenHash: "kind-unknown", ClientKind: model.ClientKind("toaster"), ExpiresAt: exp,
+	}); err == nil {
+		t.Error("create with unknown client kind: got nil error, want constraint violation")
 	}
 }
 

@@ -79,7 +79,7 @@ func Test_TroikiCategory_IsValid(t *testing.T) {
 }
 
 func TestClientKindIsValid(t *testing.T) {
-	for _, c := range []ClientKind{ClientWeb, ClientIOS, ClientCLI, ClientAndroid} {
+	for _, c := range []ClientKind{ClientWeb, ClientIOS, ClientCLI, ClientAndroid, ClientDesktop} {
 		if !c.IsValid() {
 			t.Errorf("expected %q valid", c)
 		}

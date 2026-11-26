@@ -64,6 +64,21 @@ with a JWT session) and never expire. The plaintext token is returned only once.
 
 `/auth/*` is rate limited: 10 requests/minute per IP.
 
+### Client kinds
+
+`POST /auth/setup` and `POST /auth/login` require `clientKind`. Accepted values
+are `web`, `ios`, `android`, `cli` and `desktop`. Each kind has its own session
+limit and appears as such in Settings → Sessions.
+
+- `web` receives the refresh token in an HttpOnly cookie scoped to
+  `/auth/refresh`.
+- `ios`, `android`, `cli` and `desktop` receive it in the `refresh` response
+  field and send it back as `{"refresh": "..."}` on `POST /auth/refresh`.
+
+A desktop client must confirm `GET /api/config` reports
+`capabilities.desktopSessions: true` before signing in; the field is absent on
+servers that predate the desktop contract.
+
 ### Setup check
 
 There is no dedicated endpoint. A setup check sits in front of the whole

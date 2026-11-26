@@ -6627,8 +6627,15 @@ components:
         status:
           type: string
       type: object
+    HttpapiPublicCapabilitiesConfig:
+      properties:
+        desktopSessions:
+          type: boolean
+      type: object
     HttpapiPublicConfigResponse:
       properties:
+        capabilities:
+          $ref: '#/components/schemas/HttpapiPublicCapabilitiesConfig'
         passkeys:
           $ref: '#/components/schemas/HttpapiPublicPasskeysConfig'
         sentry:

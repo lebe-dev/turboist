@@ -19,6 +19,7 @@ import (
 	"github.com/lebe-dev/turboist/internal/db"
 	"github.com/lebe-dev/turboist/internal/httpapi"
 	"github.com/lebe-dev/turboist/internal/httpapi/handlers"
+	"github.com/lebe-dev/turboist/internal/model"
 	"github.com/lebe-dev/turboist/internal/repo"
 	totpsvc "github.com/lebe-dev/turboist/internal/service/totp"
 )
@@ -180,6 +181,72 @@ func TestLoginOTP_Success(t *testing.T) {
 	}
 	if ar.User.Username != "admin" {
 		t.Errorf("username: got %q, want admin", ar.User.Username)
+	}
+}
+
+// A desktop login keeps its client kind through the OTP ticket: the completed
+// session is desktop and receives the refresh token in the body, not a cookie.
+func TestLoginOTP_DesktopKeepsKindAndBodyToken(t *testing.T) {
+	env := setupOTPLoginTest(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", jsonBody(map[string]string{
+		"username":   "admin",
+		"password":   "secret123",
+		"clientKind": "desktop",
+	}))
+	req.Header.Set("Content-Type", "application/json")
+	resp, body := doReq(t, env.app, req)
+	if resp.StatusCode != 200 {
+		t.Fatalf("login: got %d; body: %s", resp.StatusCode, body)
+	}
+	var ch otpChallengeResp
+	if err := json.Unmarshal(body, &ch); err != nil {
+		t.Fatalf("parse challenge: %v", err)
+	}
+	if !ch.OTPRequired || strings.TrimSpace(ch.Ticket) == "" {
+		t.Fatalf("expected otp challenge, got %s", body)
+	}
+
+	code, err := totp.GenerateCode(env.secret, time.Now())
+	if err != nil {
+		t.Fatalf("gen code: %v", err)
+	}
+	respOTP, bodyOTP := postJSON(t, env.app, "/auth/login/otp", map[string]string{
+		"ticket": ch.Ticket,
+		"code":   code,
+	})
+	if respOTP.StatusCode != 200 {
+		t.Fatalf("otp: got %d; body: %s", respOTP.StatusCode, bodyOTP)
+	}
+	if got := respOTP.Header.Get("Set-Cookie"); got != "" {
+		t.Errorf("desktop otp login must not set a cookie, got %q", got)
+	}
+	var ar authResp
+	if err := json.Unmarshal(bodyOTP, &ar); err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if ar.Access == "" || ar.Refresh == "" {
+		t.Error("missing tokens in desktop otp login response")
+	}
+
+	session, err := env.sessions.GetByTokenHash(context.Background(), auth.HashRefreshToken(ar.Refresh))
+	if err != nil {
+		t.Fatalf("lookup session: %v", err)
+	}
+	if session.ClientKind != model.ClientDesktop {
+		t.Errorf("client kind: got %q, want desktop", session.ClientKind)
+	}
+
+	reqRefresh := httptest.NewRequest(http.MethodPost, "/auth/refresh", jsonBody(map[string]string{
+		"refresh": ar.Refresh,
+	}))
+	reqRefresh.Header.Set("Content-Type", "application/json")
+	respRefresh, bodyRefresh := doReq(t, env.app, reqRefresh)
+	if respRefresh.StatusCode != 200 {
+		t.Fatalf("refresh: got %d; body: %s", respRefresh.StatusCode, bodyRefresh)
+	}
+	if got := respRefresh.Header.Get("Set-Cookie"); got != "" {
+		t.Errorf("desktop otp refresh must not set a cookie, got %q", got)
 	}
 }
 

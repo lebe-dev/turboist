@@ -354,7 +354,8 @@ func (h *AuthHandler) refresh(c fiber.Ctx) error {
 		return httpapi.ErrAuthRateLimited()
 	}
 
-	// Cookie-first, then body.
+	// Cookie-first for the browser, then the body for native clients such as
+	// desktop, which never receive a refresh cookie.
 	token := c.Cookies(refreshCookieName)
 	if token == "" {
 		var req dto.RefreshRequest
@@ -425,6 +426,9 @@ func (h *AuthHandler) refresh(c fiber.Ctx) error {
 		return httpapi.ErrInternal("issue access token").WithCause(err)
 	}
 
+	// Web keeps its refresh token in an HttpOnly cookie. Every native client,
+	// including desktop, receives the rotated token in the body and stores it in
+	// the platform secret store instead.
 	if session.ClientKind == model.ClientWeb {
 		setRefreshCookie(c, newToken)
 	}
@@ -588,7 +592,7 @@ func validateLoginRequest(req dto.LoginRequest) *httpapi.AppError {
 		return httpapi.ErrValidation("password is required")
 	}
 	if !req.ClientKind.IsValid() {
-		return httpapi.ErrValidation("clientKind must be web, ios, android, or cli")
+		return httpapi.ErrValidation("clientKind must be web, ios, android, cli, or desktop")
 	}
 	return nil
 }

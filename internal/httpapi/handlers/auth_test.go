@@ -17,6 +17,7 @@ import (
 	"github.com/lebe-dev/turboist/internal/db"
 	"github.com/lebe-dev/turboist/internal/httpapi"
 	"github.com/lebe-dev/turboist/internal/httpapi/handlers"
+	"github.com/lebe-dev/turboist/internal/model"
 	"github.com/lebe-dev/turboist/internal/repo"
 	"golang.org/x/time/rate"
 )
@@ -126,6 +127,27 @@ func bearerHeader(token string) string {
 	return "Bearer " + token
 }
 
+// doLogin signs in with the given client kind and returns the token pair plus
+// the raw response so a test can inspect response headers.
+func doLogin(t *testing.T, env *testEnv, clientKind string) (authResp, *http.Response) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", jsonBody(map[string]string{
+		"username":   "admin",
+		"password":   "secret123",
+		"clientKind": clientKind,
+	}))
+	req.Header.Set("Content-Type", "application/json")
+	resp, body := doReq(t, env.app, req)
+	if resp.StatusCode != 200 {
+		t.Fatalf("%s login status %d, body: %s", clientKind, resp.StatusCode, body)
+	}
+	var ar authResp
+	if err := json.Unmarshal(body, &ar); err != nil {
+		t.Fatalf("parse auth resp: %v", err)
+	}
+	return ar, resp
+}
+
 // --- Tests ---
 
 func TestSetup_Success(t *testing.T) {
@@ -205,6 +227,149 @@ func TestSetup_AndroidNoCookie(t *testing.T) {
 	}
 	if ar.Refresh == "" {
 		t.Error("android setup must return refresh token in body")
+	}
+}
+
+// Desktop is a distinct client kind: it receives its refresh token in the body
+// like the other native clients, while web keeps the HttpOnly cookie.
+func TestLogin_DesktopBodyTokenWithoutCookie(t *testing.T) {
+	env := setupAuthTest(t)
+	doSetup(t, env, "cli")
+
+	ar, resp := doLogin(t, env, "desktop")
+	if ar.Access == "" || ar.Refresh == "" {
+		t.Error("missing tokens in desktop login response")
+	}
+	if got := resp.Header.Get("Set-Cookie"); got != "" {
+		t.Errorf("desktop login must not set a cookie, got %q", got)
+	}
+
+	session, err := env.sessions.GetByTokenHash(context.Background(), auth.HashRefreshToken(ar.Refresh))
+	if err != nil {
+		t.Fatalf("lookup session: %v", err)
+	}
+	if session.ClientKind != model.ClientDesktop {
+		t.Errorf("client kind: got %q, want desktop", session.ClientKind)
+	}
+}
+
+func TestClientKinds_WebIOSDesktopStayDistinct(t *testing.T) {
+	env := setupAuthTest(t)
+	doSetup(t, env, "cli")
+
+	cases := []struct {
+		kind       model.ClientKind
+		wantCookie bool
+	}{
+		{model.ClientWeb, true},
+		{model.ClientIOS, false},
+		{model.ClientDesktop, false},
+	}
+	for _, tc := range cases {
+		t.Run(string(tc.kind), func(t *testing.T) {
+			ar, resp := doLogin(t, env, string(tc.kind))
+			if gotCookie := resp.Header.Get("Set-Cookie") != ""; gotCookie != tc.wantCookie {
+				t.Errorf("cookie: got %v, want %v", gotCookie, tc.wantCookie)
+			}
+			session, err := env.sessions.GetByTokenHash(context.Background(), auth.HashRefreshToken(ar.Refresh))
+			if err != nil {
+				t.Fatalf("lookup session: %v", err)
+			}
+			if session.ClientKind != tc.kind {
+				t.Errorf("client kind: got %q, want %q", session.ClientKind, tc.kind)
+			}
+		})
+	}
+}
+
+func TestRefresh_DesktopRotatesBodyTokenWithoutCookie(t *testing.T) {
+	env := setupAuthTest(t)
+	doSetup(t, env, "cli")
+	ar, _ := doLogin(t, env, "desktop")
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/refresh", jsonBody(map[string]string{
+		"refresh": ar.Refresh,
+	}))
+	req.Header.Set("Content-Type", "application/json")
+	resp, body := doReq(t, env.app, req)
+	if resp.StatusCode != 200 {
+		t.Fatalf("refresh status: got %d; body: %s", resp.StatusCode, body)
+	}
+	if got := resp.Header.Get("Set-Cookie"); got != "" {
+		t.Errorf("desktop refresh must not set a cookie, got %q", got)
+	}
+	var rr struct {
+		Access  string `json:"access"`
+		Refresh string `json:"refresh"`
+	}
+	if err := json.Unmarshal(body, &rr); err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if rr.Access == "" || rr.Refresh == "" {
+		t.Error("missing tokens in desktop refresh response")
+	}
+	if rr.Refresh == ar.Refresh {
+		t.Error("desktop refresh token must be rotated")
+	}
+
+	// The rotated access token works for a regular request.
+	reqMe := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+	reqMe.Header.Set("Authorization", bearerHeader(rr.Access))
+	respMe, bodyMe := doReq(t, env.app, reqMe)
+	if respMe.StatusCode != 200 {
+		t.Fatalf("me with rotated access: got %d; body: %s", respMe.StatusCode, bodyMe)
+	}
+
+	// Reusing the consumed token is still treated as theft.
+	reqReuse := httptest.NewRequest(http.MethodPost, "/auth/refresh", jsonBody(map[string]string{
+		"refresh": ar.Refresh,
+	}))
+	reqReuse.Header.Set("Content-Type", "application/json")
+	respReuse, bodyReuse := doReq(t, env.app, reqReuse)
+	if respReuse.StatusCode != 401 {
+		t.Fatalf("reuse: got %d, want 401; body: %s", respReuse.StatusCode, bodyReuse)
+	}
+}
+
+func TestLogout_DesktopRevokesBodySession(t *testing.T) {
+	env := setupAuthTest(t)
+	doSetup(t, env, "cli")
+	ar, _ := doLogin(t, env, "desktop")
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/logout", nil)
+	req.Header.Set("Authorization", bearerHeader(ar.Access))
+	resp, body := doReq(t, env.app, req)
+	if resp.StatusCode != 204 {
+		t.Fatalf("logout status: got %d; body: %s", resp.StatusCode, body)
+	}
+
+	reqRefresh := httptest.NewRequest(http.MethodPost, "/auth/refresh", jsonBody(map[string]string{
+		"refresh": ar.Refresh,
+	}))
+	reqRefresh.Header.Set("Content-Type", "application/json")
+	respRefresh, bodyRefresh := doReq(t, env.app, reqRefresh)
+	if respRefresh.StatusCode != 401 {
+		t.Fatalf("refresh after logout: got %d, want 401; body: %s", respRefresh.StatusCode, bodyRefresh)
+	}
+}
+
+func TestPublicConfig_DesktopSessionsCapability(t *testing.T) {
+	e := setupAPIEnv(t)
+
+	var got struct {
+		Capabilities struct {
+			DesktopSessions bool `json:"desktopSessions"`
+		} `json:"capabilities"`
+	}
+	resp, body := doReq(t, e.app, httptest.NewRequest(http.MethodGet, "/api/config", nil))
+	if resp.StatusCode != 200 {
+		t.Fatalf("status: got %d, want 200; body: %s", resp.StatusCode, body)
+	}
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("decode: %v; body: %s", err, body)
+	}
+	if !got.Capabilities.DesktopSessions {
+		t.Error("capabilities.desktopSessions: got false, want true")
 	}
 }
 

@@ -43,7 +43,7 @@ func (h *AuthHandler) passkeyLoginBegin(c fiber.Ctx) error {
 		return httpapi.ErrValidation(msgInvalidRequestBody)
 	}
 	if !req.ClientKind.IsValid() {
-		return httpapi.ErrValidation("clientKind must be web, ios, android, or cli")
+		return httpapi.ErrValidation("clientKind must be web, ios, android, cli, or desktop")
 	}
 
 	begin, err := h.passkeys.BeginLogin(ctx)
@@ -84,7 +84,7 @@ func (h *AuthHandler) passkeyLoginFinish(c fiber.Ctx) error {
 		return httpapi.ErrValidation("credential is required")
 	}
 	if !req.ClientKind.IsValid() {
-		return httpapi.ErrValidation("clientKind must be web, ios, android, or cli")
+		return httpapi.ErrValidation("clientKind must be web, ios, android, cli, or desktop")
 	}
 
 	userID, err := h.passkeys.FinishLogin(ctx, req.CeremonyID, req.Credential)

@@ -60,7 +60,9 @@ API tokens are HMAC-SHA256 hashes of a random secret, keyed by `API_TOKEN_SALT`.
 
 ## Authentication
 
-Single-user app. First request must be `POST /auth/setup` with `{username, password, clientKind}`. Login issues a 15-minute access token and 30-day refresh token. Up to 5 concurrent sessions per client kind (`web|ios|android|cli`) - older sessions are pruned automatically. The rotating refresh token is single-use: presenting an already rotated one is treated as theft and revokes the chain.
+Single-user app. First request must be `POST /auth/setup` with `{username, password, clientKind}`. Login issues a 15-minute access token and 30-day refresh token. Up to 5 concurrent sessions per client kind (`web|ios|android|cli|desktop`) - older sessions are pruned automatically. The rotating refresh token is single-use: presenting an already rotated one is treated as theft and revokes the chain.
+
+Only `web` sessions receive the refresh token in an HttpOnly cookie; `ios`, `android`, `cli` and `desktop` receive it in the response body and store it themselves. `GET /api/config` advertises `capabilities.desktopSessions` so a desktop client can detect an older server before attempting sign-in.
 
 Sign-in endpoints are rate-limited per IP (10 requests per minute) by `auth.IPLimiter`.
 
