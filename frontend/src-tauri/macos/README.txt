@@ -8,7 +8,24 @@ focused.
 ## Build
 
 ```sh
-# 1. package the shell as usual
+# local arm64 app: Svelte bundle, extension embedded, signed and verified
+just desktop-build
+
+# checks
+just desktop-lint
+just desktop-test
+```
+
+`just desktop-build` stamps the root `VERSION` into the app for the duration of
+the build, signs with the first local Apple Development identity (override with
+`TURBOIST_DESKTOP_SIGN_IDENTITY`), and verifies the result with
+`scripts/verify-app.sh`. It does not enable the extension in the Share menu; add
+`--enable` to `build-share.sh` for a manual system Share check.
+
+The pieces can still be run by hand:
+
+```sh
+# 1. package the shell
 cd frontend
 yarn tauri build --target aarch64-apple-darwin
 
@@ -18,6 +35,9 @@ frontend/src-tauri/macos/build-share.sh \
   --identity "Developer ID Application: ... (TEAMID)" \
   --enable
 ```
+
+Swift sources are formatted with `swift-format` using `.swift-format` in this
+directory; `just desktop-lint` runs it in strict mode.
 
 For a local Apple Development identity the same command works without a
 provisioning profile. App Groups on macOS require a team-prefixed group, so the

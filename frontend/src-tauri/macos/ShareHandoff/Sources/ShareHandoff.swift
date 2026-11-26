@@ -122,8 +122,7 @@ public struct SharedDraftPayload: Codable, Equatable, Sendable {
 
     public static func normalized(_ value: String?) -> String? {
         guard let value else { return nil }
-        let trimmed = value
-            .replacingOccurrences(of: "\r\n", with: "\n")
+        let trimmed = value.replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
@@ -503,9 +502,10 @@ public final class ShareHandoffConsumer {
 
     private func deliveredIdentifiers() -> Set<String> {
         let files = (try? envelopeFiles(in: paths.delivered)) ?? []
-        return Set(files.compactMap {
+        let identifiers = files.compactMap {
             ShareHandoffCodec.identifier(fromFileName: $0.lastPathComponent)
-        })
+        }
+        return Set(identifiers)
     }
 
     private func recoverStale() throws {
@@ -599,18 +599,20 @@ public final class ShareHandoffConsumer {
             includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
             options: [.skipsHiddenFiles]
         )
-        return files
-            .filter { $0.pathExtension == "json" }
-            .sorted { left, right in
-                let leftDate = (try? left.resourceValues(forKeys: [.contentModificationDateKey])
-                    .contentModificationDate) ?? .distantPast
-                let rightDate = (try? right.resourceValues(forKeys: [.contentModificationDateKey])
-                    .contentModificationDate) ?? .distantPast
-                if leftDate == rightDate {
-                    return left.lastPathComponent < right.lastPathComponent
-                }
-                return leftDate < rightDate
+        let jsonFiles = files.filter { $0.pathExtension == "json" }
+        return jsonFiles.sorted { left, right in
+            let leftDate = modificationDate(left)
+            let rightDate = modificationDate(right)
+            if leftDate == rightDate {
+                return left.lastPathComponent < right.lastPathComponent
             }
+            return leftDate < rightDate
+        }
+    }
+
+    private func modificationDate(_ url: URL) -> Date {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+            ?? .distantPast
     }
 
     private func envelopeClaims() throws -> [String] {

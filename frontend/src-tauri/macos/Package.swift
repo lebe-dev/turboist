@@ -13,6 +13,6 @@ let package = Package(
             name: "ShareHandoffTests",
             dependencies: ["ShareHandoff"],
             path: "ShareHandoff/Tests"
-        )
+        ),
     ]
 )

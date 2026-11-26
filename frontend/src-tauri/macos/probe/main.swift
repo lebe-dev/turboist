@@ -83,7 +83,7 @@ case "activate":
     case "both":
         items = [
             URL(string: "https://example.com/t02?utm_source=probe")!,
-            "Synthetic page title from the T02 probe"
+            "Synthetic page title from the T02 probe",
         ]
     default:
         items = [URL(string: "https://example.com/t02?utm_source=probe")!]
