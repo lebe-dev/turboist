@@ -8,6 +8,7 @@ import {
 	quickAddSuggestionText,
 	splitQuickAddTitles,
 	suggestAutoLabelNames,
+	withSourceLinkInDescription,
 	type QuickAddDraft
 } from './quickAddDraft';
 
@@ -348,5 +349,28 @@ describe('buildQuickAddSubmissions', () => {
 
 	it('returns no submissions for an empty title', () => {
 		expect(buildQuickAddSubmissions(draft({ title: '  ' }), options)).toEqual([]);
+	});
+});
+
+describe('withSourceLinkInDescription', () => {
+	const link = 'https://example.com/a';
+
+	it('appends the link once when an edited description lost it', () => {
+		const draft = createQuickAddDraft({ url: link });
+		draft.description = 'My own notes';
+		const once = withSourceLinkInDescription(draft);
+		expect(once.description).toBe(`My own notes\n\n${link}`);
+		expect(withSourceLinkInDescription(once).description).toBe(once.description);
+	});
+
+	it('keeps a description that already contains the link', () => {
+		const draft = createQuickAddDraft({ url: link });
+		draft.description = `My notes ${link}`;
+		expect(withSourceLinkInDescription(draft)).toEqual(draft);
+	});
+
+	it('does not change a draft without a link', () => {
+		const draft = createQuickAddDraft({ title: 'Plain task' });
+		expect(withSourceLinkInDescription(draft)).toEqual(draft);
 	});
 });

@@ -17,9 +17,12 @@
 	import { loadServerUrl, normalizeServerUrl } from '$lib/native/serverUrl';
 	import { tauriDesktopIpc } from '$lib/native/desktopIpc';
 	import { tauriQuickAddIpc } from '$lib/native/quickAddIpc';
+	import { tauriShareIpc } from '$lib/native/shareIpc';
 	import { connectPanel, type PanelConnection } from '$lib/desktop/panelConnection';
 	import { createQuickAddPanel } from '$lib/desktop/quickAddPanel.svelte';
 	import { createPanelSaver } from '$lib/desktop/quickAddPanel';
+	import { createShareCapture } from '$lib/desktop/shareCapture';
+	import { createShareInbox } from '$lib/desktop/shareInbox';
 	import { quickAddSuggestionText } from '$lib/utils/quickAddDraft';
 	import { resolveProjectSuggestion } from '$lib/utils/projectSuggestions';
 	import { kickReplay } from '$lib/offline';
@@ -48,6 +51,8 @@
 		onQueued: () => kickReplay()
 	});
 
+	const shareInbox = createShareInbox();
+
 	const panel = createQuickAddPanel({
 		readClipboard: () => tauriQuickAddIpc.readClipboard(),
 		save: saveDraft,
@@ -58,10 +63,26 @@
 				if (!connection) throw new Error('quick add panel is not connected');
 				return linkPreview.preview(connection.client, url);
 			}
+		},
+		shares: {
+			saved: (identifier) => shareInbox.remove(identifier),
+			dismissed: (identifier) => shareInbox.remove(identifier),
+			next: () => shareInbox.first()
 		}
 	});
 
-	const projects = $derived(projectsStore.items.filter((project) => project.status !== 'completed'));
+	// The panel window is the only Share consumer. The queue survives a quit;
+	// the shell keeps each envelope claimed until this controller acknowledges it.
+	const shareCapture = createShareCapture({
+		ipc: tauriShareIpc,
+		inbox: shareInbox,
+		offer: (record) => panel.receiveShared(record),
+		onError: (error) => console.warn('quick-add panel: share handoff failed', error)
+	});
+
+	const projects = $derived(
+		projectsStore.items.filter((project) => project.status !== 'completed')
+	);
 	const destination = $derived(
 		resolveProjectSuggestion(
 			appSettingsStore.projectSuggestions,
@@ -154,6 +175,9 @@
 		if (opening) return;
 		opening = true;
 		try {
+			// A Share may have arrived while the panel was hidden; claim it before
+			// the user sees the draft. This never opens or resets the panel.
+			void shareCapture.sync();
 			const paste = await tauriQuickAddIpc.takePaste();
 			const ready = await ensureConnection();
 			await tick();
@@ -231,8 +255,17 @@
 	onMount(() => {
 		let disposed = false;
 		let stop: (() => void) | null = null;
+		let stopShare: (() => void) | null = null;
 		void (async () => {
 			try {
+				// Restore what a previous run already accepted but the user has not
+				// acted on. This runs while the window is hidden, so a Share never
+				// needs the main window or a visible panel.
+				for (const record of shareInbox.list()) panel.receiveShared(record);
+				stopShare = await tauriShareIpc.listen(() => {
+					void shareCapture.sync();
+				});
+				void shareCapture.sync();
 				stop = await tauriQuickAddIpc.listenOpen(() => {
 					void openFlow();
 				});
@@ -247,6 +280,7 @@
 		return () => {
 			disposed = true;
 			stop?.();
+			stopShare?.();
 		};
 	});
 </script>
@@ -358,6 +392,24 @@
 					>
 						{$t('quickAddPanel.keepDraft')}
 					</button>
+				{:else if notice.kind === 'shareChoice'}
+					<span class="flex-1">{$t('quickAddPanel.shareNeedsChoice')}</span>
+					<button
+						type="button"
+						onclick={() => panel.replaceWithShared()}
+						class="rounded border border-border px-2 py-0.5 font-medium text-foreground transition-colors hover:bg-accent"
+						data-testid="quick-add-panel-use-share"
+					>
+						{$t('quickAddPanel.useShared')}
+					</button>
+					<button
+						type="button"
+						onclick={() => panel.keepShared()}
+						class="rounded px-2 py-0.5 font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						data-testid="quick-add-panel-keep-share"
+					>
+						{$t('quickAddPanel.keepDraft')}
+					</button>
 				{/if}
 			</div>
 		{/if}
@@ -407,7 +459,7 @@
 				type="button"
 				onclick={() => void panel.submit()}
 				disabled={panel.busy || !panel.hasContent}
-				class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+				class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50"
 				data-testid="quick-add-panel-submit"
 			>
 				<PlusIcon class="size-3.5" weight="bold" />

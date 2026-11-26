@@ -3,6 +3,7 @@ import type { LinkPreviewResponse } from '$lib/api/types';
 import {
 	applyQuickAddMetadata,
 	createQuickAddDraft,
+	withSourceLinkInDescription,
 	type QuickAddDraft
 } from '$lib/utils/quickAddDraft';
 import {
@@ -12,11 +13,13 @@ import {
 	type ClipboardPayload
 } from './quickAddPanel';
 import { createLinkPreviewScheduler, requestedPreviewUrl } from './linkPreview';
+import type { SharedDraftRecord } from './shareInbox';
 
 export type PanelNotice =
 	| { kind: 'empty' }
 	| { kind: 'unsupported' }
 	| { kind: 'choice' }
+	| { kind: 'shareChoice' }
 	| { kind: 'emptyDraft' }
 	| { kind: 'queued' }
 	| { kind: 'error'; code: string };
@@ -39,6 +42,16 @@ export interface PanelPreviewOptions {
 	debounceMs?: number;
 }
 
+/** Share queue callbacks supplied by the panel window. */
+export interface PanelShareOptions {
+	/** Remove a record after its draft was saved. */
+	saved: (identifier: string) => void | Promise<void>;
+	/** Remove a record the user chose not to replace their draft with. */
+	dismissed: (identifier: string) => void | Promise<void>;
+	/** Next durable share record to show after one is consumed. */
+	next: () => SharedDraftRecord | null;
+}
+
 export interface QuickAddPanelOptions {
 	/** One-shot clipboard read supplied by the shell. */
 	readClipboard: () => Promise<ClipboardPayload>;
@@ -46,6 +59,8 @@ export interface QuickAddPanelOptions {
 	hide: () => Promise<void> | void;
 	/** Metadata preview for a bare eligible link. Absent leaves capture offline-only. */
 	preview?: PanelPreviewOptions;
+	/** Durable Share queue. Absent disables the Share handoff. */
+	shares?: PanelShareOptions;
 }
 
 /**
@@ -62,6 +77,10 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 	let pendingText = $state<string | null>(null);
 	let busy = $state(false);
 	let touched = $state<PanelTouched>({ title: false, description: false });
+	// Share drafts that arrived while another draft was on screen.
+	let shareQueue = $state<SharedDraftRecord[]>([]);
+	// The share envelope the visible draft came from, if any.
+	let activeShareId = $state<string | null>(null);
 
 	/**
 	 * Preview fills only untouched fields and only while the draft still shows
@@ -96,6 +115,68 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 		notice = null;
 		pendingText = null;
 		touched = { title: false, description: false };
+		activeShareId = null;
+	}
+
+	function settleShare(persist: void | Promise<void>): void {
+		Promise.resolve(persist).catch(() => {
+			// A failed queue write must not break capture; the record stays
+			// pending and is offered again on the next launch.
+		});
+	}
+
+	function loadShared(record: SharedDraftRecord): void {
+		previewer?.cancel();
+		draft = {
+			...createQuickAddDraft(),
+			title: record.title,
+			description: record.description,
+			url: record.url
+		};
+		touched = { title: false, description: false };
+		pendingText = null;
+		notice = null;
+		activeShareId = record.id;
+		shareQueue = shareQueue.filter((item) => item.id !== record.id);
+		syncPreview();
+	}
+
+	/**
+	 * Offer a durable Share draft. The active draft is never replaced without an
+	 * explicit choice: the new record is queued and the notice asks the user.
+	 */
+	function receiveShared(record: SharedDraftRecord): void {
+		if (activeShareId === record.id || shareQueue.some((item) => item.id === record.id)) return;
+		if (!hasDraftContent(draft)) {
+			loadShared(record);
+			return;
+		}
+		shareQueue = [...shareQueue, record];
+		notice = { kind: 'shareChoice' };
+	}
+
+	/** Replace the visible draft with the oldest queued Share. */
+	function replaceWithShared(): void {
+		const record = shareQueue[0];
+		if (!record) return;
+		const previous = activeShareId;
+		loadShared(record);
+		if (previous) settleShare(options.shares?.dismissed(previous));
+	}
+
+	/** Keep the visible draft and drop the oldest queued Share. */
+	function keepShared(): void {
+		const record = shareQueue[0];
+		if (!record) return;
+		shareQueue = shareQueue.slice(1);
+		if (shareQueue.length === 0) notice = null;
+		settleShare(options.shares?.dismissed(record.id));
+	}
+
+	/** Reveal the next durable Share after the previous one was consumed. */
+	function loadNextShared(): void {
+		const next = shareQueue[0] ?? options.shares?.next() ?? null;
+		if (next) loadShared(next);
 	}
 
 	function setTitle(value: string): void {
@@ -122,10 +203,13 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 			return;
 		}
 		if (plan.kind === 'apply') {
+			const previous = activeShareId;
 			draft = plan.draft;
 			touched = { title: false, description: false };
 			pendingText = null;
 			notice = null;
+			activeShareId = null;
+			if (previous) settleShare(options.shares?.dismissed(previous));
 			syncPreview();
 			return;
 		}
@@ -148,10 +232,13 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 	/** Apply the preserved clipboard text after an explicit "Replace draft". */
 	function replaceWithPending(): void {
 		if (pendingText === null) return;
+		const previous = activeShareId;
 		draft = applyClipboardText(draft, pendingText);
 		touched = { title: false, description: false };
 		pendingText = null;
 		notice = null;
+		activeShareId = null;
+		if (previous) settleShare(options.shares?.dismissed(previous));
 		syncPreview();
 	}
 
@@ -171,14 +258,30 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 		previewer?.cancel();
 		busy = true;
 		notice = null;
+		const savedShareId = activeShareId;
 		try {
-			const result = await options.save(draft);
+			// An edited description keeps the user's text; make sure the source
+			// link still reaches the payload. An untouched description is left to
+			// the preview and the post-save server fallback.
+			const outgoing = touched.description ? withSourceLinkInDescription(draft) : draft;
+			const result = await options.save(outgoing);
 			if (result.count === 0) {
 				notice = { kind: 'emptyDraft' };
 				return;
 			}
+			let consumed = true;
+			if (savedShareId) {
+				try {
+					await options.shares?.saved(savedShareId);
+				} catch {
+					// The record stays pending; do not reveal another share and
+					// risk the same draft twice.
+					consumed = false;
+				}
+			}
 			reset();
 			await options.hide();
+			if (consumed) loadNextShared();
 		} catch (error) {
 			notice = { kind: 'error', code: errorCode(error) };
 		} finally {
@@ -205,6 +308,16 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 		get hasContent(): boolean {
 			return hasDraftContent(draft);
 		},
+		/** Oldest Share draft waiting for the user to choose. */
+		get pendingShare(): SharedDraftRecord | null {
+			return shareQueue[0] ?? null;
+		},
+		get queuedShareCount(): number {
+			return shareQueue.length;
+		},
+		get activeShareId(): string | null {
+			return activeShareId;
+		},
 		reset,
 		setTitle,
 		setDescription,
@@ -213,6 +326,9 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 		paste,
 		replaceWithPending,
 		keepDraft,
+		receiveShared,
+		replaceWithShared,
+		keepShared,
 		/**
 		 * Recheck the current draft, for example once the server capability
 		 * arrives or a caller (Share) has just replaced the draft.

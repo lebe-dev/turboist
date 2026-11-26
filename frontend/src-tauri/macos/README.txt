@@ -76,10 +76,12 @@ ignore an identifier it has already accepted.
 ## Shell API
 
 Commands: `desktop_share_take_pending`, `desktop_share_acknowledge`,
-`desktop_share_release`, `desktop_share_pending`. The startup/focus scan emits
-`desktop-share` with the envelope. The native side does not create a task or
-touch an active draft; the UI must merge by `id`, keep any open draft and ask
-for confirmation.
+`desktop_share_release`, `desktop_share_pending`. The startup/focus scan claims
+envelopes, keeps them in the native inbox and emits `desktop-share`; the panel
+window asks for everything it has not acknowledged yet, so a late listener does
+not lose a capture. The native side does not create a task or touch an active
+draft; the panel normalizes the `draft`, stores it durably, acknowledges it and
+only then shows it, asking before it replaces a draft the user already typed.
 
 ## Probe
 

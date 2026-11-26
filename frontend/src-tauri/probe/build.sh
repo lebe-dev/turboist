@@ -27,8 +27,25 @@ cp "$root/probe/session-probe.html" "$root/probe/session-probe.js" "$dist"
 cp "$root/probe/stale-boot.html" "$dist"
 cp "$root/probe/t08-panel-probe.html" "$root/probe/t08-panel-probe.js" "$dist"
 cp "$root/probe/t08-panel-observer.js" "$dist"
+cp "$root/probe/t10-share-probe.html" "$root/probe/t10-share-probe.js" "$dist"
+cp "$root/probe/t10-share-observer.js" "$dist"
 
-if [ -n "${T08_PANEL_URL:-}" ]; then
+if [ "${T10_SHARE_PROBE:-0}" = 1 ]; then
+	python3 - "$dist/index.html" <<'PYINJECT'
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as handle:
+    html = handle.read()
+injection = '\t\t<script src="/t10-share-observer.js"></script>\n\t</body>'
+if "/t10-share-observer.js" not in html:
+    html = html.replace("\t</body>", injection)
+with open(path, "w", encoding="utf-8") as handle:
+    handle.write(html)
+PYINJECT
+fi
+
+if [ -n "${T08_PANEL_URL:-}" ] && [ "${T10_SHARE_PROBE:-0}" != 1 ]; then
 	python3 - "$dist/index.html" <<'PYINJECT'
 import sys
 
@@ -114,7 +131,7 @@ if panel_url:
 
 config = {
     "productName": "Turboist T01",
-    "identifier": "ru.tinyops.turboist.desktop",
+    "identifier": os.environ.get("T01_IDENTIFIER", "ru.tinyops.turboist.desktop"),
     "build": {
         "beforeBuildCommand": "",
         "frontendDist": os.environ["T01_DIST"],

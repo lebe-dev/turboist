@@ -2,10 +2,11 @@ use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 pub const SCHEMA: &str = "turboist.share-draft";
 pub const SCHEMA_VERSION: u32 = 1;
@@ -14,6 +15,7 @@ const MAX_URL_CHARS: usize = 8 * 1024;
 const MAX_TITLE_CHARS: usize = 8 * 1024;
 const MAX_TEXT_CHARS: usize = 64 * 1024;
 const STALE_CLAIM_SECONDS: u64 = 60 * 60;
+const MAX_QUEUED_ENVELOPES: usize = 64;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -65,6 +67,53 @@ fn normalize(value: Option<&str>) -> Option<String> {
     value
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
+}
+
+/// Envelopes claimed by the native pickup and not acknowledged by the UI yet.
+///
+/// The pickup claims at startup and on activation, often before a webview has
+/// attached its listener. Keeping the claimed envelopes here lets the panel ask
+/// for them at any time instead of losing the event; an envelope stays queued
+/// until the UI acknowledges or releases it by identifier.
+#[derive(Default)]
+pub struct ShareInbox {
+    claimed: Mutex<Vec<SharedDraftEnvelope>>,
+}
+
+impl ShareInbox {
+    /// Queue claimed envelopes and return the ones that were not queued before.
+    pub fn offer(&self, items: Vec<SharedDraftEnvelope>) -> Vec<SharedDraftEnvelope> {
+        let mut claimed = self
+            .claimed
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let mut added = Vec::new();
+        for item in items {
+            if claimed.iter().any(|known| known.id == item.id) {
+                continue;
+            }
+            if claimed.len() >= MAX_QUEUED_ENVELOPES {
+                break;
+            }
+            claimed.push(item.clone());
+            added.push(item);
+        }
+        added
+    }
+
+    pub fn snapshot(&self) -> Vec<SharedDraftEnvelope> {
+        self.claimed
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    pub fn forget(&self, identifier: &str) {
+        self.claimed
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .retain(|item| item.id != identifier);
+    }
 }
 
 pub fn is_configured() -> bool {
@@ -259,12 +308,16 @@ pub fn start_pickup(app: tauri::AppHandle) {
 
 /// Claims whatever arrived while the shell was running. Called when the app is
 /// activated as well as at startup, so a Share does not need to launch it.
+///
+/// The claimed envelopes are kept in `ShareInbox` until the UI acknowledges
+/// them, so a webview that was not listening yet can still collect them.
 pub fn pickup_once(app: &tauri::AppHandle) -> Result<usize, String> {
     if !is_configured() {
         return Ok(0);
     }
     let items = take_pending(16)?;
-    for item in &items {
+    let added = app.state::<ShareInbox>().offer(items);
+    for item in &added {
         println!(
             "share-pickup: {} {}",
             item.id,
@@ -272,7 +325,7 @@ pub fn pickup_once(app: &tauri::AppHandle) -> Result<usize, String> {
         );
         let _ = app.emit("desktop-share", item);
     }
-    Ok(items.len())
+    Ok(added.len())
 }
 
 fn read_envelope(path: &Path, expected: Option<&str>) -> Result<SharedDraftEnvelope, String> {
@@ -688,5 +741,42 @@ mod tests {
         let id = sample_id(5);
         write_envelope(&root.0, &envelope(&id, Some("file:///tmp/a"), None));
         assert!(take_pending_in(&root.0, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_queue_keeps_each_identifier_once() {
+        let inbox = ShareInbox::default();
+        let id = sample_id(6);
+        let item = envelope(&id, Some("https://example.com/a"), None);
+        assert_eq!(inbox.offer(vec![item.clone()]).len(), 1);
+        assert!(inbox.offer(vec![item.clone()]).is_empty());
+        assert_eq!(inbox.snapshot().len(), 1);
+        assert_eq!(inbox.snapshot()[0].id, id);
+    }
+
+    #[test]
+    fn the_queue_releases_an_acknowledged_identifier() {
+        let inbox = ShareInbox::default();
+        let first = sample_id(7);
+        let second = sample_id(8);
+        inbox.offer(vec![
+            envelope(&first, Some("https://example.com/a"), None),
+            envelope(&second, Some("https://example.com/b"), None),
+        ]);
+        assert_eq!(inbox.snapshot().len(), 2);
+        inbox.forget(&first);
+        let remaining = inbox.snapshot();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, second);
+    }
+
+    #[test]
+    fn a_released_identifier_can_be_queued_again() {
+        let inbox = ShareInbox::default();
+        let id = sample_id(9);
+        let item = envelope(&id, Some("https://example.com/a"), None);
+        inbox.offer(vec![item.clone()]);
+        inbox.forget(&id);
+        assert_eq!(inbox.offer(vec![item]).len(), 1);
     }
 }

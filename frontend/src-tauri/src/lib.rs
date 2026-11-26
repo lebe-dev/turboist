@@ -381,23 +381,38 @@ fn desktop_events_owner_stop(owner: State<'_, EventOwner>) -> OwnerStatus {
     owner.status()
 }
 
-/// Claims envelopes produced by the Share extension. The caller must
-/// acknowledge each identifier after the draft is durable in the app.
+/// Claims envelopes produced by the Share extension and returns everything the
+/// UI still has to accept. A claimed envelope stays here until it is
+/// acknowledged or released, so a panel that attached its listener late still
+/// receives it.
 #[tauri::command]
 fn desktop_share_take_pending(
+    inbox: State<'_, share::ShareInbox>,
     limit: Option<usize>,
 ) -> Result<Vec<share::SharedDraftEnvelope>, String> {
-    share::take_pending(limit.unwrap_or(16).clamp(1, 64))
+    let items = share::take_pending(limit.unwrap_or(16).clamp(1, 64))?;
+    inbox.offer(items);
+    Ok(inbox.snapshot())
 }
 
 #[tauri::command]
-fn desktop_share_acknowledge(identifier: String) -> Result<(), String> {
-    share::acknowledge(&identifier)
+fn desktop_share_acknowledge(
+    identifier: String,
+    inbox: State<'_, share::ShareInbox>,
+) -> Result<(), String> {
+    share::acknowledge(&identifier)?;
+    inbox.forget(&identifier);
+    Ok(())
 }
 
 #[tauri::command]
-fn desktop_share_release(identifier: String) -> Result<(), String> {
-    share::release(&identifier)
+fn desktop_share_release(
+    identifier: String,
+    inbox: State<'_, share::ShareInbox>,
+) -> Result<(), String> {
+    share::release(&identifier)?;
+    inbox.forget(&identifier);
+    Ok(())
 }
 
 #[tauri::command]
@@ -476,6 +491,7 @@ pub fn run() {
         .manage(session)
         .manage(EventOwner::default())
         .manage(QuickAdd::default())
+        .manage(share::ShareInbox::default())
         .setup(|app| {
             if let Some(session) = app.try_state::<Session>() {
                 session.set_app(app.handle().clone());

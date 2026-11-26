@@ -1424,6 +1424,8 @@
 		"pasteNeedsChoice": "The clipboard has new content. Your draft was kept.",
 		"replaceDraft": "Replace draft",
 		"keepDraft": "Keep draft",
+		"shareNeedsChoice": "A shared item is waiting. Your draft was kept.",
+		"useShared": "Use shared item",
 		"nothingToAdd": "Type or paste something first.",
 		"saveFailed": "Could not add the task.",
 		"offlineUnavailable": "This capture cannot be saved offline. Retry when connected.",

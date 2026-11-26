@@ -15,16 +15,10 @@ final class ShareViewController: NSViewController {
         case text
     }
 
-    private final class Capture {
-        var url: String?
-        var title: String?
-        var text: String?
-        var pending = 0
-        var timedOut = false
-    }
-
     private let message = NSTextField(wrappingLabelWithString: "Saving to Turboist...")
-    private let capture = Capture()
+    private var collector = SharedDraftCollector()
+    private var pending = 0
+    private var timedOut = false
     private var context: NSExtensionContext?
     private var viewReady = false
     private var started = false
@@ -71,11 +65,11 @@ final class ShareViewController: NSViewController {
         }
 
         for item in items {
-            if capture.title == nil, let title = item.attributedTitle?.string {
-                setTitle(title)
+            if collector.title == nil, let title = item.attributedTitle?.string {
+                collector.offerTitle(title)
             }
-            if capture.text == nil, let text = item.attributedContentText?.string {
-                setText(text)
+            if collector.text == nil, let text = item.attributedContentText?.string {
+                collector.offerText(text)
             }
             for provider in item.attachments ?? [] {
                 if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
@@ -90,25 +84,25 @@ final class ShareViewController: NSViewController {
             }
         }
 
-        if capture.pending == 0 {
+        if pending == 0 {
             finish()
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
             guard let self, !self.finished else { return }
-            self.capture.timedOut = true
+            self.timedOut = true
             self.finish()
         }
     }
 
     private func load(_ provider: NSItemProvider, type: String, as attachment: Attachment) {
-        capture.pending += 1
+        pending += 1
         provider.loadItem(forTypeIdentifier: type, options: nil) { [weak self] item, _ in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.apply(item, as: attachment)
-                self.capture.pending -= 1
-                if self.capture.pending == 0 || self.capture.timedOut {
+                self.pending -= 1
+                if self.pending == 0 || self.timedOut {
                     self.finish()
                 }
             }
@@ -133,22 +127,15 @@ final class ShareViewController: NSViewController {
             } else {
                 value = nil
             }
-            guard
-                let value,
-                let scheme = value.scheme?.lowercased(),
-                scheme == "http" || scheme == "https",
-                value.host != nil
-            else {
-                return
-            }
-            capture.url = capture.url ?? limited(value.absoluteString, to: ShareHandoffLimits.maxURLLength)
+            guard let value else { return }
+            collector.offerURL(value.absoluteString)
         case .title:
-            if capture.title == nil, let string = stringValue(item) {
-                setTitle(string)
+            if let string = stringValue(item) {
+                collector.offerTitle(string)
             }
         case .text:
-            if capture.text == nil, let string = stringValue(item) {
-                setText(string)
+            if let string = stringValue(item) {
+                collector.offerText(string)
             }
         }
     }
@@ -161,32 +148,11 @@ final class ShareViewController: NSViewController {
         return nil
     }
 
-    private func setTitle(_ value: String) {
-        guard capture.title == nil else { return }
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            capture.title = limited(trimmed, to: ShareHandoffLimits.maxTitleLength)
-        }
-    }
-
-    private func setText(_ value: String) {
-        guard capture.text == nil else { return }
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            capture.text = limited(trimmed, to: ShareHandoffLimits.maxTextLength)
-        }
-    }
-
-    private func limited(_ value: String, to limit: Int) -> String {
-        guard value.count > limit else { return value }
-        return String(value.prefix(limit))
-    }
-
     private func finish() {
         guard !finished else { return }
         finished = true
 
-        let draft = SharedDraftPayload(url: capture.url, title: capture.title, text: capture.text)
+        let draft = collector.payload
         guard !draft.isEmpty else {
             showFailure("Nothing to save.")
             return

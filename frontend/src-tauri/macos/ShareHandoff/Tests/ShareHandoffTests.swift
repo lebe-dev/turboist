@@ -280,4 +280,142 @@ final class ShareHandoffTests: XCTestCase {
             id
         )
     }
+
+    func testPayloadShapesRoundTripThroughTheHandoff() throws {
+        let shapes: [(String, SharedDraftPayload)] = [
+            ("url", SharedDraftPayload(url: "https://example.com/a")),
+            ("text", SharedDraftPayload(text: "Synthetic note")),
+            ("title", SharedDraftPayload(title: "Synthetic title")),
+            (
+                "url-title-text",
+                SharedDraftPayload(
+                    url: "https://example.com/a",
+                    title: "Example article",
+                    text: "Selected text"
+                )
+            ),
+        ]
+
+        for (name, payload) in shapes {
+            let root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("turboist-shape-\(name)-\(UUID().uuidString.lowercased())")
+            let paths = ShareHandoffPaths(root: root)
+            let writer = ShareHandoffWriter(paths: paths)
+            let written = try writer.write(draft: payload)
+            let consumer = ShareHandoffConsumer(paths: paths)
+            let claimed = try consumer.takePending()
+            XCTAssertEqual(claimed.map(\.id), [written.id], name)
+            XCTAssertEqual(claimed.first?.draft, payload.normalized(), name)
+            try consumer.acknowledge(identifier: written.id)
+            XCTAssertTrue(try consumer.takePending().isEmpty, name)
+            try? FileManager.default.removeItem(at: root)
+        }
+    }
+
+    func testAcknowledgeAfterReleaseLeavesTheEnvelopeRetryable() throws {
+        let id = UUID().uuidString.lowercased()
+        try ShareHandoffWriter(paths: paths).write(envelope(id: id))
+        let consumer = ShareHandoffConsumer(paths: paths)
+        XCTAssertEqual(try consumer.takePending().count, 1)
+
+        // A persistence failure returns the envelope; acknowledging afterwards
+        // must not remove it from the inbox.
+        try consumer.release(identifier: id)
+        XCTAssertNoThrow(try consumer.acknowledge(identifier: id))
+        XCTAssertEqual(try consumer.takePending().map(\.id), [id])
+    }
+
+    func testAConsumerThatQuitsBeforeAcknowledgingIsRecovered() throws {
+        let id = UUID().uuidString.lowercased()
+        try ShareHandoffWriter(paths: paths).write(envelope(id: id))
+
+        // A claim left by a process that no longer exists, as after a crash.
+        let first = ShareHandoffConsumer(paths: paths, processID: 2147483647)
+        XCTAssertEqual(try first.takePending().map(\.id), [id])
+
+        // The first consumer is gone without acknowledging; a later consumer
+        // with another process identifier recovers the claim.
+        let second = ShareHandoffConsumer(paths: paths, processID: 2)
+        XCTAssertEqual(try second.takePending().map(\.id), [id])
+        try second.acknowledge(identifier: id)
+        XCTAssertTrue(try second.takePending().isEmpty)
+    }
+}
+
+final class SharedDraftCollectorTests: XCTestCase {
+    func testURLOtherwiseIgnoredWhenMissing() {
+        var collector = SharedDraftCollector()
+        collector.offerURL(nil)
+        XCTAssertTrue(collector.isEmpty)
+    }
+
+    func testURLOnly() {
+        var collector = SharedDraftCollector()
+        collector.offerURL("https://example.com/a")
+        XCTAssertEqual(
+            collector.payload,
+            SharedDraftPayload(url: "https://example.com/a")
+        )
+    }
+
+    func testTextOnly() {
+        var collector = SharedDraftCollector()
+        collector.offerText("  Synthetic note  ")
+        XCTAssertEqual(collector.payload, SharedDraftPayload(text: "Synthetic note"))
+    }
+
+    func testURLTitleAndText() {
+        var collector = SharedDraftCollector()
+        collector.offerURL("https://example.com/a")
+        collector.offerTitle(" Example article ")
+        collector.offerText("Selected\ntext")
+        XCTAssertEqual(
+            collector.payload,
+            SharedDraftPayload(
+                url: "https://example.com/a",
+                title: "Example article",
+                text: "Selected\ntext"
+            )
+        )
+    }
+
+    func testFirstNonEmptyValueWins() {
+        var collector = SharedDraftCollector()
+        collector.offerTitle("")
+        collector.offerTitle("First")
+        collector.offerTitle("Second")
+        collector.offerURL("https://example.com/a")
+        collector.offerURL("https://example.com/b")
+        XCTAssertEqual(collector.title, "First")
+        XCTAssertEqual(collector.url, "https://example.com/a")
+    }
+
+    func testUnsupportedValuesAreIgnored() {
+        var collector = SharedDraftCollector()
+        collector.offerURL("file:///tmp/secret")
+        collector.offerURL("not a link")
+        collector.offerTitle("   ")
+        collector.offerText("\n")
+        XCTAssertTrue(collector.isEmpty)
+    }
+
+    func testCRLFIsNormalized() {
+        var collector = SharedDraftCollector()
+        collector.offerText("line one\r\nline two\rline three")
+        XCTAssertEqual(collector.text, "line one\nline two\nline three")
+    }
+
+    func testValuesRespectTheEnvelopeLimits() {
+        var collector = SharedDraftCollector()
+        collector.offerTitle(
+            String(repeating: "a", count: ShareHandoffLimits.maxTitleLength + 10)
+        )
+        collector.offerText(
+            String(repeating: "b", count: ShareHandoffLimits.maxTextLength + 10)
+        )
+        collector.offerURL("https://example.com/" + String(repeating: "c", count: 8 * 1024))
+        XCTAssertEqual(collector.title?.count, ShareHandoffLimits.maxTitleLength)
+        XCTAssertEqual(collector.text?.count, ShareHandoffLimits.maxTextLength)
+        XCTAssertNil(collector.url)
+    }
 }

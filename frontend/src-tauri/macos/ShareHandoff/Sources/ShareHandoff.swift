@@ -120,13 +120,59 @@ public struct SharedDraftPayload: Codable, Equatable, Sendable {
         )
     }
 
-    static func normalized(_ value: String?) -> String? {
+    public static func normalized(_ value: String?) -> String? {
         guard let value else { return nil }
         let trimmed = value
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+/// Merges the fields a source app shared into one capture draft.
+///
+/// Apps disagree on the combination they send, so each field is taken once: the
+/// first non-empty URL, title and text win. A URL that is not http(s) is
+/// ignored, the text newlines are normalized, and values respect the envelope
+/// limits. An empty collector means there is nothing to save.
+public struct SharedDraftCollector {
+    public private(set) var url: String?
+    public private(set) var title: String?
+    public private(set) var text: String?
+
+    public init() {}
+
+    public mutating func offerURL(_ value: String?) {
+        guard url == nil, let value = SharedDraftPayload.normalized(value) else { return }
+        guard value.count <= ShareHandoffLimits.maxURLLength else { return }
+        guard
+            let parsed = URL(string: value),
+            let scheme = parsed.scheme?.lowercased(),
+            scheme == "http" || scheme == "https",
+            parsed.host != nil
+        else {
+            return
+        }
+        url = value
+    }
+
+    public mutating func offerTitle(_ value: String?) {
+        guard title == nil, let value = SharedDraftPayload.normalized(value) else { return }
+        title = String(value.prefix(ShareHandoffLimits.maxTitleLength))
+    }
+
+    public mutating func offerText(_ value: String?) {
+        guard text == nil, let value = SharedDraftPayload.normalized(value) else { return }
+        text = String(value.prefix(ShareHandoffLimits.maxTextLength))
+    }
+
+    public var payload: SharedDraftPayload {
+        SharedDraftPayload(url: url, title: title, text: text)
+    }
+
+    public var isEmpty: Bool {
+        payload.isEmpty
     }
 }
 

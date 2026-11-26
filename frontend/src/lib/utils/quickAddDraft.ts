@@ -161,6 +161,22 @@ export function applyQuickAddMetadata(
 }
 
 /**
+ * Guarantees the source link survives when the user edited the description.
+ *
+ * A preview reply fills an untouched description with the page summary and the
+ * link, and a bare link stays in the title so the server can enrich it. Once
+ * the user edits the description first, that text is kept exactly as typed and
+ * the link can be missing from the payload; appending it at save time keeps
+ * the source without changing the user's words or repeating a link already
+ * there.
+ */
+export function withSourceLinkInDescription(draft: QuickAddDraft): QuickAddDraft {
+	if (!draft.url || draft.description.includes(draft.url)) return draft;
+	const description = draft.description ? `${draft.description}\n\n${draft.url}` : draft.url;
+	return { ...draft, description };
+}
+
+/**
  * Names of the auto labels the rules attach to a text.
  *
  * Rules run in order, unknown labels and duplicates are dropped, and labels
