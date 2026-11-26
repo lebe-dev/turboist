@@ -8,7 +8,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +25,7 @@ import (
 	calendarsvc "github.com/lebe-dev/turboist/internal/service/calendar"
 	"github.com/lebe-dev/turboist/internal/service/events"
 	"github.com/lebe-dev/turboist/internal/service/inboxproc"
+	"github.com/lebe-dev/turboist/internal/service/linktitle"
 	passkeysvc "github.com/lebe-dev/turboist/internal/service/passkey"
 )
 
@@ -50,6 +53,36 @@ type apiEnv struct {
 	appSettings  *repo.AppSettingsRepo
 	inboxProc    *repo.InboxProcessingRepo
 	processor    *inboxproc.Processor
+	previewFetch *previewFetcher
+}
+
+// previewFetcher stands in for the direct fetcher the preview endpoint uses.
+// Its function can be replaced per test; calls records the hosts it was asked
+// to read.
+type previewFetcher struct {
+	mu    sync.Mutex
+	calls []string
+	fn    func(context.Context, *url.URL) (linktitle.Page, error)
+}
+
+func (f *previewFetcher) Fetch(ctx context.Context, u *url.URL) (linktitle.Page, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, u.String())
+	fn := f.fn
+	f.mu.Unlock()
+	return fn(ctx, u)
+}
+
+func (f *previewFetcher) set(fn func(context.Context, *url.URL) (linktitle.Page, error)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fn = fn
+}
+
+func (f *previewFetcher) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
 }
 
 func setupAPIEnv(t *testing.T) *apiEnv {
@@ -157,6 +190,12 @@ func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier
 	handlers.NewHarpoonHandler(harpoonSvc).Register(api)
 	handlers.NewTodayLockHandler(todayLockSvc).Register(api)
 	handlers.NewAppSettingsHandler(appSettings, lbls, projs, handlers.PlanLimitsOf(cfg)).Register(api)
+	previewFetch := &previewFetcher{fn: func(context.Context, *url.URL) (linktitle.Page, error) {
+		return linktitle.Page{Title: "Preview title", Description: "Preview summary"}, nil
+	}}
+	handlers.NewLinkPreviewHandler(appSettings, users, previewFetch).
+		WithTimeout(200 * time.Millisecond).
+		Register(api)
 	inboxProc := repo.NewInboxProcessingRepo(d, tlabels)
 	processor := inboxproc.NewProcessor(inboxproc.Config{
 		Enabled:    inboxLLM != nil,
@@ -208,6 +247,7 @@ func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier
 		appSettings:  appSettings,
 		inboxProc:    inboxProc,
 		processor:    processor,
+		previewFetch: previewFetch,
 	}
 }
 

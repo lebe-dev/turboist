@@ -225,6 +225,9 @@ func main() {
 	if r := linktitle.NewRenderer(env.LinkTitles.RendererURL, env.LinkTitles.RendererTimeout); r != nil {
 		linkRenderer = r
 	}
+	// The worker may fall back to the renderer; the preview endpoint uses only
+	// the direct fetcher, so composing a link never discloses it to a third party.
+	linkDirect := linktitle.NewDirectFetcher()
 	linkTitles := linktitle.NewService(linktitle.Deps{
 		Queue:       linkTitleQueue,
 		Tasks:       taskRepo,
@@ -232,7 +235,7 @@ func main() {
 		Users:       userRepo,
 		Hub:         eventsHub,
 		Log:         log,
-	}, linktitle.ChainFetcher{Direct: linktitle.NewDirectFetcher(), Renderer: linkRenderer})
+	}, linktitle.ChainFetcher{Direct: linkDirect, Renderer: linkRenderer})
 	taskSvc.WithCreatedHook(linkTitles)
 	go linkTitles.Run(cleanupCtx)
 	log.Info("link titles worker started", "renderer", linkRenderer != nil)
@@ -310,6 +313,7 @@ func main() {
 		Troiki:        handlers.NewTroikiHandler(troikiSvc, env.BaseURL),
 		TaskRelations: handlers.NewTaskRelationHandler(relationSvc, env.BaseURL),
 		Tasks:         handlers.NewTaskHandler(taskRepo, projectRepo, taskSvc, env.BaseURL),
+		LinkPreview:   handlers.NewLinkPreviewHandler(appSettingsRepo, userRepo, linkDirect),
 		Search:        handlers.NewSearchHandler(searchRepo, env.BaseURL),
 		Meta: handlers.NewMetaHandler(cfg, totpSvc != nil, inboxProcessor.Enabled(), ctxRepo, projectRepo, labelRepo,
 			taskRepo, userRepo, appSettingsRepo, templateRepo, troikiSvc, harpoonSvc, env.BaseURL),

@@ -42,6 +42,28 @@ func TestDirectFetcherReadsHead(t *testing.T) {
 	}
 }
 
+// The fetcher is shared by the preview endpoint and the worker. It must never
+// carry a Turboist credential to a linked site.
+func TestDirectFetcherSendsNoCredentials(t *testing.T) {
+	var leaked []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, h := range []string{"Authorization", "Cookie", "Proxy-Authorization"} {
+			if v := r.Header.Get(h); v != "" {
+				leaked = append(leaked, h+"="+v)
+			}
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<html><head><title>Page</title></head></html>"))
+	}))
+	defer srv.Close()
+	if _, err := testFetcher(t, srv).Fetch(context.Background(), mustURL(t, "https://example.com/a")); err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if len(leaked) != 0 {
+		t.Errorf("request carried credentials: %v", leaked)
+	}
+}
+
 func TestDirectFetcherClassifiesErrors(t *testing.T) {
 	status := http.StatusServiceUnavailable
 	contentType := "text/html"

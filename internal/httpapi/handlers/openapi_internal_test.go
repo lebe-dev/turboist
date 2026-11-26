@@ -64,6 +64,7 @@ func mountedApp() *fiber.App {
 		Troiki:          &TroikiHandler{},
 		TaskRelations:   &TaskRelationHandler{},
 		Tasks:           &TaskHandler{},
+		LinkPreview:     &LinkPreviewHandler{},
 		Search:          &SearchHandler{},
 		Meta:            &MetaHandler{},
 		State:           &StateHandler{},

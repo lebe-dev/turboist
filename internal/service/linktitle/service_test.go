@@ -174,6 +174,31 @@ func TestDomainRuleAndFallback(t *testing.T) {
 	}
 }
 
+// The post-save worker keeps its renderer fallback: the preview endpoint does
+// not use it, but a page with no title in its HTML is still rendered after save.
+func TestWorkerRendererFallbackUnchanged(t *testing.T) {
+	f := newFixture(t)
+	f.enable(t, func(s *model.LinkTitlesSettings) { s.Template = "Article: {title}" })
+	direct := &stubFetcher{page: Page{Description: "from head"}}
+	renderer := &stubFetcher{page: Page{Title: "Rendered title"}}
+	f.svc.fetch = ChainFetcher{Direct: direct, Renderer: renderer}
+
+	task := f.create(t, "https://spa.example.com/post", "")
+	if changed := f.svc.pass(context.Background()); changed != 1 {
+		t.Fatalf("changed = %d, want 1", changed)
+	}
+	got := f.get(t, task.ID)
+	if got.Title != "Article: Rendered title" {
+		t.Errorf("title = %q", got.Title)
+	}
+	if got.Description != "https://spa.example.com/post\n\nfrom head" {
+		t.Errorf("description = %q", got.Description)
+	}
+	if renderer.calls != 1 {
+		t.Errorf("renderer calls = %d, want 1", renderer.calls)
+	}
+}
+
 func TestTransientFailureRetriesThenFallsBack(t *testing.T) {
 	f := newFixture(t)
 	f.enable(t, nil)

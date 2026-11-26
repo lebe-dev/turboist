@@ -62,7 +62,7 @@ API tokens are HMAC-SHA256 hashes of a random secret, keyed by `API_TOKEN_SALT`.
 
 Single-user app. First request must be `POST /auth/setup` with `{username, password, clientKind}`. Login issues a 15-minute access token and 30-day refresh token. Up to 5 concurrent sessions per client kind (`web|ios|android|cli|desktop`) - older sessions are pruned automatically. The rotating refresh token is single-use: presenting an already rotated one is treated as theft and revokes the chain.
 
-Only `web` sessions receive the refresh token in an HttpOnly cookie; `ios`, `android`, `cli` and `desktop` receive it in the response body and store it themselves. `GET /api/config` advertises `capabilities.desktopSessions` so a desktop client can detect an older server before attempting sign-in.
+Only `web` sessions receive the refresh token in an HttpOnly cookie; `ios`, `android`, `cli` and `desktop` receive it in the response body and store it themselves. `GET /api/config` advertises `capabilities.desktopSessions` so a desktop client can detect an older server before attempting sign-in. `capabilities.linkPreview` advertises the before-save link metadata endpoint described under [Link titles](#link-titles).
 
 Sign-in endpoints are rate-limited per IP (10 requests per minute) by `auth.IPLimiter`.
 
@@ -309,6 +309,16 @@ the worker deletes it once the task was rewritten, given up on, edited or
 deleted (`ON DELETE CASCADE`). Like `inbox_processing_state` it is server-side
 bookkeeping without change-log triggers; replicas see the outcome through the
 ordinary task upsert. `InboxProcessingRepo.pending` skips queued tasks.
+
+`POST /api/v1/link-preview` (`LinkPreviewHandler`) answers the same question
+before a task exists: it validates the URL with `DetectURL`, reads the enabled
+settings and the user's locale, and asks a `PageFetcher` for `Page`. It applies
+`ResolveTemplate` and `RenderTitle`, returns the page summary and a `fallback`
+flag, and writes nothing. Preview is bounded by a 5 s deadline and is wired to
+the same `DirectFetcher` as the worker, never to the renderer, so composing a
+link does not disclose it to a third-party service. A disabled feature or an
+unreadable page answers `503 link_preview_unavailable`; a missed deadline
+answers `504 link_preview_timeout`.
 
 The worker (`Service.Run`) makes a pass on start, on every wake-up and when the
 earliest `next_attempt_at` falls due (sleeping at most 5 minutes otherwise). A

@@ -48,10 +48,34 @@ optionally, `{domain}` for the link's host (without `www.`).
 When no title can be found the template is filled with the host and path,
 e.g. `Статья "example.com/blog/post"`.
 
+## Preview before saving
+
+A native client can show the title and summary while the task is still a draft:
+`POST /api/v1/link-preview` with `{"url": "https://..."}` returns the rendered
+title, the page summary and a `fallback` flag. It reads the same page, applies
+the same URL policy and templates, and creates no task.
+
+- The endpoint requires the `tasks:write` scope (a session token always passes).
+- It is available only while link titles are enabled; otherwise the answer is
+  `503 link_preview_unavailable`. A page that cannot be read answers the same
+  way, and a page that misses the 5 s preview deadline answers
+  `504 link_preview_timeout`. A rejected URL answers
+  `400 validation_failed`.
+- It never uses the external renderer. A preview must not disclose a link to a
+  third-party service just because the user is still typing; the post-save
+  worker keeps that fallback unchanged.
+- The returned title is a suggestion. Saving does not wait for it: on timeout,
+  offline or a disabled feature the client saves the link as typed and the
+  server enriches it after save when link titles are on.
+
+Desktop clients check `capabilities.linkPreview` in `GET /api/config` before
+offering the preview.
+
 ## How it works
 
-Everything happens on the server, after the task is created - the clients only
-store the switch and the templates.
+Everything happens on the server. The clients store the switch and the
+templates; the desktop Quick Add panel may also ask for a preview before it
+saves.
 
 1. `TaskService.Create` sees a bare link and, if the feature is on, puts the task
    into `link_title_queue`.

@@ -1454,6 +1454,38 @@ paths:
       summary: Label usage statistics
       tags:
       - labels
+  /api/v1/link-preview:
+    post:
+      description: Reads the linked page's own text metadata and applies the configured
+        link-title template. Creates no task and never uses the external renderer.
+        Answers 400 validation_failed for a URL outside the public https policy, 503
+        link_preview_unavailable when link titles are disabled or the page cannot
+        be read, and 504 link_preview_timeout when the page misses the preview deadline.
+      operationId: postLinkPreview
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandlersLinkPreviewReq'
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandlersLinkPreviewResp'
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpapiErrorEnvelope'
+          description: Error
+      security:
+      - bearerAuth:
+        - tasks:write
+      summary: Preview a link before creating a task
+      tags:
+      - tasks
   /api/v1/openapi.json:
     get:
       operationId: getOpenapiJson
@@ -6065,6 +6097,25 @@ components:
         limit:
           type: integer
       type: object
+    HandlersLinkPreviewReq:
+      properties:
+        url:
+          description: A public https URL.
+          type: string
+      required:
+      - url
+      type: object
+    HandlersLinkPreviewResp:
+      properties:
+        description:
+          type: string
+        fallback:
+          type: boolean
+        title:
+          type: string
+        url:
+          type: string
+      type: object
     HandlersLinkTitleRuleDTO:
       properties:
         domain:
@@ -6630,6 +6681,8 @@ components:
     HttpapiPublicCapabilitiesConfig:
       properties:
         desktopSessions:
+          type: boolean
+        linkPreview:
           type: boolean
       type: object
     HttpapiPublicConfigResponse:

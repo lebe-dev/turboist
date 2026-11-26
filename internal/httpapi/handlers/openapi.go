@@ -294,6 +294,12 @@ func Operations() []openapi.Operation {
 		{Method: post, Path: "/api/v1/tasks/bulk/move", Tag: tagTasks, Auth: api, Scopes: scopes(tw), Summary: "Move several tasks", Request: BulkMoveRequest{}, Response: bulkResponse{}},
 		{Method: post, Path: "/api/v1/tasks/bulk/priority", Tag: tagTasks, Auth: api, Scopes: scopes(tw), Summary: "Set the priority of several tasks", Request: BulkPriorityRequest{}, Response: bulkResponse{}},
 		{Method: post, Path: "/api/v1/tasks/group", Tag: tagTasks, Auth: api, Scopes: scopes(tw), Summary: "Group tasks under a new parent", Request: dto.GroupTasksRequest{}, Response: GroupTasksResponse{}, Status: http.StatusCreated},
+		{Method: post, Path: "/api/v1/link-preview", Tag: tagTasks, Auth: api, Scopes: scopes(tw), Summary: "Preview a link before creating a task",
+			Description: "Reads the linked page's own text metadata and applies the configured link-title template. Creates no task " +
+				"and never uses the external renderer. Answers 400 validation_failed for a URL outside the public https policy, " +
+				"503 link_preview_unavailable when link titles are disabled or the page cannot be read, and 504 " +
+				"link_preview_timeout when the page misses the preview deadline.",
+			Request: linkPreviewReq{}, Response: linkPreviewResp{}},
 		{Method: get, Path: "/api/v1/search", Tag: tagTasks, Auth: api, Scopes: scopes(auth.ScopeSearchRead), Summary: "Search tasks and projects", Query: searchQuery{}, Response: searchResponse{},
 			Description: "Case-insensitive substring match (every script, not just ASCII) on the title, a label name " +
 				"or the description. Results are ranked title hits first, then label hits, then description hits; " +

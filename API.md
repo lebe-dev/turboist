@@ -77,7 +77,9 @@ limit and appears as such in Settings → Sessions.
 
 A desktop client must confirm `GET /api/config` reports
 `capabilities.desktopSessions: true` before signing in; the field is absent on
-servers that predate the desktop contract.
+servers that predate the desktop contract. `capabilities.linkPreview: true`
+means `POST /api/v1/link-preview` exists and the client may preview link
+metadata before creating a task.
 
 ### Setup check
 
@@ -96,7 +98,7 @@ are never checked against scopes.
 | Scope | Description |
 |-------|-------------|
 | `tasks:read` | Read tasks: get by id, all task views, subtasks, sidebar and week stats, inbox list, tasks listed under a context / project / section / label |
-| `tasks:write` | Create, update, delete tasks; complete / uncomplete / cancel; pin / unpin; move; plan; decompose; duplicate; task relations; bulk operations; grouping; create tasks in inbox / context / project / section |
+| `tasks:write` | Create, update, delete tasks; complete / uncomplete / cancel; pin / unpin; move; plan; decompose; duplicate; task relations; bulk operations; grouping; create tasks in inbox / context / project / section; preview link metadata before creating a task |
 | `projects:read` | Read projects: list, get by id, tasks/sections of a project, projects in a context or by label |
 | `projects:write` | Create, update, delete projects; complete / uncomplete / cancel / archive / unarchive; pin / unpin; assign or clear Troiki category |
 | `contexts:read` | Read contexts |
@@ -332,6 +334,14 @@ Global, server-wide rules. The same payload is embedded as `appSettings` in
   three keys; `rules` replaces the list. Templates must contain `{title}`;
   domains are normalised (`https://www.youtube.com/` → `youtube.com`). See
   [docs/link-titles.md](docs/link-titles.md).
+- **Link preview** (`POST /api/v1/link-preview`) — returns `{url, title,
+  description, fallback}` for a public `https://` URL without creating a task.
+  `title` already carries the configured link-title template; `description` is
+  the page summary only, without the link or the draft text. It requires
+  `tasks:write`, is available only while link titles are enabled, uses the
+  direct fetcher and never the external renderer, and answers
+  `400 validation_failed`, `503 link_preview_unavailable` or
+  `504 link_preview_timeout`. See [docs/link-titles.md](docs/link-titles.md).
 - **Planning limits** (`weeklyLimit`, `backlogLimit`) — read-only numbers copied
   from the server's `weekly.limit` / `backlog.limit` configuration. They are not
   stored settings and no request body carries them; they are here because a

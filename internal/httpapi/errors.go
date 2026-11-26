@@ -31,6 +31,8 @@ const (
 	CodeSyncCursorExpired      = "sync_cursor_expired"
 	CodeInboxProcessingOff     = "inbox_processing_disabled"
 	CodeInboxNothingPending    = "inbox_processing_nothing_pending"
+	CodeLinkPreviewTimeout     = "link_preview_timeout"
+	CodeLinkPreviewUnavailable = "link_preview_unavailable"
 )
 
 // AppError is a structured API error carrying an HTTP status, code, message, and optional details.
@@ -170,6 +172,18 @@ func ErrInboxProcessingDisabled() *AppError {
 // kept or could not place.
 func ErrInboxNothingPending() *AppError {
 	return newErr(409, CodeInboxNothingPending, "nothing in the inbox to process")
+}
+
+// ErrLinkPreviewTimeout signals that the linked page did not answer before the
+// preview deadline. The client should save the draft without metadata.
+func ErrLinkPreviewTimeout() *AppError {
+	return newErr(504, CodeLinkPreviewTimeout, "link preview timed out")
+}
+
+// ErrLinkPreviewUnavailable signals that link previews are disabled or that the
+// page could not be read. The client should save the draft without metadata.
+func ErrLinkPreviewUnavailable() *AppError {
+	return newErr(503, CodeLinkPreviewUnavailable, "link preview is unavailable")
 }
 
 func ErrInternal(msg string) *AppError {

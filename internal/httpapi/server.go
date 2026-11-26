@@ -109,6 +109,9 @@ type PublicPasskeysConfig struct {
 // feature is unavailable on this instance.
 type PublicCapabilitiesConfig struct {
 	DesktopSessions bool `json:"desktopSessions"`
+	// LinkPreview advertises POST /api/v1/link-preview: a client may ask for the
+	// title and description of a link before creating the task.
+	LinkPreview bool `json:"linkPreview"`
 }
 
 // NewApp creates a Fiber app with the custom error handler and standard middleware.
@@ -168,6 +171,7 @@ func RegisterRoutes(app *fiber.App, deps Deps) fiber.Router {
 			},
 			Capabilities: PublicCapabilitiesConfig{
 				DesktopSessions: true,
+				LinkPreview:     true,
 			},
 		})
 	})

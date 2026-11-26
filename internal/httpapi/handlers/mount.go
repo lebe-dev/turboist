@@ -24,6 +24,7 @@ type Handlers struct {
 	Troiki          *TroikiHandler
 	TaskRelations   *TaskRelationHandler
 	Tasks           *TaskHandler
+	LinkPreview     *LinkPreviewHandler
 	Search          *SearchHandler
 	Meta            *MetaHandler
 	State           *StateHandler
@@ -70,6 +71,7 @@ func Mount(app *fiber.App, deps httpapi.Deps, h Handlers) fiber.Router {
 	h.Troiki.Register(api)
 	h.TaskRelations.Register(api)
 	h.Tasks.Register(api)
+	h.LinkPreview.Register(api)
 	h.Search.Register(api)
 	h.Meta.Register(api)
 	h.State.Register(api)
