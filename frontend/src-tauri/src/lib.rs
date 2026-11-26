@@ -5,8 +5,10 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 use url::Url;
+
+mod share;
 
 const ALLOWED_METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const ALLOWED_REQUEST_HEADERS: [&str; 7] = [
@@ -247,6 +249,30 @@ fn desktop_events_close(state: State<'_, Transport>, stream_id: u64) -> Result<(
     Ok(())
 }
 
+/// Claims envelopes produced by the Share extension. The caller must
+/// acknowledge each identifier after the draft is durable in the app.
+#[tauri::command]
+fn desktop_share_take_pending(
+    limit: Option<usize>,
+) -> Result<Vec<share::SharedDraftEnvelope>, String> {
+    share::take_pending(limit.unwrap_or(16).clamp(1, 64))
+}
+
+#[tauri::command]
+fn desktop_share_acknowledge(identifier: String) -> Result<(), String> {
+    share::acknowledge(&identifier)
+}
+
+#[tauri::command]
+fn desktop_share_release(identifier: String) -> Result<(), String> {
+    share::release(&identifier)
+}
+
+#[tauri::command]
+fn desktop_share_pending() -> Result<Vec<String>, String> {
+    share::pending_identifiers()
+}
+
 fn emit(
     app: &tauri::AppHandle,
     stream_id: u64,
@@ -307,11 +333,29 @@ fn emit_block(app: &tauri::AppHandle, stream_id: u64, block: &str) {
 pub fn run() {
     tauri::Builder::default()
         .manage(Transport::new())
+        .setup(|app| {
+            share::start_pickup(app.handle().clone());
+            if let Some(window) = app.get_webview_window("main") {
+                let handle = app.handle().clone();
+                window.on_window_event(move |event| {
+                    if matches!(event, tauri::WindowEvent::Focused(true)) {
+                        if let Err(error) = share::pickup_once(&handle) {
+                            eprintln!("share-pickup: {error}");
+                        }
+                    }
+                });
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             desktop_set_api_origin,
             desktop_request,
             desktop_events_open,
-            desktop_events_close
+            desktop_events_close,
+            desktop_share_take_pending,
+            desktop_share_acknowledge,
+            desktop_share_release,
+            desktop_share_pending
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

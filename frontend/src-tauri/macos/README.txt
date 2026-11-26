@@ -1,0 +1,96 @@
+# Share extension
+
+The macOS Share extension for the Tauri shell. It has no network code and no
+credentials: it writes one draft envelope to the App Group container and stops.
+The shell claims the envelope on startup and whenever its main window is
+focused.
+
+## Build
+
+```sh
+# 1. package the shell as usual
+cd frontend
+yarn tauri build --target aarch64-apple-darwin
+
+# 2. compile, embed and sign the extension, then re-sign the app
+frontend/src-tauri/macos/build-share.sh \
+  --app frontend/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Turboist.app \
+  --identity "Developer ID Application: ... (TEAMID)" \
+  --enable
+```
+
+For a local Apple Development identity the same command works without a
+provisioning profile. App Groups on macOS require a team-prefixed group, so the
+identifier is `<TEAM_ID>.ru.tinyops.turboist.desktop.share`; the suffix follows
+the shell bundle identifier. Ad-hoc signing is not accepted: a sandboxed
+extension needs a team identity to use the group container.
+
+The script writes the group identifier into
+`Contents/Resources/share-group.txt`, embeds `Contents/PlugIns/TurboistShare.appex`,
+signs the extension with `ShareExtension/ShareExtension.entitlements.in`, and
+re-signs the app with `Turboist.entitlements.in`. Both signatures must carry the
+same group.
+
+## Envelope
+
+```json
+{
+  "schema": "turboist.share-draft",
+  "schemaVersion": 1,
+  "id": "123e4567-e89b-42d3-a456-426614174000",
+  "capturedAt": "2026-11-26T13:00:00.000Z",
+  "source": { "bundleIdentifier": "com.apple.Safari", "name": "Safari" },
+  "draft": {
+    "url": "https://example.com/article",
+    "title": "Example article",
+    "text": "Selected text"
+  }
+}
+```
+
+`draft` is the `QuickAddSource` shape accepted by the frontend. Empty fields are
+omitted. The extension stores shared fields without link cleanup; the shell
+passes `draft` to `normalizeQuickAddSource` so tracking parameters, titles and
+descriptions follow the same rules as Quick Add. Limits: 256 KiB per envelope,
+8 KiB URL, 8 KiB title, 64 KiB text.
+
+## Container layout
+
+```text
+<group>/Share/
+  inbox/<id>.json       complete envelope, atomically linked into place
+  claims/<id>.<pid>     exclusive claim held by one consumer
+  processing/<id>.json  claimed, not yet acknowledged
+  delivered/<id>.json   acknowledged; the identifier is the dedup key
+  rejected/<id>.<ts>.json  invalid envelope kept for diagnostics
+```
+
+The extension only writes to `inbox`. A shell claims by creating
+`claims/<id>.<pid>` with `O_EXCL` and renaming the envelope to `processing`;
+only one process can do that for an identifier. After the draft is durable in
+the app, it moves the file to `delivered`. A crash leaves the claim and
+`processing` file behind; a later consumer with a different live pid recovers
+it. Delivery is therefore at least once with a stable identifier; the UI should
+ignore an identifier it has already accepted.
+
+## Shell API
+
+Commands: `desktop_share_take_pending`, `desktop_share_acknowledge`,
+`desktop_share_release`, `desktop_share_pending`. The startup/focus scan emits
+`desktop-share` with the envelope. The native side does not create a task or
+touch an active draft; the UI must merge by `id`, keep any open draft and ask
+for confirmation.
+
+## Probe
+
+```sh
+frontend/src-tauri/macos/probe-share.sh \
+  --group "<team>.ru.tinyops.turboist.desktop.share" \
+  --identity "Apple Development: ..."
+
+TURBOIST_SHARE_GROUP_ID="<team>.ru.tinyops.turboist.desktop.share" \
+  frontend/src-tauri/target/share/shareprobe activate url
+```
+
+`activate` invokes the registered extension through ShareKit. It does not
+replace a manual share from Safari or another app.
