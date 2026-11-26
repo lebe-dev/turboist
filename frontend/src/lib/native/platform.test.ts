@@ -39,6 +39,7 @@ describe('platform detection', () => {
 		expect(platform.isCapacitorPlatform()).toBe(false);
 		expect(platform.isDesktopPlatform()).toBe(false);
 		expect(platform.resolveClientKind()).toBe('web');
+		expect(platform.isBackupAvailable()).toBe(true);
 	});
 
 	it('reports the Capacitor shell as ios and not desktop', async () => {
@@ -49,6 +50,7 @@ describe('platform detection', () => {
 		expect(platform.isCapacitorPlatform()).toBe(true);
 		expect(platform.isDesktopPlatform()).toBe(false);
 		expect(platform.resolveClientKind()).toBe('ios');
+		expect(platform.isBackupAvailable()).toBe(true);
 	});
 
 	it('reports the Tauri shell as desktop, never ios', async () => {
@@ -59,6 +61,7 @@ describe('platform detection', () => {
 		expect(platform.isNativePlatform()).toBe(true);
 		expect(platform.isCapacitorPlatform()).toBe(false);
 		expect(platform.resolveClientKind()).toBe('desktop');
+		expect(platform.isBackupAvailable()).toBe(false);
 	});
 
 	it('keeps desktop ahead of a stray Capacitor native answer', async () => {

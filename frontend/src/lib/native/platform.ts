@@ -39,6 +39,15 @@ export function isNativePlatform(): boolean {
 	return getPlatform() !== 'web';
 }
 
+/**
+ * Backup download and restore exchange binary bodies. The desktop transport is
+ * textual only, so the controls are unavailable there until it grows a binary
+ * path; web and the iOS shell keep both actions.
+ */
+export function isBackupAvailable(): boolean {
+	return getPlatform() !== 'desktop';
+}
+
 export function resolveClientKind(): ClientKind {
 	const platform = getPlatform();
 	if (platform === 'desktop') return 'desktop';

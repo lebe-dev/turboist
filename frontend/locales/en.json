@@ -464,6 +464,7 @@
 		"backup": {
 			"heading": "Backup & Restore",
 			"description": "Download a snapshot of your data or restore it from a previously saved file.",
+			"desktopUnavailable": "Backup and restore are not available in the desktop app yet. Use the web or iOS app to download or restore a backup.",
 			"includeSettings": "Include settings",
 			"includeSettingsHint": "Adds your interface preferences and global app settings to the backup. API tokens and sessions are never included.",
 			"download": "Download backup",
