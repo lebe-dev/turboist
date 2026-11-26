@@ -18,6 +18,25 @@
         "height": 820,
         "minWidth": 720,
         "minHeight": 480
+      },
+      {
+        "label": "quick-add",
+        "title": "Quick Add",
+        "url": "quick-add-panel",
+        "width": 640,
+        "height": 248,
+        "center": true,
+        "visible": false,
+        "focus": false,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": true,
+        "alwaysOnTop": true,
+        "visibleOnAllWorkspaces": true,
+        "acceptFirstMouse": true,
+        "skipTaskbar": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {

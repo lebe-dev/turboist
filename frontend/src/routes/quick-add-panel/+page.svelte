@@ -1,0 +1,402 @@
+<script lang="ts">
+	import { onMount, tick } from 'svelte';
+	import { cleanLinksOnPaste } from '$lib/actions/cleanLinksOnPaste';
+	import ClipboardTextIcon from 'phosphor-svelte/lib/ClipboardText';
+	import PlusIcon from 'phosphor-svelte/lib/Plus';
+	import XIcon from 'phosphor-svelte/lib/X';
+	import SparkleIcon from 'phosphor-svelte/lib/Sparkle';
+	import { setApiClient } from '$lib/api/client';
+	import { appSettingsStore } from '$lib/stores/appSettings.svelte';
+	import { configStore } from '$lib/stores/config.svelte';
+	import { labelsStore } from '$lib/stores/labels.svelte';
+	import { projectsStore } from '$lib/stores/projects.svelte';
+	import { settingsStore } from '$lib/stores/settings.svelte';
+	import { isSupportedLocale, setLocale, t } from '$lib/i18n';
+	import { loadServerUrl, normalizeServerUrl } from '$lib/native/serverUrl';
+	import { tauriDesktopIpc } from '$lib/native/desktopIpc';
+	import { tauriQuickAddIpc } from '$lib/native/quickAddIpc';
+	import { connectPanel, type PanelConnection } from '$lib/desktop/panelConnection';
+	import { createQuickAddPanel } from '$lib/desktop/quickAddPanel.svelte';
+	import { createPanelSaver } from '$lib/desktop/quickAddPanel';
+	import { quickAddSuggestionText } from '$lib/utils/quickAddDraft';
+	import { resolveProjectSuggestion } from '$lib/utils/projectSuggestions';
+	import { kickReplay } from '$lib/offline';
+
+	let connection: PanelConnection | null = null;
+	let workspaceLoaded = false;
+	let opening = false;
+	let signIn = $state(false);
+	let titleEl: HTMLTextAreaElement | undefined = $state();
+	let descriptionEl: HTMLTextAreaElement | undefined = $state();
+	let dragging = $state(false);
+
+	const saveDraft = createPanelSaver({
+		getClient: () => {
+			if (!connection) throw new Error('quick add panel is not connected');
+			return connection.client;
+		},
+		getSubmitOptions: () => ({
+			labels: labelsStore.items,
+			projects: projectsStore.items,
+			projectRules: appSettingsStore.projectSuggestions
+		}),
+		// One lease-gated drain through the shared replay engine, never a loop.
+		onQueued: () => kickReplay()
+	});
+
+	const panel = createQuickAddPanel({
+		readClipboard: () => tauriQuickAddIpc.readClipboard(),
+		save: saveDraft,
+		hide: hidePanel
+	});
+
+	const projects = $derived(projectsStore.items.filter((project) => project.status !== 'completed'));
+	const destination = $derived(
+		resolveProjectSuggestion(
+			appSettingsStore.projectSuggestions,
+			quickAddSuggestionText(panel.draft),
+			projectsStore.items,
+			{ choice: panel.draft.projectId }
+		)
+	);
+	const destinationValue = $derived(
+		panel.draft.projectId === undefined
+			? destination.projectId === null
+				? ''
+				: String(destination.projectId)
+			: panel.draft.projectId === null
+				? ''
+				: String(panel.draft.projectId)
+	);
+	const selectedProject = $derived(
+		projectsStore.items.find((project) => String(project.id) === destinationValue) ?? null
+	);
+	const suggested = $derived(
+		panel.draft.projectId === undefined && destination.projectId !== null && !destination.explicit
+	);
+
+	async function loadWorkspace(): Promise<void> {
+		try {
+			if (workspaceLoaded) {
+				await configStore.refresh();
+			} else {
+				await configStore.load();
+				workspaceLoaded = true;
+			}
+			if (isSupportedLocale(settingsStore.locale)) setLocale(settingsStore.locale);
+		} catch (error) {
+			console.warn('quick-add panel: workspace unavailable', error);
+		}
+	}
+
+	async function ensureConnection(): Promise<PanelConnection | null> {
+		const stored = await loadServerUrl();
+		if (!stored) {
+			connection = null;
+			signIn = true;
+			return null;
+		}
+		if (connection) {
+			const status = await tauriDesktopIpc.sessionStatus();
+			const sameUser = status.user?.id === connection.userId;
+			const sameInstance = normalizeServerUrl(stored) === connection.baseUrl;
+			if (status.state !== 'anonymous' && sameUser && sameInstance) {
+				signIn = false;
+				return connection;
+			}
+			connection = null;
+		}
+		try {
+			connection = await connectPanel({ ipc: tauriDesktopIpc, baseUrl: stored });
+		} catch (error) {
+			console.warn('quick-add panel: connect failed', error);
+			connection = null;
+		}
+		signIn = connection === null;
+		if (!connection) return null;
+		setApiClient(connection.client);
+		void loadWorkspace();
+		return connection;
+	}
+
+	async function hidePanel(): Promise<void> {
+		try {
+			await tauriQuickAddIpc.hidePanel();
+		} catch (error) {
+			console.warn('quick-add panel: hide failed', error);
+		}
+	}
+
+	async function openFlow(): Promise<void> {
+		if (opening) return;
+		opening = true;
+		try {
+			const paste = await tauriQuickAddIpc.takePaste();
+			const ready = await ensureConnection();
+			await tick();
+			autoGrow(titleEl);
+			autoGrow(descriptionEl);
+			focusTitle();
+			if (paste && ready) {
+				await panel.paste();
+			}
+		} finally {
+			opening = false;
+		}
+	}
+
+	function focusTitle(): void {
+		if (!titleEl) return;
+		titleEl.focus();
+		const end = titleEl.value.length;
+		titleEl.setSelectionRange(end, end);
+	}
+
+	function autoGrow(element: HTMLTextAreaElement | undefined): void {
+		if (!element) return;
+		element.style.height = 'auto';
+		element.style.height = `${element.scrollHeight}px`;
+	}
+
+	function onKeydown(event: KeyboardEvent): void {
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			void hidePanel();
+			return;
+		}
+		if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+			event.preventDefault();
+			void panel.submit();
+			return;
+		}
+		if ((event.metaKey || event.ctrlKey) && (event.key === 'v' || event.key === 'V')) {
+			const target = event.target as HTMLElement | null;
+			const editing =
+				target !== null && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT');
+			// Inside a field the webview's own paste keeps the cursor and undo stack.
+			if (editing) return;
+			event.preventDefault();
+			void panel.paste();
+		}
+	}
+
+	function onDragOver(event: DragEvent): void {
+		event.preventDefault();
+		dragging = true;
+	}
+
+	function onDragLeave(): void {
+		dragging = false;
+	}
+
+	function onDrop(event: DragEvent): void {
+		event.preventDefault();
+		dragging = false;
+		const transfer = event.dataTransfer;
+		if (!transfer) return;
+		const text =
+			transfer.getData('text/uri-list') ||
+			transfer.getData('text/plain') ||
+			transfer.getData('text/html');
+		if (text.trim()) panel.applyText(text);
+	}
+
+	function onProjectChange(value: string): void {
+		panel.chooseProject(value === '' ? null : Number(value));
+	}
+
+	onMount(() => {
+		let disposed = false;
+		let stop: (() => void) | null = null;
+		void (async () => {
+			try {
+				stop = await tauriQuickAddIpc.listenOpen(() => {
+					void openFlow();
+				});
+				const status = await tauriQuickAddIpc.panelStatus();
+				// A press before the listener was attached still needs to open the
+				// panel; a hidden window must stay idle and must not touch the clipboard.
+				if (!disposed && status.visible) void openFlow();
+			} catch (error) {
+				console.warn('quick-add panel: listener failed', error);
+			}
+		})();
+		return () => {
+			disposed = true;
+			stop?.();
+		};
+	});
+</script>
+
+<svelte:window onkeydown={onKeydown} />
+
+<div
+	class="flex h-screen flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl"
+	class:ring-2={dragging}
+	class:ring-primary={dragging}
+	role="group"
+	aria-label={$t('quickAddPanel.title')}
+	ondragover={onDragOver}
+	ondragleave={onDragLeave}
+	ondrop={onDrop}
+	data-testid="quick-add-panel"
+>
+	<header class="flex shrink-0 items-center justify-between px-4 pt-3 pb-1">
+		<div class="flex items-center gap-2">
+			<span class="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"
+				>{$t('quickAddPanel.title')}</span
+			>
+			{#if signIn}
+				<span class="text-[11px] text-muted-foreground">{$t('quickAddPanel.signIn')}</span>
+			{/if}
+		</div>
+		<button
+			type="button"
+			onclick={() => void hidePanel()}
+			aria-label={$t('quickAddPanel.close')}
+			title={$t('quickAddPanel.close')}
+			class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+		>
+			<XIcon class="size-3.5" weight="bold" />
+		</button>
+	</header>
+
+	{#if signIn}
+		<div class="flex flex-1 items-center justify-center px-6 text-sm text-muted-foreground">
+			{$t('quickAddPanel.signIn')}
+		</div>
+	{:else}
+		<div class="min-h-0 flex-1 overflow-y-auto px-4">
+			<textarea
+				bind:this={titleEl}
+				value={panel.draft.title}
+				use:cleanLinksOnPaste
+				data-testid="quick-add-panel-title"
+				oninput={(event) => {
+					panel.setTitle(event.currentTarget.value);
+					autoGrow(event.currentTarget);
+				}}
+				placeholder={$t('quickAddPanel.titlePlaceholder')}
+				aria-label={$t('quickAddPanel.titlePlaceholder')}
+				rows="1"
+				class="block w-full resize-none overflow-hidden bg-transparent text-lg leading-tight font-medium break-words outline-none placeholder:text-muted-foreground/70"
+			></textarea>
+			<textarea
+				bind:this={descriptionEl}
+				value={panel.draft.description}
+				use:cleanLinksOnPaste
+				oninput={(event) => {
+					panel.setDescription(event.currentTarget.value);
+					autoGrow(event.currentTarget);
+				}}
+				placeholder={$t('quickAddPanel.descriptionPlaceholder')}
+				aria-label={$t('quickAddPanel.descriptionPlaceholder')}
+				rows="1"
+				class="mt-1.5 block w-full resize-none overflow-hidden bg-transparent text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60"
+			></textarea>
+		</div>
+
+		{#if panel.notice}
+			{@const notice = panel.notice}
+			<div
+				role="status"
+				class="mx-4 mb-1 flex shrink-0 flex-wrap items-center gap-2 rounded-md border border-border bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground"
+				data-testid="quick-add-panel-notice"
+			>
+				{#if notice.kind === 'empty'}
+					<span class="flex-1">{$t('quickAddPanel.pasteEmpty')}</span>
+				{:else if notice.kind === 'unsupported'}
+					<span class="flex-1">{$t('quickAddPanel.pasteUnsupported')}</span>
+				{:else if notice.kind === 'emptyDraft'}
+					<span class="flex-1">{$t('quickAddPanel.nothingToAdd')}</span>
+				{:else if notice.kind === 'queued'}
+					<span class="flex-1">{$t('quickAddPanel.offlineQueued')}</span>
+				{:else if notice.kind === 'error'}
+					<span class="flex-1">
+						{notice.code === 'offline_unsupported'
+							? $t('quickAddPanel.offlineProject')
+							: $t('quickAddPanel.saveFailed')}
+					</span>
+				{:else if notice.kind === 'choice'}
+					<span class="flex-1">{$t('quickAddPanel.pasteNeedsChoice')}</span>
+					<button
+						type="button"
+						onclick={() => panel.replaceWithPending()}
+						class="rounded border border-border px-2 py-0.5 font-medium text-foreground transition-colors hover:bg-accent"
+						data-testid="quick-add-panel-replace"
+					>
+						{$t('quickAddPanel.replaceDraft')}
+					</button>
+					<button
+						type="button"
+						onclick={() => panel.keepDraft()}
+						class="rounded px-2 py-0.5 font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						data-testid="quick-add-panel-keep"
+					>
+						{$t('quickAddPanel.keepDraft')}
+					</button>
+				{/if}
+			</div>
+		{/if}
+
+		<footer class="flex shrink-0 items-center gap-2 border-t border-border px-4 py-2.5">
+			<button
+				type="button"
+				onclick={() => void panel.paste()}
+				title={$t('quickAddPanel.pasteHint')}
+				class="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+			>
+				<ClipboardTextIcon class="size-3.5" />
+				{$t('quickAddPanel.paste')}
+			</button>
+
+			<div class="flex min-w-0 items-center gap-1.5">
+				<label class="sr-only" for="quick-add-panel-destination"
+					>{$t('quickAddPanel.destination')}</label
+				>
+				<select
+					id="quick-add-panel-destination"
+					value={destinationValue}
+					onchange={(event) => onProjectChange(event.currentTarget.value)}
+					class="h-8 max-w-[14rem] truncate rounded-md border border-border bg-background px-2 text-xs font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+				>
+					<option value="">{$t('nav.inbox')}</option>
+					{#each projects as project (project.id)}
+						<option value={project.id}>{project.title}</option>
+					{/each}
+				</select>
+				{#if suggested && selectedProject}
+					<span
+						class="inline-flex items-center gap-0.5 text-[11px] font-medium text-primary"
+						title={$t('quickAddPanel.suggestedHint')}
+					>
+						<SparkleIcon class="size-3" weight="fill" />
+						{$t('quickAddPanel.suggested')}
+					</span>
+				{/if}
+			</div>
+
+			<span class="ml-auto hidden text-[11px] text-muted-foreground sm:block">
+				{$t('quickAddPanel.hint')}
+			</span>
+
+			<button
+				type="button"
+				onclick={() => void panel.submit()}
+				disabled={panel.busy || !panel.hasContent}
+				class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+				data-testid="quick-add-panel-submit"
+			>
+				<PlusIcon class="size-3.5" weight="bold" />
+				{$t('quickAddPanel.add')}
+			</button>
+		</footer>
+	{/if}
+</div>
+
+<style>
+	:global(html),
+	:global(body) {
+		background: transparent;
+	}
+</style>

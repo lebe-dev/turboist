@@ -5,14 +5,17 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 use url::Url;
 
 mod events_owner;
+mod quick_add;
 mod session;
 mod share;
+mod shortcuts;
 
 use events_owner::{EventOwner, OwnerStatus};
+use quick_add::QuickAdd;
 use session::{KeychainSecretStore, Session, SessionStatus, SessionUser};
 
 const ALLOWED_METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
@@ -468,21 +471,43 @@ pub fn run() {
     );
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(transport)
         .manage(session)
         .manage(EventOwner::default())
+        .manage(QuickAdd::default())
         .setup(|app| {
-            use tauri::Manager;
             if let Some(session) = app.try_state::<Session>() {
                 session.set_app(app.handle().clone());
             }
+            app.manage(shortcuts::Shortcuts::install(app.handle()));
+            quick_add::enable_overlay_behavior(app.handle());
             share::start_pickup(app.handle().clone());
-            if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = app.get_webview_window(quick_add::MAIN_LABEL) {
                 let handle = app.handle().clone();
-                window.on_window_event(move |event| {
-                    if matches!(event, tauri::WindowEvent::Focused(true)) {
+                let window_handle = window.clone();
+                window.on_window_event(move |event| match event {
+                    tauri::WindowEvent::Focused(true) => {
                         if let Err(error) = share::pickup_once(&handle) {
                             eprintln!("share-pickup: {error}");
+                        }
+                    }
+                    // Closing the main window keeps the app alive so the global
+                    // shortcut still works. The Dock icon reopens it.
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let _ = window_handle.hide();
+                    }
+                    _ => {}
+                });
+            }
+            if let Some(window) = app.get_webview_window(quick_add::PANEL_LABEL) {
+                let handle = app.handle().clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        if let Err(error) = quick_add::hide(&handle) {
+                            eprintln!("quick-add close: {error}");
                         }
                     }
                 });
@@ -505,10 +530,27 @@ pub fn run() {
             desktop_share_take_pending,
             desktop_share_acknowledge,
             desktop_share_release,
-            desktop_share_pending
+            desktop_share_pending,
+            quick_add::desktop_quick_add_open,
+            quick_add::desktop_quick_add_hide,
+            quick_add::desktop_quick_add_status,
+            quick_add::desktop_quick_add_take_paste,
+            quick_add::desktop_clipboard_read_text,
+            shortcuts::desktop_shortcuts_status,
+            shortcuts::desktop_shortcuts_set
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Dock icon with no visible window: bring the main window back.
+            if let tauri::RunEvent::Reopen { .. } = event {
+                if let Some(window) = app.get_webview_window(quick_add::MAIN_LABEL) {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+            }
+        });
 }
 
 #[cfg(test)]

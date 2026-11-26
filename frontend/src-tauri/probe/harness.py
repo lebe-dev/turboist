@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 UPSTREAM = ("127.0.0.1", 8790)
 REPORT_FILE = "reports.jsonl"
+DROP_INBOX = False
 WITHOUT_DESKTOP_SESSIONS = False
 LOCK = threading.Lock()
 
@@ -72,6 +73,10 @@ class Handler(BaseHTTPRequestHandler):
     def _route(self):
         if self.path.startswith("/__probe/"):
             return self._probe()
+        if DROP_INBOX and self.command == "POST" and self.path.startswith("/api/v1/inbox/tasks"):
+            # Simulate a dropped connection so the client exercises its offline path.
+            self.close_connection = True
+            return
         return self._proxy()
 
     def _read_body(self):
@@ -180,13 +185,18 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global UPSTREAM, REPORT_FILE, WITHOUT_DESKTOP_SESSIONS
+    global UPSTREAM, REPORT_FILE, WITHOUT_DESKTOP_SESSIONS, DROP_INBOX
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8791)
     parser.add_argument("--upstream-port", type=int, default=8790)
     parser.add_argument("--cert", required=True)
     parser.add_argument("--key", required=True)
     parser.add_argument("--report-file", required=True)
+    parser.add_argument(
+        "--drop-inbox",
+        action="store_true",
+        help="drop the connection for POST /api/v1/inbox/tasks to exercise the offline path",
+    )
     parser.add_argument(
         "--without-desktop-sessions",
         action="store_true",
@@ -197,6 +207,7 @@ def main():
     UPSTREAM = ("127.0.0.1", arguments.upstream_port)
     REPORT_FILE = arguments.report_file
     WITHOUT_DESKTOP_SESSIONS = arguments.without_desktop_sessions
+    DROP_INBOX = arguments.drop_inbox
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(arguments.cert, arguments.key)
 

@@ -25,6 +25,10 @@
 	let { children } = $props();
 
 	const native = isNativePlatform();
+	// The Quick Add panel is a second window with its own capture shell. It must
+	// not boot the workspace session or start any refresh loop, so the root layout
+	// only provides the page and i18n for it.
+	const panelWindow = page.url.pathname.startsWith('/quick-add-panel');
 	let authStore = $state<AuthStore | null>(null);
 	let bootstrapped = $state(false);
 	let needsServer = $state(false);
@@ -79,7 +83,7 @@
 	// fetch resolves and the user clicks a link in the same tick, causing
 	// beforeNavigate to see updated.current = false and then crash mid-flight.
 	$effect(() => {
-		if (native || !updated.current) return;
+		if (native || panelWindow || !updated.current) return;
 		// A stable id keeps re-runs of this effect (locale load, …) from stacking
 		// duplicate toasts on top of each other.
 		toast.info($t('app.newVersionAvailable'), {
@@ -128,6 +132,7 @@
 	}
 
 	onMount(() => {
+		if (panelWindow) return;
 		void boot();
 
 		// Register the native deep-link listener (lock-screen widget → QuickAdd).
@@ -154,7 +159,7 @@
 	});
 
 	$effect(() => {
-		if (!bootstrapped || !authStore) return;
+		if (panelWindow || !bootstrapped || !authStore) return;
 		const redirect = decideAuthRedirect(authStore, page.url.pathname);
 		if (redirect && redirect !== page.url.pathname) {
 			void goto(resolve(redirect));
@@ -167,7 +172,9 @@
 <ModeWatcher />
 <Toaster />
 
-{#if needsServer}
+{#if panelWindow}
+	{@render children()}
+{:else if needsServer}
 	<ConnectServer onconnect={onConnect} initialError={connectError} />
 {:else if !bootstrapped || !authStore || authStore.status === 'loading'}
 	<div class="flex h-screen items-center justify-center text-sm text-muted-foreground">

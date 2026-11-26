@@ -72,6 +72,16 @@ The Tauri 2 macOS app (`frontend/src-tauri/`) packages the same static SPA. The 
 - **Connection.** The Connect screen pins one confirmed HTTPS origin and requires `capabilities.desktopSessions`. A server without it renders upgrade guidance and no login request is attempted.
 - **Offline.** The desktop shell passes the current instance and user id to the offline bridge, which selects one IndexedDB database per account. Switching account opens another database and never migrates or deletes the previous queue; the sign-in copy states where pending changes remain.
 
+### Quick Add panel
+
+The shell creates a second window, `quick-add`, at startup. It is hidden, has no decorations and stays over other apps, and it loads the `/quick-add-panel` route of the same SPA. Closing the main window hides it instead of destroying it, so the global shortcut keeps working; the Dock icon shows the main window again. The panel window hides on Esc and the draft stays in memory until it is submitted.
+
+- **Shortcuts.** Two global shortcuts are registered in Rust: open the panel, and open it with one explicit clipboard paste. Settings live in `shortcuts.json` under the app config directory; an invalid or occupied combination is reported and leaves the other action registered. The webview has no shortcut permissions.
+- **Clipboard.** `desktop_clipboard_read_text` reads the clipboard once per explicit paste button, paste shortcut or open-with-paste action. Opening alone never reads it. Empty and unreadable payloads leave the panel and the draft untouched; they are never an error that closes the window.
+- **Shared capture model.** The panel uses the same `QuickAddDraft` and submission mapping as the main Quick Add, including the Inbox default and explicit project precedence. Drag and drop of text or a link goes through the same explicit apply rules.
+- **No second owner.** The panel reads `desktop_session_status` instead of restoring or establishing a session, so it never rotates the refresh token and never receives one. It does not start an event stream or a replay timer. A queued submission asks the shared replay engine for one lease-gated drain, and the lease decides which window sends.
+
+
 ## UI and localization
 
 `lib/components/` is organised by area (`app/`, `task/`, `project/`, `view/`, `dialog/`, `calendar/`, `settings/`, `label/`, `context/`, `ui/`). `lib/components/ui/` wraps bits-ui primitives; `lib/utils/` holds pure helpers such as task trees, view grouping, markdown rendering, reconciliation and error description. `lib/actions/` contains DOM actions and `lib/context/` the Svelte context keys.

@@ -8,7 +8,7 @@ import type { DesktopIpc, DesktopRequest } from './desktopIpc';
  * the web. Redirects never reach the webview (the shell refuses to follow
  * them), and no cookie jar exists.
  */
-export function createDesktopFetch(ipc: DesktopIpc): typeof fetch {
+export function createDesktopFetch(ipc: Pick<DesktopIpc, 'request'>): typeof fetch {
 	return async function desktopFetch(input, init) {
 		const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
 		if (url.protocol !== 'https:') {

@@ -1404,5 +1404,28 @@
 			"close": "close"
 		},
 		"open": "Quick switcher ({shortcut})"
+	},
+	"quickAddPanel": {
+		"title": "Quick Add",
+		"titlePlaceholder": "Paste a link or type a task",
+		"descriptionPlaceholder": "Notes (optional)",
+		"destination": "Destination",
+		"paste": "Paste",
+		"pasteHint": "Paste from the clipboard",
+		"add": "Add",
+		"close": "Close",
+		"hint": "Cmd+Enter to add, Esc to close",
+		"suggested": "Suggested",
+		"suggestedHint": "Picked by a project rule; choose a project to override it",
+		"pasteEmpty": "The clipboard has no text.",
+		"pasteUnsupported": "The clipboard cannot be read here.",
+		"pasteNeedsChoice": "The clipboard has new content. Your draft was kept.",
+		"replaceDraft": "Replace draft",
+		"keepDraft": "Keep draft",
+		"nothingToAdd": "Type or paste something first.",
+		"saveFailed": "Could not add the task.",
+		"offlineProject": "Project tasks need a connection. Choose Inbox or retry later.",
+		"offlineQueued": "Saved offline. It will sync later.",
+		"signIn": "Open Turboist and sign in to capture."
 	}
 }

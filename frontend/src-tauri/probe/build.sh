@@ -25,6 +25,23 @@ cp -R "$frontend/build/." "$dist"
 cp "$root/probe/probe.html" "$root/probe/probe.js" "$dist"
 cp "$root/probe/session-probe.html" "$root/probe/session-probe.js" "$dist"
 cp "$root/probe/stale-boot.html" "$dist"
+cp "$root/probe/t08-panel-probe.html" "$root/probe/t08-panel-probe.js" "$dist"
+cp "$root/probe/t08-panel-observer.js" "$dist"
+
+if [ -n "${T08_PANEL_URL:-}" ]; then
+	python3 - "$dist/index.html" <<'PYINJECT'
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as handle:
+    html = handle.read()
+injection = '\t\t<script src="/t08-panel-observer.js"></script>\n\t</body>'
+if "/t08-panel-observer.js" not in html:
+    html = html.replace("\t</body>", injection)
+with open(path, "w", encoding="utf-8") as handle:
+    handle.write(html)
+PYINJECT
+fi
 
 if [ "$observer" = "observer" ]; then
 	cp "$root/probe/observer.js" "$dist/t01-observer.js"
@@ -48,6 +65,53 @@ import json
 import os
 import sys
 
+windows = [
+    {
+        "label": "main",
+        "title": "Turboist T01",
+        "width": 1024,
+        "height": 900,
+        "url": os.environ["T01_WINDOW_URL"],
+    }
+]
+security = {"csp": os.environ["T01_CSP"]}
+panel_url = os.environ.get("T08_PANEL_URL", "").strip()
+if panel_url:
+    windows.append(
+        {
+            "label": "quick-add",
+            "title": "Quick Add",
+            "url": panel_url,
+            "width": 640,
+            "height": 248,
+            "center": True,
+            "visible": False,
+            "focus": False,
+            "resizable": False,
+            "decorations": False,
+            "transparent": True,
+            "shadow": True,
+            "alwaysOnTop": True,
+            "visibleOnAllWorkspaces": True,
+            "acceptFirstMouse": True,
+            "skipTaskbar": True,
+            "dragDropEnabled": False,
+        }
+    )
+    # Probe-only: close the main window from the harness page.
+    security["capabilities"] = [
+        "default",
+        {
+            "identifier": "probe-main",
+            "windows": ["main"],
+            "permissions": [
+                "core:default",
+                "core:window:allow-close",
+                "core:window:allow-hide",
+            ],
+        },
+    ]
+
 config = {
     "productName": "Turboist T01",
     "identifier": "ru.tinyops.turboist.desktop",
@@ -57,16 +121,8 @@ config = {
     },
     "app": {
         "withGlobalTauri": True,
-        "windows": [
-            {
-                "label": "main",
-                "title": "Turboist T01",
-                "width": 1024,
-                "height": 900,
-                "url": os.environ["T01_WINDOW_URL"],
-            }
-        ],
-        "security": {"csp": os.environ["T01_CSP"]},
+        "windows": windows,
+        "security": security,
     },
     "bundle": {"active": True, "targets": ["app"]},
 }
