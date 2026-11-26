@@ -112,7 +112,7 @@ const MAX_ATTEMPTS = 5;
  */
 export interface ReplayClient {
 	// Non-generic on purpose: the engine handles opaque server responses (it only
-	// reads `.id` off a task.createInbox reply, via a cast), and this keeps stub
+	// reads `.id` off a task-creating reply, via a cast), and this keeps stub
 	// clients in tests assignable without per-mock casts. The real generic
 	// `ApiClient.fetch<T>` is structurally assignable to this.
 	fetch(
@@ -165,7 +165,7 @@ export interface ReplayEngine {
  * single-flight drain; `sync()` runs immediately (manual trigger). The drain is
  * strictly FIFO by `seq`, one op at a time:
  *
- *   - success        → delete from the outbox (and, for `task.createInbox`, record
+ *   - success        → delete from the outbox (and, for a task-creating op, record
  *                       tmpId → server id so the UI can patch until the refetch);
  *   - status 0       → network dropped again: bump `attempts`, stop the loop, wait
  *                       for the next kick;
@@ -223,7 +223,7 @@ export function createReplayEngine(options: ReplayEngineOptions): ReplayEngine {
 					idempotencyKey: op.idempotencyKey
 				});
 				await removeOp(db, op.seq);
-				if (op.type === 'task.createInbox') {
+				if (offlineOp.createsTask) {
 					const tmpId = op.payload.tmpId;
 					const realId = (response as Task | null)?.id;
 					if (typeof tmpId === 'number' && typeof realId === 'number' && realId > 0) {

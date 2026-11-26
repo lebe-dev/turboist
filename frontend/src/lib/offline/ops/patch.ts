@@ -102,3 +102,49 @@ export async function insertTaskIntoInboxCache(
 		await cache.putEntry(entry);
 	}
 }
+
+const PROJECT_TASKS_PATH = /^\/api\/v1\/projects\/(-?\d+)\/tasks$/;
+const PROJECT_BUNDLE_PATH = /^\/api\/v1\/projects\/(-?\d+)\/bundle$/;
+const SECTION_TASKS_PATH = /^\/api\/v1\/sections\/(-?\d+)\/tasks$/;
+
+/** A cached `Page<Task>`, or null when the value does not look like one. */
+function asTaskPage(value: unknown): { items: unknown[]; total?: unknown } | null {
+	if (!value || typeof value !== 'object') return null;
+	const items = (value as { items?: unknown }).items;
+	if (!Array.isArray(items)) return null;
+	return value as { items: unknown[]; total?: unknown };
+}
+
+/**
+ * Insert an offline-created project (or section) task into the cached lists that
+ * would show it: the project task page, the project bundle, and the section task
+ * page. Idempotent for the same id. When no project list is cached the insert is
+ * a no-op; the page's own optimistic change and the post-replay refetch cover it.
+ */
+export async function insertTaskIntoProjectCache(
+	cache: ReadCacheWriter,
+	task: Task,
+	projectId: number | null,
+	sectionId: number | null
+): Promise<void> {
+	for (const entry of await cache.getAll()) {
+		const path = entry.path.split('?', 1)[0];
+		const projectMatch = PROJECT_TASKS_PATH.exec(path) ?? PROJECT_BUNDLE_PATH.exec(path);
+		const sectionMatch = SECTION_TASKS_PATH.exec(path);
+		let page: { items: unknown[]; total?: unknown } | null = null;
+		if (projectMatch && projectId !== null && Number(projectMatch[1]) === projectId) {
+			page = asTaskPage(
+				PROJECT_BUNDLE_PATH.test(path)
+					? (entry.payload as { tasks?: unknown } | null)?.tasks
+					: entry.payload
+			);
+		} else if (sectionMatch && sectionId !== null && Number(sectionMatch[1]) === sectionId) {
+			page = asTaskPage(entry.payload);
+		}
+		if (!page) continue;
+		if (page.items.some((item) => looksLikeTask(item) && item.id === task.id)) continue;
+		page.items.push(task as unknown as Record<string, unknown>);
+		if (typeof page.total === 'number') page.total += 1;
+		await cache.putEntry(entry);
+	}
+}

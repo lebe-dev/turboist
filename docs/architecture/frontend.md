@@ -50,10 +50,10 @@ The per-tab `clientOrigin` is sent on every mutation and bound to the stream at 
 
 ## Offline layer
 
-`lib/offline/` wraps `ApiClient` through the `OfflineBridge` interface. It is a read-through IndexedDB cache plus a three-operation semantic outbox:
+`lib/offline/` wraps `ApiClient` through the `OfflineBridge` interface. It is a read-through IndexedDB cache plus a four-operation semantic outbox:
 
 - reads are keyed by request path (and canonical query); a successful GET is written through, and a network error serves the last copy with an "as of" timestamp;
-- only `task.complete`, `task.uncomplete` and `task.createInbox` may be queued offline; replay is FIFO with the stored `Idempotency-Key`;
+- only `task.complete`, `task.uncomplete`, `task.createInbox` and `task.createProject` may be queued offline; a project capture keeps its destination (project, section) and replays to the same creation endpoint; replay is FIFO with the stored `Idempotency-Key`;
 - the cache warmer pre-fetches the primary sidebar destinations and the boards of pinned projects;
 - when IndexedDB is unavailable the bridge is a no-op and the app behaves exactly like the purely online build.
 

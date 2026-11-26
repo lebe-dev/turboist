@@ -15,6 +15,7 @@ const INBOX_PATH = '/api/v1/inbox/tasks';
  */
 export const taskCreateInbox: OfflineOp = {
 	type: 'task.createInbox',
+	createsTask: true,
 	match(path, method, body) {
 		if (method.toUpperCase() !== 'POST') return null;
 		if (path.split('?', 1)[0] !== INBOX_PATH) return null;

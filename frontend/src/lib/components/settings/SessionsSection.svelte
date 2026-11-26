@@ -65,6 +65,8 @@
 				return $t('offline.unsentOpUncomplete');
 			case 'task.createInbox':
 				return $t('offline.unsentOpCreateInbox');
+			case 'task.createProject':
+				return $t('offline.unsentOpCreateProject');
 			default:
 				return type;
 		}

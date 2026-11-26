@@ -300,6 +300,53 @@ describe('submitPanelDraft', () => {
 		db.close();
 	});
 
+	it('queues an explicit project submission once with its destination', async () => {
+		const draft = {
+			...createQuickAddDraft(),
+			title: 'Offline project capture',
+			projectId: 5
+		};
+		const outcome = await submitPanelDraft(offlineClient(), draft, EMPTY_OPTIONS);
+		expect(outcome).toEqual({ count: 1, queued: true });
+
+		const db = await openOfflineDB(CONTEXT);
+		const queue = await db.listOutbox();
+		expect(queue).toHaveLength(1);
+		expect(queue[0].type).toBe('task.createProject');
+		expect(queue[0].payload).toMatchObject({
+			projectId: 5,
+			sectionId: null,
+			input: { title: 'Offline project capture' }
+		});
+		expect(queue[0].payload.tmpId as number).toBeLessThan(0);
+		db.close();
+	});
+
+	it('queues an explicit Inbox submission as an inbox create', async () => {
+		const draft = { ...createQuickAddDraft(), title: 'Offline inbox capture', projectId: null };
+		const outcome = await submitPanelDraft(offlineClient(), draft, EMPTY_OPTIONS);
+		expect(outcome).toEqual({ count: 1, queued: true });
+
+		const db = await openOfflineDB(CONTEXT);
+		const queue = await db.listOutbox();
+		expect(queue).toHaveLength(1);
+		expect(queue[0].type).toBe('task.createInbox');
+		db.close();
+	});
+
+	it('routes a section destination to the section endpoint', async () => {
+		const paths: string[] = [];
+		const draft = {
+			...createQuickAddDraft(),
+			title: 'Section capture',
+			projectId: 5,
+			sectionId: 9
+		};
+		await submitPanelDraft(recordingClient(paths), draft, EMPTY_OPTIONS);
+		expect(paths).toHaveLength(1);
+		expect(paths[0]).toContain('/api/v1/sections/9/tasks');
+	});
+
 	it('routes an explicit project choice to the project endpoint', async () => {
 		const paths: string[] = [];
 		const draft = {

@@ -1,6 +1,7 @@
 import type { OfflineOpType } from '../db';
 import { taskComplete } from './taskComplete';
 import { taskCreateInbox } from './taskCreateInbox';
+import { taskCreateProject } from './taskCreateProject';
 import { taskUncomplete } from './taskUncomplete';
 import { BLOCKED_TMP, type OfflineOp } from './types';
 
@@ -14,9 +15,15 @@ export type { OfflineOp, OpRequest, NowFn } from './types';
 export { taskComplete } from './taskComplete';
 export { taskUncomplete } from './taskUncomplete';
 export { taskCreateInbox } from './taskCreateInbox';
+export { taskCreateProject } from './taskCreateProject';
 
 /** Every offline-replayable op, in registration order. */
-export const offlineOps: readonly OfflineOp[] = [taskComplete, taskUncomplete, taskCreateInbox];
+export const offlineOps: readonly OfflineOp[] = [
+	taskComplete,
+	taskUncomplete,
+	taskCreateInbox,
+	taskCreateProject
+];
 
 const byType = new Map<OfflineOpType, OfflineOp>(offlineOps.map((op) => [op.type, op]));
 

@@ -8,7 +8,7 @@ Successful API reads are cached in IndexedDB. When the network is unavailable, t
 
 ## Writes
 
-Only task completion, undoing completion, and creating an Inbox task can be queued offline. The outbox applies those changes locally and replays them in order when the app reconnects. Each operation retains its idempotency key for replay; see [backend idempotency](backend.md#idempotency). Other mutations need a connection.
+Only task completion, undoing completion, creating an Inbox task, and creating a task in a project or section can be queued offline. A project capture keeps its destination and replays to the same creation endpoint. The outbox applies those changes locally and replays them in order when the app reconnects. Each operation retains its idempotency key for replay; see [backend idempotency](backend.md#idempotency). Other mutations need a connection.
 
 A task created offline cannot be completed until it syncs. A task known to be blocked cannot be completed offline. Completing a blocker offline does not immediately release its dependents in the cached views.
 

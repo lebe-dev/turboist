@@ -1,7 +1,8 @@
 import type { ApiClient } from '$lib/api/client';
 import { projects as projectsApi } from '$lib/api/endpoints/projects';
+import { sections as sectionsApi } from '$lib/api/endpoints/sections';
 import { tasks as tasksApi } from '$lib/api/endpoints/tasks';
-import type { Label, Project, ProjectSuggestionRule } from '$lib/api/types';
+import type { Label, Project, ProjectSuggestionRule, Task } from '$lib/api/types';
 import {
 	buildQuickAddSubmissions,
 	normalizeQuickAddSource,
@@ -94,8 +95,8 @@ export function createPanelSaver(options: PanelSaverOptions) {
 
 /**
  * Submit a panel draft through the shared Quick Add mapping and the offline
- * aware client. One title line is one request; a queued Inbox task answers with
- * a negative id, which is how the caller knows to ask the shared replay engine
+ * aware client. One title line is one request; a queued task answers with a
+ * negative id, which is how the caller knows to ask the shared replay engine
  * for one drain.
  */
 export async function submitPanelDraft(
@@ -111,12 +112,16 @@ export async function submitPanelDraft(
 	});
 	let queued = false;
 	for (const submission of submissions) {
-		if (submission.target.projectId === null) {
-			const created = await tasksApi.createInbox(client, submission.payload);
-			if (created.id < 0) queued = true;
+		const { projectId, sectionId } = submission.target;
+		let created: Task;
+		if (projectId === null) {
+			created = await tasksApi.createInbox(client, submission.payload);
+		} else if (sectionId !== null) {
+			created = await sectionsApi.createTask(client, sectionId, submission.payload);
 		} else {
-			await projectsApi.createTask(client, submission.target.projectId, submission.payload);
+			created = await projectsApi.createTask(client, projectId, submission.payload);
 		}
+		if (created.id < 0) queued = true;
 	}
 	return { count: submissions.length, queued };
 }

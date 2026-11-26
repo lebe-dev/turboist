@@ -314,7 +314,7 @@
 				{:else if notice.kind === 'error'}
 					<span class="flex-1">
 						{notice.code === 'offline_unsupported'
-							? $t('quickAddPanel.offlineProject')
+							? $t('quickAddPanel.offlineUnavailable')
 							: $t('quickAddPanel.saveFailed')}
 					</span>
 				{:else if notice.kind === 'choice'}

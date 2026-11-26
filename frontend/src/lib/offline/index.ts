@@ -171,9 +171,10 @@ export function createOfflineBridge(options: OfflineBridgeOptions): OfflineBridg
 			// blocked task). Before synthesize/applyToCache so a refusal leaves no trace,
 			// and reusing the same null -> `offline_unsupported` answer as a tmp-id block.
 			if (op.guard && !(await op.guard(payload, cache))) return null;
-			// task.createInbox: mint the stable negative id BEFORE synthesizing, so the
-			// tmp task keeps the same id across a restart and is shared with applyToCache.
-			if (op.type === 'task.createInbox') {
+			// A task-creating op mints the stable negative id BEFORE synthesizing, so
+			// the tmp task keeps the same id across a restart and is shared with
+			// applyToCache.
+			if (op.createsTask) {
 				payload.tmpId = await db.nextTmpId();
 			}
 			const response = await op.synthesizeResponse(payload, cache);

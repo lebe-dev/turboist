@@ -67,7 +67,11 @@ export const OUTBOX_OP_VERSION = 1;
 /** Hard cap on cached responses; the oldest by `storedAt` are evicted first. */
 export const MAX_RESPONSES = 500;
 
-export type OfflineOpType = 'task.complete' | 'task.uncomplete' | 'task.createInbox';
+export type OfflineOpType =
+	| 'task.complete'
+	| 'task.uncomplete'
+	| 'task.createInbox'
+	| 'task.createProject';
 
 export interface CachedResponse {
 	cacheKey: string;

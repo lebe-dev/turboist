@@ -1374,6 +1374,7 @@
 		"unsentOpComplete": "Complete task",
 		"unsentOpUncomplete": "Reopen task",
 		"unsentOpCreateInbox": "New inbox task",
+		"unsentOpCreateProject": "New project task",
 		"unsentRetry": "Retry",
 		"unsentRemove": "Remove",
 		"unsentBody": "You have {count} unsent changes. Sign out and discard them?",
@@ -1425,7 +1426,7 @@
 		"keepDraft": "Keep draft",
 		"nothingToAdd": "Type or paste something first.",
 		"saveFailed": "Could not add the task.",
-		"offlineProject": "Project tasks need a connection. Choose Inbox or retry later.",
+		"offlineUnavailable": "This capture cannot be saved offline. Retry when connected.",
 		"offlineQueued": "Saved offline. It will sync later.",
 		"signIn": "Open Turboist and sign in to capture."
 	}
