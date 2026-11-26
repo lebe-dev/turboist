@@ -32,11 +32,21 @@ function findLink(s: string): string | null {
 	return m ? m[0].replace(TRAILING_PUNCT_RE, '') : null;
 }
 
+function firstLink(title: string, text: string, url: string): string | null {
+	return findLink(url) ?? findLink(text) ?? findLink(title);
+}
+
+/** First link in a share payload with tracking parameters removed; null for plain text. */
+export function findSharedLink(content: SharedContent): string | null {
+	const link = firstLink(clean(content.title), clean(content.text), clean(content.url));
+	return link ? stripTrackingParams(link) : null;
+}
+
 export function prefillFromShare(content: SharedContent): SharedPrefill | null {
 	const title = clean(content.title);
 	const text = clean(content.text);
 	const url = clean(content.url);
-	const link = findLink(url) ?? findLink(text) ?? findLink(title);
+	const link = firstLink(title, text, url);
 
 	if (!link) {
 		const first = title || text;
