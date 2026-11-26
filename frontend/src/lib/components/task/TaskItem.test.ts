@@ -64,6 +64,24 @@ describe('TaskItem auto-sorted marker', () => {
 	});
 });
 
+describe('TaskItem description link', () => {
+	it('shows a bare link as a button that opens a new tab', () => {
+		render(TaskItem, { props: { task: task({ description: 'https://example.com/docs' }) } });
+
+		const link = screen.getByRole('link', { name: 'example.com' });
+		expect(link).toHaveAttribute('href', 'https://example.com/docs');
+		expect(link).toHaveAttribute('target', '_blank');
+	});
+
+	it('leaves a description with text around the link as a plain preview', () => {
+		render(TaskItem, {
+			props: { task: task({ description: 'Read https://example.com/docs first' }) }
+		});
+
+		expect(screen.queryByRole('link', { name: /example\.com/ })).toBeNull();
+	});
+});
+
 describe('TaskItem missing-labels marker', () => {
 	it('marks an open task that has no labels', () => {
 		render(TaskItem, { props: { task: task() } });

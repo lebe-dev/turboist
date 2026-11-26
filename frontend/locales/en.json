@@ -640,6 +640,7 @@
 		},
 		"postponedTimes": "Postponed {count} times",
 		"inTroikiTitle": "In Troiki system",
+		"openLink": "Open link in a new tab",
 		"complexMarker": "Complex",
 		"complexTooltip": "Marked as a complex task",
 		"autoSortedMarker": "Filed by AI",

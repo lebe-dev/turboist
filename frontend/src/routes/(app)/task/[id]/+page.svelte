@@ -55,8 +55,9 @@
 	import { t, locale } from '$lib/i18n';
 	import MarkdownText from '$lib/components/MarkdownText.svelte';
 	import MarkdownRich from '$lib/components/MarkdownRich.svelte';
+	import ExternalLinkButton from '$lib/components/ExternalLinkButton.svelte';
 	import TroikiTriggerIcon from '$lib/components/app/TroikiTriggerIcon.svelte';
-	import { hasMarkdownContent, hasMarkdownLink } from '$lib/utils/markdown';
+	import { hasMarkdownContent, hasMarkdownLink, parseSoleLink } from '$lib/utils/markdown';
 	import TaskDetachDropZone from '$lib/components/task/TaskDetachDropZone.svelte';
 	import DependencyDragTooltip from '$lib/components/task/DependencyDragTooltip.svelte';
 	import { useDependencyDrag, refusalsFromCheck } from '$lib/hooks/useDependencyDrag.svelte';
@@ -213,8 +214,11 @@
 
 	const titleHasLink = $derived(hasMarkdownLink(title));
 	const descriptionHasMarkdown = $derived(hasMarkdownContent(description));
+	const descriptionLink = $derived(parseSoleLink(description));
 	const showTitleRendered = $derived(titleHasLink && !titleFocused);
-	const showDescriptionRendered = $derived(descriptionHasMarkdown && !descriptionFocused);
+	const showDescriptionRendered = $derived(
+		(descriptionHasMarkdown || descriptionLink !== null) && !descriptionFocused
+	);
 
 	async function focusTitle(): Promise<void> {
 		titleFocused = true;
@@ -787,7 +791,11 @@ async function save(): Promise<void> {
 						}}
 						class="block w-full cursor-text [overflow-wrap:anywhere] text-sm leading-relaxed text-foreground/70 outline-none"
 					>
-						<MarkdownRich text={description} />
+						{#if descriptionLink}
+							<ExternalLinkButton link={descriptionLink} />
+						{:else}
+							<MarkdownRich text={description} />
+						{/if}
 					</div>
 				{:else}
 					<textarea

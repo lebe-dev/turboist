@@ -71,6 +71,28 @@ function blockedTask(blocker: Task, count = 1): Task {
 	});
 }
 
+describe('task detail description link', () => {
+	beforeEach(() => vi.resetAllMocks());
+
+	it('shows a bare link in the description as a button that opens a new tab', async () => {
+		api.get.mockResolvedValue(task({ description: 'https://example.com/docs' }));
+		render(TaskPage);
+
+		await waitFor(() => {
+			const link = screen.getByRole('link', { name: 'example.com' });
+			expect(link).toHaveAttribute('href', 'https://example.com/docs');
+			expect(link).toHaveAttribute('target', '_blank');
+		});
+	});
+
+	it('keeps the text of a markdown link as the button label', async () => {
+		api.get.mockResolvedValue(task({ description: '[Docs](https://example.com/docs)' }));
+		render(TaskPage);
+
+		await waitFor(() => expect(screen.getByRole('link', { name: 'Docs' })).toBeTruthy());
+	});
+});
+
 describe('task detail dependencies', () => {
 	beforeEach(() => vi.resetAllMocks());
 

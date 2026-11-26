@@ -640,6 +640,7 @@
 		},
 		"postponedTimes": "Откладывалась {count} раз(а)",
 		"inTroikiTitle": "В системе Тройки",
+		"openLink": "Открыть ссылку в новой вкладке",
 		"complexMarker": "Сложная",
 		"complexTooltip": "Помечена как сложная задача",
 		"autoSortedMarker": "Разложено ИИ",

@@ -33,7 +33,8 @@
 	import PostponeBadge from './PostponeBadge.svelte';
 	import TaskActionsMenu from './TaskActionsMenu.svelte';
 	import MarkdownText from '$lib/components/MarkdownText.svelte';
-	import { stripMarkdownSyntax } from '$lib/utils/markdown';
+	import ExternalLinkButton from '$lib/components/ExternalLinkButton.svelte';
+	import { parseSoleLink, stripMarkdownSyntax } from '$lib/utils/markdown';
 	import { SUBTASK_COLLAPSE_KEY, type SubtaskCollapseCtx } from '$lib/context/subtaskCollapse';
 	import { DAY_PART_DRAG_KEY, DEPENDENCY_DRAG_KEY } from '$lib/context/dependencyDrag';
 	import type { DependencyDrag } from '$lib/hooks/useDependencyDrag.svelte';
@@ -287,6 +288,7 @@
 	const taskHref = $derived(resolve('/(app)/task/[id]', { id: String(task.id) }));
 	const description = $derived(task.description?.trim() ?? '');
 	const descriptionPreview = $derived(stripMarkdownSyntax(description));
+	const descriptionLink = $derived(parseSoleLink(description));
 	const descriptionExpandable = $derived(description.length > 100);
 	const isRecurring = $derived(!!task.recurrenceRule || task.sourceTaskId !== null);
 	const showTroikiBadge = $derived(
@@ -480,7 +482,11 @@
 			{/if}
 		</div>
 
-		{#if descriptionPreview && !hideDescription}
+		{#if descriptionLink && !hideDescription}
+			<div class="min-w-0">
+				<ExternalLinkButton link={descriptionLink} compact />
+			</div>
+		{:else if descriptionPreview && !hideDescription}
 			<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
 			<p
 				class="[overflow-wrap:anywhere] text-xs text-muted-foreground/70"
