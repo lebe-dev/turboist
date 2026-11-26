@@ -385,6 +385,101 @@ describe('QuickAddDialog bug shortcut', () => {
 	});
 });
 
+describe('QuickAddDialog auto labels', () => {
+	const bugLabel = {
+		id: 3,
+		name: 'bug',
+		color: 'red',
+		description: '',
+		isFavourite: false,
+		isPrivate: false,
+		createdAt: '2026-01-01T00:00:00Z',
+		updatedAt: '2026-01-01T00:00:00Z'
+	};
+
+	beforeEach(() => {
+		labelsStore.setItems([bugLabel]);
+		appSettingsStore.setValue({
+			...appSettingsStore.value,
+			autoLabels: [{ mask: 'crash', labelIds: [3], ignoreCase: true }]
+		});
+	});
+
+	afterEach(() => {
+		labelsStore.clear();
+		appSettingsStore.clear();
+	});
+
+	it('offers a matching auto label and records its rejection', async () => {
+		const onSubmit = vi.fn();
+		render(QuickAddDialog, {
+			props: { open: true, defaultTitle: 'Crash on save', onSubmit }
+		});
+		const reject = await screen.findByRole('button', { name: 'Reject auto-label bug' });
+		await fireEvent.click(reject);
+		expect(screen.queryByRole('button', { name: 'Reject auto-label bug' })).toBeNull();
+
+		const dialog = await screen.findByRole('dialog');
+		await fireEvent.submit(dialog.querySelector('form')!);
+		await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+		expect(onSubmit.mock.calls[0][0].labels).toEqual([]);
+		expect(onSubmit.mock.calls[0][0].removedAutoLabels).toEqual(['bug']);
+	});
+});
+
+describe('QuickAddDialog project suggestions', () => {
+	const project = (id: number, title: string) =>
+		({
+			id,
+			title,
+			status: 'active',
+			isPinned: false,
+			pinnedAt: null,
+			labels: []
+		}) as unknown as Parameters<typeof projectsStore.setItems>[0][number];
+
+	beforeEach(() => {
+		projectsStore.setItems([project(1, 'Deploy')]);
+		appSettingsStore.setValue({
+			...appSettingsStore.value,
+			projectSuggestions: [{ mask: 'deploy', projectIds: [1], ignoreCase: true }]
+		});
+	});
+
+	afterEach(() => {
+		projectsStore.clear();
+		appSettingsStore.clear();
+	});
+
+	it('offers a rule project without applying it until clicked', async () => {
+		const onSubmit = vi.fn();
+		render(QuickAddDialog, {
+			props: { open: true, defaultTitle: 'Deploy api', onSubmit }
+		});
+		const hint = await screen.findByText('Suggested projects:');
+		expect(hint.parentElement!.textContent).toContain('Deploy');
+
+		const dialog = await screen.findByRole('dialog');
+		await fireEvent.submit(dialog.querySelector('form')!);
+		await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+		expect(onSubmit.mock.calls[0][1].projectId).toBeNull();
+	});
+
+	it('files into the clicked suggestion', async () => {
+		const onSubmit = vi.fn();
+		render(QuickAddDialog, {
+			props: { open: true, defaultTitle: 'Deploy api', onSubmit }
+		});
+		await screen.findByText('Suggested projects:');
+		await fireEvent.click(screen.getByRole('button', { name: 'Deploy' }));
+
+		const dialog = await screen.findByRole('dialog');
+		await fireEvent.submit(dialog.querySelector('form')!);
+		await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+		expect(onSubmit.mock.calls[0][1].projectId).toBe(1);
+	});
+});
+
 describe('QuickAddDialog bug projects', () => {
 	const project = (id: number, title: string, projectType: 'software' | 'generic') =>
 		({

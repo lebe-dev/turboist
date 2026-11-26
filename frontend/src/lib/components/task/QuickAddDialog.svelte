@@ -19,8 +19,13 @@
 	import PriorityPicker from './PriorityPicker.svelte';
 	import DayPartPicker from './DayPartPicker.svelte';
 	import LabelPicker from '$lib/components/label/LabelPicker.svelte';
-	import { dayStartUtcInTz, shiftDayKey, toIsoUtc, weekRangeKeys } from '$lib/utils/format';
+	import { shiftDayKey, weekRangeKeys } from '$lib/utils/format';
 	import { matchProjectSuggestions } from '$lib/utils/projectSuggestions';
+	import {
+		buildQuickAddSubmissions,
+		suggestAutoLabelNames,
+		type QuickAddDraft
+	} from '$lib/utils/quickAddDraft';
 	import { nowStore } from '$lib/stores/now.svelte';
 	import XIcon from 'phosphor-svelte/lib/X';
 	import ArrowsDownUpIcon from 'phosphor-svelte/lib/ArrowsDownUp';
@@ -201,27 +206,15 @@
 	const isMultiTask = $derived(titleLines.length > 1);
 
 	const autoLabelRules = $derived(appSettingsStore.autoLabels);
-	const labelNameById = $derived(new Map(allLabels.map((l) => [l.id, l.name])));
-	const detectedAutoLabels = $derived.by(() => {
-		const matched: string[] = [];
-		const explicitNames = selectedLabels.map((l) => l.name);
-		const lowerTitles = titles.toLowerCase();
-		for (const rule of autoLabelRules) {
-			if (!rule.mask) continue;
-			const hay = rule.ignoreCase === false ? titles : lowerTitles;
-			const needle = rule.ignoreCase === false ? rule.mask : rule.mask.toLowerCase();
-			if (!hay.includes(needle)) continue;
-			for (const id of rule.labelIds) {
-				const name = labelNameById.get(id);
-				if (!name) continue;
-				if (matched.includes(name)) continue;
-				if (explicitNames.includes(name)) continue;
-				if (dismissedAutoLabels.includes(name)) continue;
-				matched.push(name);
-			}
-		}
-		return matched;
-	});
+	const detectedAutoLabels = $derived.by(() =>
+		suggestAutoLabelNames({
+			text: titles,
+			rules: autoLabelRules,
+			labels: allLabels,
+			explicitNames: selectedLabels.map((l) => l.name),
+			rejectedNames: dismissedAutoLabels
+		})
+	);
 
 	function dismissAutoLabel(name: string): void {
 		if (!dismissedAutoLabels.includes(name)) {
@@ -414,36 +407,33 @@
 		if (titleLines.length === 0 || submitting || todayLockConflict) return;
 		submitting = true;
 		try {
-			const resolvedLabels = labelIds
-				.map((id) => allLabels.find((l) => l.id === id)?.name)
-				.filter((n): n is string => !!n);
-			// Omitted labels inherit from the parent; an edited empty selection clears them.
-			const commonPayload = {
-				description: description.trim() || undefined,
+			// The dialog always starts on Inbox and never applies a rule on its own:
+			// only a clicked project chip changes the destination, so passing null
+			// here keeps the rules advisory in this UI.
+			const draft: QuickAddDraft = {
+				title: titles,
+				description,
+				url: null,
 				priority,
 				dayPart,
-				dueAt:
-					!isInbox && dueDate
-						? toIsoUtc(dayStartUtcInTz(dueDate, configStore.value?.timezone ?? null))
-						: null,
-				dueHasTime: false as const,
+				dueDate,
 				recurrenceRule,
-				labels:
-					parentId !== null && resolvedLabels.length === 0 && !labelsChanged
-						? undefined
-						: resolvedLabels,
-				removedAutoLabels: dismissedAutoLabels.length > 0 ? [...dismissedAutoLabels] : undefined
-			};
-			const target = {
 				projectId: projectId ? Number(projectId) : null,
-				labels: resolvedLabels,
+				labelIds,
+				labelsChanged,
+				rejectedLabelNames: dismissedAutoLabels,
 				parentId,
 				sectionId
 			};
-			const lines = isWrap ? titleLines.slice(0, 1) : titleLines;
-			for (const line of lines) {
-				const payload: TaskInput = { ...commonPayload, title: line };
-				await onSubmit?.(payload, target);
+			const submissions = buildQuickAddSubmissions(draft, {
+				labels: allLabels,
+				projects: projectsStore.items,
+				projectRules: appSettingsStore.projectSuggestions,
+				timezone: configStore.value?.timezone ?? null
+			});
+			const lines = isWrap ? submissions.slice(0, 1) : submissions;
+			for (const submission of lines) {
+				await onSubmit?.(submission.payload, submission.target);
 			}
 			reset();
 			open = false;
