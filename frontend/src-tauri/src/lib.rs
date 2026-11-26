@@ -1,0 +1,357 @@
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use tauri::{Emitter, State};
+use url::Url;
+
+const ALLOWED_METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+const ALLOWED_REQUEST_HEADERS: [&str; 7] = [
+    "accept",
+    "authorization",
+    "content-type",
+    "idempotency-key",
+    "if-match",
+    "if-none-match",
+    "x-client-origin",
+];
+
+/// Network access for the desktop shell.
+///
+/// The webview never talks to the instance directly: it has its own local
+/// origin and no CORS relationship with the server. Every request goes through
+/// these commands, which are pinned to one confirmed HTTPS origin and cannot be
+/// pointed at any other host.
+struct Transport {
+    origin: Mutex<Option<Url>>,
+    streams: Mutex<HashMap<u64, tauri::async_runtime::JoinHandle<()>>>,
+    next_stream: AtomicU64,
+    client: reqwest::Client,
+    stream_client: reqwest::Client,
+}
+
+impl Transport {
+    fn new() -> Self {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("build http client");
+        let stream_client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("build stream client");
+        Self {
+            origin: Mutex::new(None),
+            streams: Mutex::new(HashMap::new()),
+            next_stream: AtomicU64::new(0),
+            client,
+            stream_client,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct DesktopRequest {
+    method: String,
+    path: String,
+    #[serde(default)]
+    headers: HashMap<String, String>,
+    body: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopResponse {
+    status: u16,
+    headers: HashMap<String, String>,
+    body: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StreamEvent {
+    stream_id: u64,
+    kind: &'static str,
+    event: Option<String>,
+    id: Option<String>,
+    data: Option<String>,
+}
+
+fn parse_origin(raw: &str) -> Result<Url, String> {
+    let url = Url::parse(raw.trim()).map_err(|_| "invalid server URL".to_string())?;
+    if url.scheme() != "https" {
+        return Err("server URL must use https".into());
+    }
+    if url.host_str().is_none() {
+        return Err("server URL has no host".into());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("server URL must not carry credentials".into());
+    }
+    if !matches!(url.path(), "" | "/") || url.query().is_some() || url.fragment().is_some() {
+        return Err("server URL must be a bare origin".into());
+    }
+    Ok(url)
+}
+
+/// Resolve a request path against the configured origin and refuse anything
+/// that would leave it.
+fn resolve(state: &Transport, path: &str) -> Result<Url, String> {
+    if !path.starts_with('/') || path.starts_with("//") {
+        return Err("request path must start with a single '/'".into());
+    }
+    let origin = state
+        .origin
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or("server URL is not configured")?;
+    let url = origin
+        .join(path)
+        .map_err(|_| "invalid request path".to_string())?;
+    let same_origin = url.scheme() == origin.scheme()
+        && url.host_str() == origin.host_str()
+        && url.port_or_known_default() == origin.port_or_known_default();
+    if !same_origin {
+        return Err("request escapes the configured server".into());
+    }
+    Ok(url)
+}
+
+#[tauri::command]
+fn desktop_set_api_origin(state: State<'_, Transport>, origin: String) -> Result<String, String> {
+    let url = parse_origin(&origin)?;
+    *state.origin.lock().unwrap() = Some(url.clone());
+    Ok(url.origin().ascii_serialization())
+}
+
+#[tauri::command]
+async fn desktop_request(
+    state: State<'_, Transport>,
+    request: DesktopRequest,
+) -> Result<DesktopResponse, String> {
+    let method = request.method.to_uppercase();
+    if !ALLOWED_METHODS.contains(&method.as_str()) {
+        return Err(format!("method not allowed: {method}"));
+    }
+    let url = resolve(&state, &request.path)?;
+    let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| "invalid method")?;
+    let mut req = state.client.request(method, url);
+    for (name, value) in &request.headers {
+        let name = name.to_ascii_lowercase();
+        if !ALLOWED_REQUEST_HEADERS.contains(&name.as_str()) {
+            return Err(format!("header not allowed: {name}"));
+        }
+        req = req.header(name, value);
+    }
+    if let Some(body) = request.body {
+        req = req.body(body);
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("network error: {e}"))?;
+    let status = resp.status().as_u16();
+    let mut headers = HashMap::new();
+    for (name, value) in resp.headers() {
+        if matches!(
+            name.as_str(),
+            "content-type" | "etag" | "cache-control" | "location"
+        ) {
+            headers.insert(
+                name.as_str().to_string(),
+                value.to_str().unwrap_or_default().to_string(),
+            );
+        }
+    }
+    let body = resp.text().await.map_err(|e| format!("read body: {e}"))?;
+    Ok(DesktopResponse {
+        status,
+        headers,
+        body,
+    })
+}
+
+/// Open a server-sent event stream. Events are forwarded to the webview as
+/// `desktop-events` payloads; the stream itself lives in Rust so it is not
+/// subject to the webview's origin rules.
+#[tauri::command]
+fn desktop_events_open(
+    app: tauri::AppHandle,
+    state: State<'_, Transport>,
+    path: String,
+) -> Result<u64, String> {
+    let url = resolve(&state, &path)?;
+    let stream_id = state.next_stream.fetch_add(1, Ordering::SeqCst) + 1;
+    let client = state.stream_client.clone();
+
+    let handle = tauri::async_runtime::spawn(async move {
+        emit(&app, stream_id, "open", None, None, None);
+        let response = match client
+            .get(url)
+            .header("accept", "text/event-stream")
+            .send()
+            .await
+        {
+            Ok(response) => response,
+            Err(err) => {
+                emit(&app, stream_id, "error", None, None, Some(err.to_string()));
+                return;
+            }
+        };
+        if !response.status().is_success() {
+            emit(
+                &app,
+                stream_id,
+                "error",
+                None,
+                None,
+                Some(format!("status {}", response.status().as_u16())),
+            );
+            return;
+        }
+
+        let mut stream = response.bytes_stream();
+        let mut buffer = String::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = match chunk {
+                Ok(chunk) => chunk,
+                Err(err) => {
+                    emit(&app, stream_id, "error", None, None, Some(err.to_string()));
+                    return;
+                }
+            };
+            buffer.push_str(&String::from_utf8_lossy(&chunk));
+            while let Some(index) = buffer.find("\n\n") {
+                let block: String = buffer.drain(..index + 2).collect();
+                emit_block(&app, stream_id, &block);
+            }
+        }
+        emit(&app, stream_id, "end", None, None, None);
+    });
+
+    state.streams.lock().unwrap().insert(stream_id, handle);
+    Ok(stream_id)
+}
+
+#[tauri::command]
+fn desktop_events_close(state: State<'_, Transport>, stream_id: u64) -> Result<(), String> {
+    if let Some(handle) = state.streams.lock().unwrap().remove(&stream_id) {
+        handle.abort();
+    }
+    Ok(())
+}
+
+fn emit(
+    app: &tauri::AppHandle,
+    stream_id: u64,
+    kind: &'static str,
+    event: Option<String>,
+    id: Option<String>,
+    data: Option<String>,
+) {
+    let _ = app.emit(
+        "desktop-events",
+        StreamEvent {
+            stream_id,
+            kind,
+            event,
+            id,
+            data,
+        },
+    );
+}
+
+fn emit_block(app: &tauri::AppHandle, stream_id: u64, block: &str) {
+    let mut event = None;
+    let mut id = None;
+    let mut data: Vec<String> = Vec::new();
+    let mut is_comment = true;
+    for line in block.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix(':') {
+            data.push(rest.trim().to_string());
+            continue;
+        }
+        is_comment = false;
+        if let Some(rest) = line.strip_prefix("event:") {
+            event = Some(rest.trim().to_string());
+        } else if let Some(rest) = line.strip_prefix("id:") {
+            id = Some(rest.trim().to_string());
+        } else if let Some(rest) = line.strip_prefix("data:") {
+            data.push(rest.trim_start().to_string());
+        }
+    }
+    let joined = if data.is_empty() {
+        None
+    } else {
+        Some(data.join("\n"))
+    };
+    emit(
+        app,
+        stream_id,
+        if is_comment { "comment" } else { "message" },
+        event,
+        id,
+        joined,
+    );
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .manage(Transport::new())
+        .invoke_handler(tauri::generate_handler![
+            desktop_set_api_origin,
+            desktop_request,
+            desktop_events_open,
+            desktop_events_close
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn transport_with(origin: &str) -> Transport {
+        let transport = Transport::new();
+        *transport.origin.lock().unwrap() = Some(parse_origin(origin).unwrap());
+        transport
+    }
+
+    #[test]
+    fn origin_must_be_https() {
+        assert!(parse_origin("http://example.com").is_err());
+        assert!(parse_origin("https://example.com").is_ok());
+    }
+
+    #[test]
+    fn origin_must_be_bare() {
+        assert!(parse_origin("https://example.com/app").is_err());
+        assert!(parse_origin("https://example.com/?a=1").is_err());
+        assert!(parse_origin("https://user:pass@example.com").is_err());
+    }
+
+    #[test]
+    fn request_paths_stay_on_the_server() {
+        let transport = transport_with("https://example.com");
+        assert!(resolve(&transport, "/api/v1/config").is_ok());
+        assert!(resolve(&transport, "//evil.example/api").is_err());
+        assert!(resolve(&transport, "https://evil.example/api").is_err());
+        assert!(resolve(&transport, "api/v1/config").is_err());
+    }
+
+    #[test]
+    fn requests_need_a_configured_origin() {
+        let transport = Transport::new();
+        assert!(resolve(&transport, "/api/config").is_err());
+    }
+}
