@@ -815,9 +815,20 @@ desktop-lint:
 desktop-build:
     frontend/src-tauri/scripts/desktop-build.sh
 
+# Runs the desktop checks first. Needs Developer ID, profile and notarization
+# inputs; a missing one stops the command before it builds. Publishing stays a
+# separate action.
+# Build, sign, notarize, staple and verify the release .dmg.
+desktop-release:
+    frontend/src-tauri/scripts/release-preflight.sh
+    just desktop-lint
+    just desktop-test
+    frontend/src-tauri/scripts/desktop-build.sh --release
+
 alias test-desktop := desktop-test
 alias lint-desktop := desktop-lint
 alias build-desktop := desktop-build
+alias release-desktop := desktop-release
 
 # --- Development Environment ---
 start-env: stop-env

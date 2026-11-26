@@ -204,6 +204,48 @@ desktop_build:
   script:
     - just desktop-build
 
+# A signed and notarized disk image for distribution outside the App Store.
+#
+# Every input is a protected variable, so the job runs only on a protected ref
+# and only as an explicit manual action: no merge request, schedule or ordinary
+# branch can reach it. Nothing here publishes, tags or pushes; the disk image and
+# its checksum are the artifacts.
+#
+# Credentials on the runner (all protected and masked where they carry a value):
+#   DESKTOP_SIGN_IDENTITY       Developer ID Application identity in the keychain
+#   DESKTOP_TEAM_ID             Apple team id
+#   DESKTOP_APP_PROFILE         file variable, profile for ru.tinyops.turboist.desktop
+#   DESKTOP_EXTENSION_PROFILE   file variable, profile for ru.tinyops.turboist.desktop.share
+#   DESKTOP_NOTARY_PROFILE      notarytool keychain profile, or the three below
+#   DESKTOP_NOTARY_APPLE_ID     Apple ID
+#   DESKTOP_NOTARY_PASSWORD     app-specific password
+#   DESKTOP_NOTARY_TEAM_ID      team id of that Apple ID
+desktop_release:
+  extends: .desktop-macos
+  stage: build
+  rules:
+    - if: $CI_COMMIT_REF_PROTECTED == "true"
+      when: manual
+      allow_failure: true
+  needs:
+    - desktop_lints
+    - desktop_tests
+  variables:
+    TURBOIST_DESKTOP_SIGN_IDENTITY: $DESKTOP_SIGN_IDENTITY
+    TURBOIST_DESKTOP_TEAM_ID: $DESKTOP_TEAM_ID
+    TURBOIST_DESKTOP_APP_PROFILE: $DESKTOP_APP_PROFILE
+    TURBOIST_DESKTOP_EXTENSION_PROFILE: $DESKTOP_EXTENSION_PROFILE
+    TURBOIST_DESKTOP_NOTARY_PROFILE: $DESKTOP_NOTARY_PROFILE
+    TURBOIST_DESKTOP_NOTARY_APPLE_ID: $DESKTOP_NOTARY_APPLE_ID
+    TURBOIST_DESKTOP_NOTARY_PASSWORD: $DESKTOP_NOTARY_PASSWORD
+    TURBOIST_DESKTOP_NOTARY_TEAM_ID: $DESKTOP_NOTARY_TEAM_ID
+  script:
+    - just desktop-release
+  artifacts:
+    expire_in: 1 month
+    paths:
+      - dist/desktop/
+
 deploy:
   stage: deploy
   script:

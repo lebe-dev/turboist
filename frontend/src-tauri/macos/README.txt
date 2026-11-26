@@ -22,6 +22,30 @@ the build, signs with the first local Apple Development identity (override with
 `scripts/verify-app.sh`. It does not enable the extension in the Share menu; add
 `--enable` to `build-share.sh` for a manual system Share check.
 
+## Release
+
+`just desktop-release` runs `desktop-lint` and `desktop-test`, then builds the
+same bundle with a Developer ID Application identity, signs the extension and
+the app with a provisioning profile each, verifies every signature, packages
+`dist/desktop/Turboist-<version>-arm64.dmg`, submits it to `notarytool`, staples
+the ticket and checks the result with Gatekeeper. A `.sha256` file is written
+next to the image. The command never publishes, tags or pushes.
+
+The release inputs are environment variables; `release-preflight.sh` checks all
+of them before the build and refuses to fall back to Apple Development or ad-hoc
+signing:
+
+| Variable | Meaning |
+|---|---|
+| `TURBOIST_DESKTOP_SIGN_IDENTITY` | Developer ID Application identity |
+| `TURBOIST_DESKTOP_TEAM_ID` | team id; parsed from the identity when unset |
+| `TURBOIST_DESKTOP_APP_PROFILE` | provisioning profile for the app |
+| `TURBOIST_DESKTOP_EXTENSION_PROFILE` | provisioning profile for the extension |
+| `TURBOIST_DESKTOP_NOTARY_PROFILE` | notarytool keychain profile |
+| `TURBOIST_DESKTOP_NOTARY_APPLE_ID` | Apple ID, with the next two values, instead of the profile |
+| `TURBOIST_DESKTOP_NOTARY_PASSWORD` | app-specific password |
+| `TURBOIST_DESKTOP_NOTARY_TEAM_ID` | team id of that Apple ID |
+
 The pieces can still be run by hand:
 
 ```sh
