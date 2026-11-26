@@ -13,6 +13,7 @@ mod quick_add;
 mod session;
 mod share;
 mod shortcuts;
+mod sse;
 
 use events_owner::{EventOwner, OwnerStatus};
 use quick_add::QuickAdd;
@@ -144,22 +145,16 @@ fn resolve(state: &Transport, path: &str) -> Result<Url, String> {
 
 #[tauri::command]
 fn desktop_set_api_origin(
-    state: State<'_, Transport>,
     session: State<'_, Session>,
     events: State<'_, EventOwner>,
     origin: String,
 ) -> Result<String, String> {
     let url = parse_origin(&origin)?;
-    let previous = state.origin.lock().unwrap().clone();
-    let changed = previous.as_ref() != Some(&url);
-    *state.origin.lock().unwrap() = Some(url.clone());
-    if changed {
-        // Another instance means another session context. Secrets stay keyed by
-        // instance; only the in-memory access token is dropped.
+    let canonical = url.origin().ascii_serialization();
+    if session.set_origin(url) {
         events.stop();
-        session.reset_for_origin();
     }
-    Ok(url.origin().ascii_serialization())
+    Ok(canonical)
 }
 
 fn is_auth_entrypoint(path: &str) -> bool {
@@ -173,25 +168,26 @@ async fn send_once(
     state: &Transport,
     session: &Session,
     request: &DesktopRequest,
+    url: &Url,
 ) -> Result<DesktopResponse, String> {
     let method = request.method.to_uppercase();
     if !ALLOWED_METHODS.contains(&method.as_str()) {
         return Err(format!("method not allowed: {method}"));
     }
-    let url = resolve(state, &request.path)?;
+    let access = session.access_for(url);
     let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| "invalid method")?;
-    let mut req = state.client.request(method, url);
+    let mut req = state.client.request(method, url.clone());
     for (name, value) in &request.headers {
         let name = name.to_ascii_lowercase();
         if !ALLOWED_REQUEST_HEADERS.contains(&name.as_str()) {
             return Err(format!("header not allowed: {name}"));
         }
-        if name == "authorization" && session.access().is_some() {
+        if name == "authorization" && access.is_some() {
             continue;
         }
         req = req.header(name, value);
     }
-    if let Some(access) = session.access() {
+    if let Some(access) = access {
         req = req.header("authorization", format!("Bearer {access}"));
     }
     if let Some(body) = &request.body {
@@ -228,17 +224,20 @@ async fn desktop_request(
     session: State<'_, Session>,
     request: DesktopRequest,
 ) -> Result<DesktopResponse, String> {
+    let url = resolve(&state, &request.path)?;
     let observed = session.generation();
-    let response = send_once(&state, &session, &request).await?;
+    let response = send_once(&state, &session, &request, &url).await?;
     // An aged-out access token is rotated once by the session owner, so the
     // webview never needs a refresh path of its own. Login-shaped endpoints are
     // exempt: their 401 is a real credential failure.
     if response.status == 401
         && !is_auth_entrypoint(&request.path)
+        && resolve(&state, &request.path).as_ref() == Ok(&url)
         && session.has_stored_session()
         && session.refresh(observed).await.is_ok()
+        && session.access_for(&url).is_some()
     {
-        return send_once(&state, &session, &request).await;
+        return send_once(&state, &session, &request, &url).await;
     }
     Ok(response)
 }
@@ -283,7 +282,7 @@ fn desktop_events_open(
         }
 
         let mut stream = response.bytes_stream();
-        let mut buffer = String::new();
+        let mut blocks = sse::SseBlocks::default();
         while let Some(chunk) = stream.next().await {
             let chunk = match chunk {
                 Ok(chunk) => chunk,
@@ -292,11 +291,7 @@ fn desktop_events_open(
                     return;
                 }
             };
-            buffer.push_str(&String::from_utf8_lossy(&chunk));
-            while let Some(index) = buffer.find("\n\n") {
-                let block: String = buffer.drain(..index + 2).collect();
-                emit_block(&app, stream_id, &block);
-            }
+            blocks.push(&chunk, |block| emit_block(&app, stream_id, block));
         }
         emit(&app, stream_id, "end", None, None, None);
     });
@@ -390,8 +385,7 @@ fn desktop_share_take_pending(
     inbox: State<'_, share::ShareInbox>,
     limit: Option<usize>,
 ) -> Result<Vec<share::SharedDraftEnvelope>, String> {
-    let items = share::take_pending(limit.unwrap_or(16).clamp(1, 64))?;
-    inbox.offer(items);
+    inbox.claim_pending(limit.unwrap_or(16).clamp(1, 64))?;
     Ok(inbox.snapshot())
 }
 
@@ -400,9 +394,7 @@ fn desktop_share_acknowledge(
     identifier: String,
     inbox: State<'_, share::ShareInbox>,
 ) -> Result<(), String> {
-    share::acknowledge(&identifier)?;
-    inbox.forget(&identifier);
-    Ok(())
+    inbox.finish(&identifier, share::acknowledge)
 }
 
 #[tauri::command]
@@ -410,9 +402,7 @@ fn desktop_share_release(
     identifier: String,
     inbox: State<'_, share::ShareInbox>,
 ) -> Result<(), String> {
-    share::release(&identifier)?;
-    inbox.forget(&identifier);
-    Ok(())
+    inbox.finish(&identifier, share::release)
 }
 
 #[tauri::command]

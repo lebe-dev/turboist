@@ -81,24 +81,41 @@ pub struct ShareInbox {
 }
 
 impl ShareInbox {
-    /// Queue claimed envelopes and return the ones that were not queued before.
-    pub fn offer(&self, items: Vec<SharedDraftEnvelope>) -> Vec<SharedDraftEnvelope> {
+    pub fn claim_pending(&self, limit: usize) -> Result<Vec<SharedDraftEnvelope>, String> {
+        self.fill(limit, |capacity| take_pending_in(&share_root()?, capacity))
+    }
+
+    fn fill(
+        &self,
+        limit: usize,
+        take: impl FnOnce(usize) -> Result<Vec<SharedDraftEnvelope>, String>,
+    ) -> Result<Vec<SharedDraftEnvelope>, String> {
         let mut claimed = self
             .claimed
             .lock()
             .unwrap_or_else(|error| error.into_inner());
+        let capacity = limit.min(MAX_QUEUED_ENVELOPES - claimed.len());
+        if capacity == 0 {
+            return Ok(Vec::new());
+        }
         let mut added = Vec::new();
-        for item in items {
+        for item in take(capacity)? {
             if claimed.iter().any(|known| known.id == item.id) {
                 continue;
-            }
-            if claimed.len() >= MAX_QUEUED_ENVELOPES {
-                break;
             }
             claimed.push(item.clone());
             added.push(item);
         }
-        added
+        Ok(added)
+    }
+
+    #[cfg(test)]
+    fn offer(&self, mut items: Vec<SharedDraftEnvelope>) -> Vec<SharedDraftEnvelope> {
+        self.fill(items.len(), |capacity| {
+            items.truncate(capacity);
+            Ok(items)
+        })
+        .unwrap()
     }
 
     pub fn snapshot(&self) -> Vec<SharedDraftEnvelope> {
@@ -108,11 +125,18 @@ impl ShareInbox {
             .clone()
     }
 
-    pub fn forget(&self, identifier: &str) {
-        self.claimed
+    pub fn finish(
+        &self,
+        identifier: &str,
+        complete: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut claimed = self
+            .claimed
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .retain(|item| item.id != identifier);
+            .unwrap_or_else(|error| error.into_inner());
+        complete(identifier)?;
+        claimed.retain(|item| item.id != identifier);
+        Ok(())
     }
 }
 
@@ -177,10 +201,6 @@ fn prepare(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn take_pending(limit: usize) -> Result<Vec<SharedDraftEnvelope>, String> {
-    take_pending_in(&share_root()?, limit)
-}
-
 fn take_pending_in(root: &Path, limit: usize) -> Result<Vec<SharedDraftEnvelope>, String> {
     prepare(root)?;
     recover_stale(root)?;
@@ -196,7 +216,9 @@ fn take_pending_in(root: &Path, limit: usize) -> Result<Vec<SharedDraftEnvelope>
             .and_then(|name| name.to_str())
             .and_then(identifier_from_file_name)
         else {
-            quarantine(root, &file, "invalid-name")?;
+            if let Err(error) = quarantine(root, &file, "invalid-name") {
+                eprintln!("share-pickup: {error}");
+            }
             continue;
         };
         if delivered_ids.contains(&identifier) {
@@ -207,19 +229,31 @@ fn take_pending_in(root: &Path, limit: usize) -> Result<Vec<SharedDraftEnvelope>
         if target.exists() {
             continue;
         }
-        if !claim(root, &identifier)? {
-            continue;
+        match claim(root, &identifier) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(error) => {
+                eprintln!("share-pickup: {error}");
+                continue;
+            }
         }
         if let Err(error) = fs::rename(&file, &target) {
             remove_claim(root, &identifier);
-            return Err(format!("claim {}: {error}", identifier));
+            eprintln!("share-pickup: claim {identifier}: {error}");
+            continue;
         }
         match read_envelope(&target, Some(&identifier)) {
             Ok(envelope) => items.push(envelope),
-            Err(_) => {
-                quarantine(root, &target, &identifier)?;
-                remove_claim(root, &identifier);
-            }
+            Err(_) => match quarantine(root, &target, &identifier) {
+                Ok(()) => remove_claim(root, &identifier),
+                Err(error) => {
+                    eprintln!("share-pickup: {error}");
+                    if let Err(error) = release_in(root, &identifier) {
+                        eprintln!("share-pickup: {error}");
+                        remove_claim(root, &identifier);
+                    }
+                }
+            },
         }
     }
     Ok(items)
@@ -315,14 +349,8 @@ pub fn pickup_once(app: &tauri::AppHandle) -> Result<usize, String> {
     if !is_configured() {
         return Ok(0);
     }
-    let items = take_pending(16)?;
-    let added = app.state::<ShareInbox>().offer(items);
+    let added = app.state::<ShareInbox>().claim_pending(16)?;
     for item in &added {
-        println!(
-            "share-pickup: {} {}",
-            item.id,
-            item.draft.url.as_deref().unwrap_or("")
-        );
         let _ = app.emit("desktop-share", item);
     }
     Ok(added.len())
@@ -666,6 +694,24 @@ mod tests {
     }
 
     #[test]
+    fn an_error_after_a_successful_claim_does_not_hide_the_claimed_draft() {
+        let root = TestRoot::new("partial-claim");
+        let first = envelope(&sample_id(1), None, Some("first"));
+        let second = envelope(&sample_id(2), None, Some("second"));
+        write_envelope(&root.0, &first);
+        write_envelope(&root.0, &second);
+        let file = inbox(&root.0).join(format!("{}.json", second.id));
+        fs::write(file, b"invalid JSON").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let directory = rejected(&root.0);
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = take_pending_in(&root.0, 2);
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(inbox(&root.0).join(format!("{}.json", second.id)).exists());
+        assert_eq!(result.unwrap(), vec![first]);
+    }
+
+    #[test]
     fn claims_once_and_acknowledges() {
         let root = TestRoot::new("claim");
         let id = sample_id(1);
@@ -744,6 +790,31 @@ mod tests {
     }
 
     #[test]
+    fn a_full_queue_leaves_unclaimed_drafts_available_for_later_pickup() {
+        let root = TestRoot::new("queue-capacity");
+        let queue = ShareInbox::default();
+        let items: Vec<_> = (0..=MAX_QUEUED_ENVELOPES)
+            .map(|i| envelope(&sample_id(i as u8), None, Some("draft")))
+            .collect();
+        for item in &items[..MAX_QUEUED_ENVELOPES] {
+            write_envelope(&root.0, item);
+        }
+        let take = |limit| take_pending_in(&root.0, limit);
+        assert_eq!(
+            queue.fill(usize::MAX, take).unwrap().len(),
+            MAX_QUEUED_ENVELOPES
+        );
+        let extra = items.last().unwrap();
+        write_envelope(&root.0, extra);
+        assert!(queue.fill(16, take).unwrap().is_empty());
+        assert!(inbox(&root.0).join(format!("{}.json", extra.id)).exists());
+        queue
+            .finish(&items[0].id, |id| acknowledge_in(&root.0, id))
+            .unwrap();
+        assert_eq!(queue.fill(16, take).unwrap(), vec![extra.clone()]);
+    }
+
+    #[test]
     fn the_queue_keeps_each_identifier_once() {
         let inbox = ShareInbox::default();
         let id = sample_id(6);
@@ -764,7 +835,7 @@ mod tests {
             envelope(&second, Some("https://example.com/b"), None),
         ]);
         assert_eq!(inbox.snapshot().len(), 2);
-        inbox.forget(&first);
+        inbox.finish(&first, |_| Ok(())).unwrap();
         let remaining = inbox.snapshot();
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].id, second);
@@ -776,7 +847,7 @@ mod tests {
         let id = sample_id(9);
         let item = envelope(&id, Some("https://example.com/a"), None);
         inbox.offer(vec![item.clone()]);
-        inbox.forget(&id);
+        inbox.finish(&id, |_| Ok(())).unwrap();
         assert_eq!(inbox.offer(vec![item]).len(), 1);
     }
 }

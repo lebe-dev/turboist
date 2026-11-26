@@ -88,9 +88,9 @@ fn uses_action_modifier(modifiers: Modifiers) -> bool {
 }
 
 fn validate_settings(settings: &ShortcutSettings) -> Result<(), String> {
-    parse_accelerator(&settings.open)?;
-    parse_accelerator(&settings.open_with_paste)?;
-    if settings.open.to_lowercase() == settings.open_with_paste.to_lowercase() {
+    let open = parse_accelerator(&settings.open)?;
+    let open_with_paste = parse_accelerator(&settings.open_with_paste)?;
+    if open == open_with_paste {
         return Err("the two shortcuts must differ".into());
     }
     Ok(())
@@ -102,9 +102,11 @@ fn load_settings(path: &Path) -> Result<Option<ShortcutSettings>, String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("read {}: {error}", path.display())),
     };
-    serde_json::from_str(&raw)
-        .map(Some)
-        .map_err(|error| format!("parse {}: {error}", path.display()))
+    let settings =
+        serde_json::from_str(&raw).map_err(|error| format!("parse {}: {error}", path.display()))?;
+    validate_settings(&settings)
+        .map_err(|error| format!("validate {}: {error}", path.display()))?;
+    Ok(Some(settings))
 }
 
 fn save_settings(path: &Path, settings: &ShortcutSettings) -> Result<(), String> {
@@ -189,14 +191,14 @@ impl Shortcuts {
                     registered: false,
                     error: None,
                 },
-                load_error,
+                load_error: None,
             }),
         };
-        shortcuts.apply(app, settings);
+        shortcuts.apply(app, settings, load_error);
         shortcuts
     }
 
-    fn apply(&self, app: &AppHandle, settings: ShortcutSettings) {
+    fn apply(&self, app: &AppHandle, settings: ShortcutSettings, load_error: Option<String>) {
         let _ = app.global_shortcut().unregister_all();
         let open = register_one(app, &settings.open, false);
         let open_with_paste = register_one(app, &settings.open_with_paste, true);
@@ -204,7 +206,7 @@ impl Shortcuts {
         inner.settings = settings;
         inner.open = open;
         inner.open_with_paste = open_with_paste;
-        inner.load_error = None;
+        inner.load_error = load_error;
     }
 
     fn status(&self) -> ShortcutsStatus {
@@ -236,12 +238,9 @@ pub fn desktop_shortcuts_set(
         open_with_paste: open_with_paste.trim().to_string(),
     };
     validate_settings(&settings)?;
-    state.apply(&app, settings.clone());
-    let status = state.status();
-    match save_settings(&state.path, &settings) {
-        Ok(()) => Ok(status),
-        Err(error) => Err(format!("shortcuts applied but not saved: {error}")),
-    }
+    save_settings(&state.path, &settings)?;
+    state.apply(&app, settings, None);
+    Ok(state.status())
 }
 
 #[cfg(test)]
@@ -285,6 +284,24 @@ mod tests {
             open_with_paste: "command+shift+space".into(),
         };
         assert!(validate_settings(&settings).is_err());
+        assert!(validate_settings(&ShortcutSettings {
+            open: "Control+Alt+K".into(),
+            open_with_paste: "Alt+Control+K".into(),
+        })
+        .is_err());
+    }
+
+    #[test]
+    fn semantically_invalid_settings_on_disk_are_reported() {
+        let path = temporary("invalid-accelerator");
+        let settings = ShortcutSettings {
+            open: "Control+Bogus".into(),
+            ..ShortcutSettings::default()
+        };
+        save_settings(&path, &settings).unwrap();
+        let result = load_settings(&path);
+        fs::remove_file(&path).unwrap();
+        assert!(result.is_err());
     }
 
     #[test]

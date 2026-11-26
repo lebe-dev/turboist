@@ -21,7 +21,7 @@ use tauri::AppHandle;
 use url::Url;
 
 use crate::session::{RefreshFailure, Session};
-use crate::{emit, emit_block};
+use crate::{emit, emit_block, sse::SseBlocks};
 
 /// Exactly representable as a JavaScript number, unlike `u64::MAX`.
 pub const OWNER_STREAM_ID: u64 = u32::MAX as u64;
@@ -284,12 +284,12 @@ async fn issue_ticket(
     session: &Session,
     force_refresh: bool,
 ) -> Result<String, StopReason> {
-    if (force_refresh || session.access().is_none())
+    if (force_refresh || session.access_for(origin).is_none())
         && session.refresh(session.generation()).await.is_err()
     {
         return Err(StopReason::NoSession);
     }
-    let Some(access) = session.access() else {
+    let Some(access) = session.access_for(origin) else {
         return Err(StopReason::NoSession);
     };
     let url = origin
@@ -321,7 +321,7 @@ async fn issue_ticket(
 
 async fn read_blocks(app: &AppHandle, response: reqwest::Response) {
     let mut stream = response.bytes_stream();
-    let mut buffer = String::new();
+    let mut blocks = SseBlocks::default();
     loop {
         match tokio::time::timeout(LIVENESS_TIMEOUT, stream.next()).await {
             Ok(None) => return,
@@ -337,11 +337,7 @@ async fn read_blocks(app: &AppHandle, response: reqwest::Response) {
                 return;
             }
             Ok(Some(Ok(chunk))) => {
-                buffer.push_str(&String::from_utf8_lossy(&chunk));
-                while let Some(index) = buffer.find("\n\n") {
-                    let block: String = buffer.drain(..index + 2).collect();
-                    emit_block(app, OWNER_STREAM_ID, &block);
-                }
+                blocks.push(&chunk, |block| emit_block(app, OWNER_STREAM_ID, block));
             }
             Err(_) => {
                 emit(

@@ -267,6 +267,16 @@ impl Session {
         self.inner.lock().unwrap().access.clone()
     }
 
+    pub fn access_for(&self, url: &Url) -> Option<String> {
+        let inner = self.inner.lock().unwrap();
+        let origin = self.current_origin()?;
+        if origin.origin() == url.origin() {
+            inner.access.clone()
+        } else {
+            None
+        }
+    }
+
     pub fn user(&self) -> Option<SessionUser> {
         self.inner.lock().unwrap().user.clone()
     }
@@ -303,13 +313,24 @@ impl Session {
         self.origin.lock().unwrap().clone()
     }
 
-    /// Forget in-memory state when the pinned instance changes. Stored secrets
-    /// are keyed by instance and are never migrated or deleted here.
-    pub fn reset_for_origin(&self) {
+    /// Change the pinned origin and invalidate its in-memory session atomically.
+    /// Stored secrets remain keyed by instance.
+    pub fn set_origin(&self, origin: Url) -> bool {
         let mut inner = self.inner.lock().unwrap();
+        let mut pinned = self.origin.lock().unwrap();
+        if pinned.as_ref() == Some(&origin) {
+            return false;
+        }
+        *pinned = Some(origin);
         inner.user = None;
         inner.access = None;
         inner.generation += 1;
+        true
+    }
+
+    fn origin_generation(&self) -> (Option<Url>, u64) {
+        let inner = self.inner.lock().unwrap();
+        (self.current_origin(), inner.generation)
     }
 
     fn active_account(origin: &Url) -> String {
@@ -375,6 +396,7 @@ impl Session {
         user: SessionUser,
     ) -> Result<SessionStatus, String> {
         let _gate = self.gate.lock().await;
+        let mut inner = self.inner.lock().unwrap();
         let origin = self
             .current_origin()
             .ok_or("server URL is not configured")?;
@@ -391,7 +413,6 @@ impl Session {
             }
         }
         self.store_record(&origin, &refresh, &user)?;
-        let mut inner = self.inner.lock().unwrap();
         inner.user = Some(user);
         inner.access = Some(access);
         inner.generation += 1;
@@ -413,7 +434,8 @@ impl Session {
                 };
             }
         }
-        let Some(origin) = self.current_origin() else {
+        let (origin, generation) = self.origin_generation();
+        let Some(origin) = origin else {
             return SessionStatus {
                 state: "anonymous",
                 user: None,
@@ -438,7 +460,6 @@ impl Session {
             id: record.user_id,
             username: record.username.clone(),
         };
-        let generation = self.generation();
         match self
             .refresh_from(origin, record, stored_user.clone(), generation)
             .await
@@ -450,6 +471,10 @@ impl Session {
             },
             Err(RefreshFailure::Transient(_)) => {
                 let mut inner = self.inner.lock().unwrap();
+                if inner.generation != generation {
+                    drop(inner);
+                    return self.status();
+                }
                 inner.user = Some(stored_user.clone());
                 SessionStatus {
                     state: "offline",
@@ -479,7 +504,8 @@ impl Session {
                 return Ok(());
             }
         }
-        let Some(origin) = self.current_origin() else {
+        let (origin, generation) = self.origin_generation();
+        let Some(origin) = origin else {
             return Err(RefreshFailure::Transient(
                 "server URL is not configured".into(),
             ));
@@ -492,7 +518,6 @@ impl Session {
             id: record.user_id,
             username: record.username.clone(),
         };
-        let generation = self.generation();
         self.refresh_from(origin, record, user, generation)
             .await
             .map(|_| ())
@@ -514,11 +539,12 @@ impl Session {
                 RefreshFailure::Rejected => {
                     self.delete_record(&origin, &user);
                     let mut inner = self.inner.lock().unwrap();
+                    if inner.generation != generation {
+                        return RefreshFailure::Rejected;
+                    }
                     inner.user = None;
                     inner.access = None;
-                    if inner.generation == generation {
-                        inner.generation += 1;
-                    }
+                    inner.generation += 1;
                     drop(inner);
                     self.emit("expired");
                     RefreshFailure::Rejected
@@ -530,6 +556,9 @@ impl Session {
                 .map_err(RefreshFailure::Transient)?;
         }
         let mut inner = self.inner.lock().unwrap();
+        if inner.generation != generation {
+            return Err(RefreshFailure::Rejected);
+        }
         inner.user = Some(next_user);
         inner.access = Some(rotated.access);
         inner.generation += 1;
@@ -627,6 +656,34 @@ mod tests {
             Url::parse("https://todo.example.com").unwrap(),
         )));
         Session::new(origin, secrets as Arc<dyn SecretStore>, refresher)
+    }
+
+    #[tokio::test]
+    async fn switching_instances_discards_an_in_flight_restore() {
+        for outcome in [
+            Ok(rotated()),
+            Err(RefreshFailure::Transient("offline".into())),
+            Err(RefreshFailure::Rejected),
+        ] {
+            let secrets = Arc::new(MemorySecretStore::new());
+            let refresher = Arc::new(CountingRefresher::new(outcome, Duration::from_millis(10)));
+            let session = session_with(Arc::clone(&refresher), secrets);
+            let origin = session.current_origin().unwrap();
+            session
+                .store_record(&origin, "refresh-1", &rotated().user.unwrap())
+                .unwrap();
+            let restore = session.restore();
+            let switch = async {
+                while refresher.calls.load(Ordering::SeqCst) == 0 {
+                    tokio::task::yield_now().await;
+                }
+                session.set_origin(Url::parse("https://two.example.com").unwrap());
+            };
+            let (status, ()) = tokio::join!(restore, switch);
+            assert_eq!(status.state, "anonymous");
+            assert_eq!(session.status().state, "anonymous");
+            assert!(session.access().is_none());
+        }
     }
 
     fn rotated() -> RotatedSession {
@@ -809,8 +866,7 @@ mod tests {
             )
             .await
             .unwrap();
-        *origin.lock().unwrap() = Some(Url::parse("https://two.example.com").unwrap());
-        session.reset_for_origin();
+        session.set_origin(Url::parse("https://two.example.com").unwrap());
         session
             .establish(
                 "b".into(),
@@ -822,6 +878,10 @@ mod tests {
             )
             .await
             .unwrap();
+        let first = Url::parse("https://one.example.com/api/config").unwrap();
+        let second = Url::parse("https://two.example.com/api/config").unwrap();
+        assert!(session.access_for(&first).is_none());
+        assert_eq!(session.access_for(&second).as_deref(), Some("b"));
         assert!(secrets
             .get("token|https://one.example.com|1")
             .unwrap()
