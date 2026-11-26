@@ -25,12 +25,12 @@ the switcher is for reaching one thing quickly, the search page is for browsing 
   title, then a label, then the description. Within one rank projects come before tasks,
   and open work before finished work.
 - **"Add" rows** at the bottom, whenever something is typed:
-  - **Add to Inbox** — the Inbox holds raw capture, so the task gets no date and no
+  - **Add to Inbox** - the Inbox holds raw capture, so the task gets no date and no
     part of the day.
-  - **Add for today to «P»** — one row for each of the two projects you opened most
+  - **Add for today to "P"** - one row for each of the two projects you opened most
     recently (open ones only). The task is due today and gets the current part of the
-    day — the phase running now, the day's first before it starts, its last once it is
-    over — so it lands in the right block of Today rather than in "anytime". The row
+    day - the phase running now, the day's first before it starts, its last once it is
+    over - so it lands in the right block of Today rather than in "anytime". The row
     shows that phase. With no recently opened project there is no "for today" row: the
     Inbox is never a "today" target.
 
@@ -51,7 +51,7 @@ nothing matched.
 
 ## "Recently opened"
 
-A task or project counts as opened when its page is shown — from the switcher, a list, a
+A task or project counts as opened when its page is shown - from the switcher, a list, a
 link or anywhere else. A task written down from the panel counts too: it is what you have
 just made, so it leads the recents the next time the panel opens. The list is kept on the
 device only (web: `localStorage`, `turboist:recentItems`; Android: its own DataStore
@@ -66,7 +66,7 @@ it on sign-out together with the replica.
 - **Web / iOS:** projects are matched locally from memory. Tasks come from
   `GET /api/v1/search`; when the network is down, that request is answered from every
   task already in the offline cache, ranked by the same rules (see
-  [offline.md](offline.md)). Recently opened rows are shown and filtered from their stored
+  [offline.md](architecture/offline.md)). Recently opened rows are shown and filtered from their stored
   snapshot. "Add to Inbox" is queued in the offline outbox; "Add for today" creates a
   task in a project, which is not an offline-capable write on the web, so offline it
   answers "unavailable offline" like any other such action.

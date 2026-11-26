@@ -1,6 +1,6 @@
 # Frontend Architecture
 
-The web client is a SvelteKit 2 / Svelte 5 single-page application written in TypeScript, styled with Tailwind CSS 4 and bits-ui/shadcn-svelte primitives. It builds to static files with `adapter-static` (`fallback: index.html`), is embedded into the Go binary by `//go:embed all:frontend/build`, and is served by the same process as the API. The same bundle also runs inside the Capacitor iOS shell; the native Android client is a separate Kotlin application and is described in [mobile.md](../mobile.md#the-native-android-client-android-native).
+The web client is a SvelteKit 2 / Svelte 5 single-page application written in TypeScript, styled with Tailwind CSS 4 and bits-ui/shadcn-svelte primitives. It builds to static files with `adapter-static` (`fallback: index.html`), is embedded into the Go binary by `//go:embed all:frontend/build`, and is served by the same process as the API. The same bundle also runs inside the Capacitor iOS shell; the native Android client is a separate Kotlin application and is described in [android.md](android.md).
 
 ## Boot and routing
 
@@ -57,7 +57,7 @@ The per-tab `clientOrigin` is sent on every mutation and bound to the stream at 
 - the cache warmer pre-fetches the primary sidebar destinations and the boards of pinned projects;
 - when IndexedDB is unavailable the bridge is a no-op and the app behaves exactly like the purely online build.
 
-`lib/offline/readCache.ts` holds a path-to-extractor registry, because aggregate responses nest task arrays where a top-level probe cannot see them. Task detail and search have fallbacks that rebuild an answer from whatever the cache already holds. The full behaviour, acceptance checklist and limitations are in [offline.md](../offline.md).
+`lib/offline/readCache.ts` holds a path-to-extractor registry, because aggregate responses nest task arrays where a top-level probe cannot see them. Task detail and search have fallbacks that rebuild an answer from whatever the cache already holds. The full behaviour, acceptance checklist and limitations are in [offline.md](offline.md).
 
 ## Native iOS shell
 

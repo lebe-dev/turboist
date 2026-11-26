@@ -403,7 +403,7 @@ android-native-release:
     echo "==> done"
     echo "    bundle:  $OUT/turboist-$STAMPED.aab"
     echo "    mapping: $OUT/turboist-$STAMPED-mapping.txt"
-    echo "    upload both to the internal testing track (see docs/mobile.md)"
+    echo "    upload both to the internal testing track (see docs/android/README.md)"
 
 # It starts an instance configured as a relying party, serves the association
 # file from deploy/well-known, and compares both ceremonies with the recordings
