@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/sveltekit';
-import { isNativePlatform } from '$lib/native/platform';
+import { getPlatform, isNativePlatform } from '$lib/native/platform';
 import { getServerUrl } from '$lib/native/serverUrl';
 import { ApiError } from '$lib/api/errors';
 
@@ -29,6 +29,8 @@ let initPromise: Promise<void> | null = null;
  * `Sentry.init`) never refetches on a later call either.
  */
 export function initSentry(): Promise<void> {
+	// Desktop ships without error reporting for the MVP.
+	if (getPlatform() === 'desktop') return Promise.resolve();
 	// Native: nothing to fetch until the server URL is entered on first launch.
 	// +layout.svelte re-calls initSentry() once the URL is known, so this path
 	// must NOT latch the promise. Web keeps the same-origin path ('' + '/api/config').

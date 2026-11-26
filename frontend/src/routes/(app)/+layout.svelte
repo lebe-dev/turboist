@@ -49,7 +49,7 @@
 		consumePendingQuickAdd,
 		consumePendingQuickAddPrefill
 	} from '$lib/native/deepLink';
-	import { isNativePlatform } from '$lib/native/platform';
+	import { isCapacitorPlatform } from '$lib/native/platform';
 	import PullToRefresh from '$lib/components/app/PullToRefresh.svelte';
 
 	import PlusIcon from 'phosphor-svelte/lib/Plus';
@@ -57,7 +57,7 @@
 
 	let { children } = $props();
 
-	const native = isNativePlatform();
+	const capacitor = isCapacitorPlatform();
 
 	const TITLE_KEYS: Record<string, string> = {
 		'/today': 'nav.today',
@@ -809,7 +809,7 @@
 			{#if page.url.pathname === '/today'}
 				<TodayBanner />
 			{/if}
-			{#if native}
+			{#if capacitor}
 				<PullToRefresh
 					tag="main"
 					onRefresh={refreshAll}

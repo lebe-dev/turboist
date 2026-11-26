@@ -1,4 +1,5 @@
 import { getServerUrl } from '$lib/native/serverUrl';
+import { platformFetch } from '$lib/native/fetch';
 
 /**
  * The unauthenticated `GET /api/config` payload.
@@ -10,6 +11,7 @@ import { getServerUrl } from '$lib/native/serverUrl';
 export interface PublicConfig {
 	sentry?: { dsn?: string; environment?: string };
 	passkeys?: { enabled: boolean; available: boolean };
+	capabilities?: { desktopSessions?: boolean; linkPreview?: boolean };
 }
 
 let inflight: Promise<PublicConfig | null> | null = null;
@@ -26,7 +28,7 @@ export function loadPublicConfig(): Promise<PublicConfig | null> {
 
 async function fetchConfig(): Promise<PublicConfig | null> {
 	try {
-		const res = await fetch(`${getServerUrl()}/api/config`, {
+		const res = await platformFetch()(`${getServerUrl()}/api/config`, {
 			headers: { accept: 'application/json' }
 		});
 		if (!res.ok) return null;

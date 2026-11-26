@@ -61,8 +61,15 @@ export interface ApiClientOptions {
 	// persists the rotated token from the response.
 	getRefreshToken?: () => Promise<string | null>;
 	setRefreshToken?: (token: string | null) => Promise<void>;
-	// Optional offline layer. Undefined → purely-online behaviour (unchanged).
+	// Optional offline layer. Undefined -> purely-online behaviour (unchanged).
 	offline?: OfflineBridge;
+	/**
+	 * Desktop only. The shell refreshes a 401 once and retries the request
+	 * natively, so a 401 that reaches the client is final. The client then skips
+	 * its own refresh path and reports the failure instead of sending a cookie
+	 * or body token it does not own.
+	 */
+	refreshHandledExternally?: boolean;
 }
 
 export type QueryValue = string | number | boolean | undefined | null;
@@ -108,6 +115,7 @@ export class ApiClient {
 	private readonly getRefreshToken?: () => Promise<string | null>;
 	private readonly setRefreshToken?: (token: string | null) => Promise<void>;
 	private readonly offline?: OfflineBridge;
+	private readonly refreshHandledExternally: boolean;
 	private refreshInflight: Promise<string | null> | null = null;
 	// In-flight GETs keyed by canonical URL (singleflight). Two callers asking for
 	// the same URL in the same window — the classic case being a route's own load
@@ -131,6 +139,7 @@ export class ApiClient {
 		this.getRefreshToken = options.getRefreshToken;
 		this.setRefreshToken = options.setRefreshToken;
 		this.offline = options.offline;
+		this.refreshHandledExternally = options.refreshHandledExternally === true;
 	}
 
 	private static readonly mutatingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -434,6 +443,14 @@ export class ApiClient {
 
 		const errorPayload = await this.peekErrorCode(response);
 		if (errorPayload !== 'auth_expired') {
+			return response;
+		}
+
+		// The desktop shell already rotated and retried this request natively.
+		// A 401 that still reaches us is final; do not start a second rotation.
+		if (this.refreshHandledExternally) {
+			this.setAccessToken(null);
+			this.onRefreshFailure();
 			return response;
 		}
 

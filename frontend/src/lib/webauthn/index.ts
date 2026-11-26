@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import { getPlatform } from '$lib/native/platform';
 import type {
 	PasskeyPublicKeyCredentialCreationOptionsJSON,
 	PasskeyPublicKeyCredentialRequestOptionsJSON
@@ -40,6 +41,10 @@ export type PasskeyCredentialJSON = Record<string, unknown>;
  * the plugin, whose own support probe runs when a ceremony starts.
  */
 export function isPasskeySupported(): boolean {
+	// Desktop passkeys are out of scope for this release: the Tauri origin is not
+	// a relying party the server can verify, and the MVP signs in with a password
+	// or OTP.
+	if (getPlatform() === 'desktop') return false;
 	if (Capacitor.isNativePlatform()) return true;
 	return (
 		typeof window !== 'undefined' &&

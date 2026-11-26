@@ -11,9 +11,10 @@
 	import { page, updated } from '$app/state';
 	import { onMount } from 'svelte';
 	import { initI18n, t } from '$lib/i18n';
-	import { isNativePlatform } from '$lib/native/platform';
+	import { isNativePlatform, isDesktopPlatform } from '$lib/native/platform';
 	import { initDeepLinks } from '$lib/native/deepLink';
 	import { loadServerUrl, saveServerUrl } from '$lib/native/serverUrl';
+	import { probeServer, type ProbeFailure } from '$lib/native/connection';
 	import { shouldForceReload } from '$lib/sw/reload';
 	import { statusStore } from '$lib/offline';
 	import { initSentry } from '$lib/observability/sentry';
@@ -27,6 +28,7 @@
 	let authStore = $state<AuthStore | null>(null);
 	let bootstrapped = $state(false);
 	let needsServer = $state(false);
+	let connectError = $state<ProbeFailure | ''>('');
 
 	// When a new deploy has been detected (version polling in svelte.config.js),
 	// force a full-page navigation instead of a client-side one — the old tab's
@@ -90,12 +92,27 @@
 		});
 	});
 
-	async function boot() {
-		const serverUrl = await loadServerUrl(); // '' on web
-		if (native && !serverUrl) {
+	async function boot(confirmed = false) {
+		const stored = await loadServerUrl(); // '' on web
+		if (isNativePlatform() && !stored) {
 			needsServer = true;
 			return;
 		}
+		let serverUrl = stored;
+		if (isDesktopPlatform() && !confirmed) {
+			// Confirm the stored instance and its desktop-session capability before
+			// any login attempt. An outdated server gets upgrade guidance instead of
+			// a login loop; an unreachable one still boots into the offline session.
+			const probe = await probeServer(stored);
+			if (!probe.ok && probe.reason === 'outdated') {
+				connectError = 'outdated';
+				needsServer = true;
+				return;
+			}
+			if (probe.ok) serverUrl = probe.baseUrl;
+		}
+		needsServer = false;
+		connectError = '';
 		// Native: the server URL is now known, so telemetry config can be fetched.
 		// Web: already initialised from hooks.client.ts (guarded no-op).
 		await initSentry();
@@ -107,7 +124,7 @@
 	async function onConnect(url: string) {
 		await saveServerUrl(url);
 		needsServer = false;
-		await boot();
+		await boot(true);
 	}
 
 	onMount(() => {
@@ -151,7 +168,7 @@
 <Toaster />
 
 {#if needsServer}
-	<ConnectServer onconnect={onConnect} />
+	<ConnectServer onconnect={onConnect} initialError={connectError} />
 {:else if !bootstrapped || !authStore || authStore.status === 'loading'}
 	<div class="flex h-screen items-center justify-center text-sm text-muted-foreground">
 		{$t('app.loading')}

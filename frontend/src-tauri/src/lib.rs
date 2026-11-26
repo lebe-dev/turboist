@@ -1,14 +1,19 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, Manager, State};
+use tauri::{Emitter, State};
 use url::Url;
 
+mod events_owner;
+mod session;
 mod share;
+
+use events_owner::{EventOwner, OwnerStatus};
+use session::{KeychainSecretStore, Session, SessionStatus, SessionUser};
 
 const ALLOWED_METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const ALLOWED_REQUEST_HEADERS: [&str; 7] = [
@@ -21,6 +26,15 @@ const ALLOWED_REQUEST_HEADERS: [&str; 7] = [
     "x-client-origin",
 ];
 
+/// Endpoints that authenticate without the session access token. A 401 from
+/// them must never trigger a refresh attempt.
+const AUTH_ENTRYPOINTS: [&str; 4] = [
+    "/auth/login",
+    "/auth/setup",
+    "/auth/login/otp",
+    "/auth/refresh",
+];
+
 /// Network access for the desktop shell.
 ///
 /// The webview never talks to the instance directly: it has its own local
@@ -28,7 +42,7 @@ const ALLOWED_REQUEST_HEADERS: [&str; 7] = [
 /// these commands, which are pinned to one confirmed HTTPS origin and cannot be
 /// pointed at any other host.
 struct Transport {
-    origin: Mutex<Option<Url>>,
+    origin: Arc<Mutex<Option<Url>>>,
     streams: Mutex<HashMap<u64, tauri::async_runtime::JoinHandle<()>>>,
     next_stream: AtomicU64,
     client: reqwest::Client,
@@ -48,7 +62,7 @@ impl Transport {
             .build()
             .expect("build stream client");
         Self {
-            origin: Mutex::new(None),
+            origin: Arc::new(Mutex::new(None)),
             streams: Mutex::new(HashMap::new()),
             next_stream: AtomicU64::new(0),
             client,
@@ -126,22 +140,42 @@ fn resolve(state: &Transport, path: &str) -> Result<Url, String> {
 }
 
 #[tauri::command]
-fn desktop_set_api_origin(state: State<'_, Transport>, origin: String) -> Result<String, String> {
+fn desktop_set_api_origin(
+    state: State<'_, Transport>,
+    session: State<'_, Session>,
+    events: State<'_, EventOwner>,
+    origin: String,
+) -> Result<String, String> {
     let url = parse_origin(&origin)?;
+    let previous = state.origin.lock().unwrap().clone();
+    let changed = previous.as_ref() != Some(&url);
     *state.origin.lock().unwrap() = Some(url.clone());
+    if changed {
+        // Another instance means another session context. Secrets stay keyed by
+        // instance; only the in-memory access token is dropped.
+        events.stop();
+        session.reset_for_origin();
+    }
     Ok(url.origin().ascii_serialization())
 }
 
-#[tauri::command]
-async fn desktop_request(
-    state: State<'_, Transport>,
-    request: DesktopRequest,
+fn is_auth_entrypoint(path: &str) -> bool {
+    let path = path.split('?').next().unwrap_or(path);
+    AUTH_ENTRYPOINTS.contains(&path)
+}
+
+/// One wire attempt. The session access token overrides whatever the webview
+/// supplied, so no window ever holds or forwards a bearer token.
+async fn send_once(
+    state: &Transport,
+    session: &Session,
+    request: &DesktopRequest,
 ) -> Result<DesktopResponse, String> {
     let method = request.method.to_uppercase();
     if !ALLOWED_METHODS.contains(&method.as_str()) {
         return Err(format!("method not allowed: {method}"));
     }
-    let url = resolve(&state, &request.path)?;
+    let url = resolve(state, &request.path)?;
     let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| "invalid method")?;
     let mut req = state.client.request(method, url);
     for (name, value) in &request.headers {
@@ -149,10 +183,16 @@ async fn desktop_request(
         if !ALLOWED_REQUEST_HEADERS.contains(&name.as_str()) {
             return Err(format!("header not allowed: {name}"));
         }
+        if name == "authorization" && session.access().is_some() {
+            continue;
+        }
         req = req.header(name, value);
     }
-    if let Some(body) = request.body {
-        req = req.body(body);
+    if let Some(access) = session.access() {
+        req = req.header("authorization", format!("Bearer {access}"));
+    }
+    if let Some(body) = &request.body {
+        req = req.body(body.clone());
     }
     let resp = req
         .send()
@@ -177,6 +217,27 @@ async fn desktop_request(
         headers,
         body,
     })
+}
+
+#[tauri::command]
+async fn desktop_request(
+    state: State<'_, Transport>,
+    session: State<'_, Session>,
+    request: DesktopRequest,
+) -> Result<DesktopResponse, String> {
+    let observed = session.generation();
+    let response = send_once(&state, &session, &request).await?;
+    // An aged-out access token is rotated once by the session owner, so the
+    // webview never needs a refresh path of its own. Login-shaped endpoints are
+    // exempt: their 401 is a real credential failure.
+    if response.status == 401
+        && !is_auth_entrypoint(&request.path)
+        && session.has_stored_session()
+        && session.refresh(observed).await.is_ok()
+    {
+        return send_once(&state, &session, &request).await;
+    }
+    Ok(response)
 }
 
 /// Open a server-sent event stream. Events are forwarded to the webview as
@@ -249,6 +310,74 @@ fn desktop_events_close(state: State<'_, Transport>, stream_id: u64) -> Result<(
     Ok(())
 }
 
+#[tauri::command]
+async fn desktop_session_status(session: State<'_, Session>) -> Result<SessionStatus, String> {
+    Ok(session.status())
+}
+
+/// Load the stored session and rotate once when needed. Offline keeps the
+/// Keychain token and answers `offline` with the stored user.
+#[tauri::command]
+async fn desktop_session_restore(session: State<'_, Session>) -> Result<SessionStatus, String> {
+    Ok(session.restore().await)
+}
+
+/// Hand a login, setup or OTP answer to the session owner. The refresh token
+/// leaves the webview here and is never read back into it.
+#[tauri::command]
+async fn desktop_session_establish(
+    session: State<'_, Session>,
+    access: String,
+    refresh: String,
+    user: SessionUser,
+) -> Result<SessionStatus, String> {
+    session.establish(access, refresh, user).await
+}
+
+/// Revoke the session (single or all sessions) and delete the stored token.
+#[tauri::command]
+async fn desktop_session_logout(
+    session: State<'_, Session>,
+    events: State<'_, EventOwner>,
+    all: bool,
+) -> Result<(), String> {
+    events.stop();
+    session.logout(all).await
+}
+
+/// Start the single app-wide event stream. Idempotent across windows.
+#[tauri::command]
+fn desktop_events_owner_start(
+    app: tauri::AppHandle,
+    transport: State<'_, Transport>,
+    session: State<'_, Session>,
+    owner: State<'_, EventOwner>,
+) -> OwnerStatus {
+    owner.start(
+        app,
+        Arc::clone(&transport.origin),
+        transport.stream_client.clone(),
+        session.inner().clone(),
+    )
+}
+
+#[tauri::command]
+fn desktop_events_owner_status(owner: State<'_, EventOwner>) -> OwnerStatus {
+    owner.status()
+}
+
+/// Reconnect now. `force` drops a stream that still looks open after a wake.
+#[tauri::command]
+fn desktop_events_owner_resume(owner: State<'_, EventOwner>, force: bool) -> OwnerStatus {
+    owner.resume(force)
+}
+
+#[tauri::command]
+fn desktop_events_owner_stop(owner: State<'_, EventOwner>) -> OwnerStatus {
+    owner.stop();
+    owner.status()
+}
+
 /// Claims envelopes produced by the Share extension. The caller must
 /// acknowledge each identifier after the draft is durable in the app.
 #[tauri::command]
@@ -293,7 +422,7 @@ fn emit(
     );
 }
 
-fn emit_block(app: &tauri::AppHandle, stream_id: u64, block: &str) {
+pub(crate) fn emit_block(app: &tauri::AppHandle, stream_id: u64, block: &str) {
     let mut event = None;
     let mut id = None;
     let mut data: Vec<String> = Vec::new();
@@ -331,9 +460,22 @@ fn emit_block(app: &tauri::AppHandle, stream_id: u64, block: &str) {
 }
 
 pub fn run() {
+    let transport = Transport::new();
+    let session = Session::new(
+        Arc::clone(&transport.origin),
+        Arc::new(KeychainSecretStore),
+        Arc::new(session::HttpRefresher::new()),
+    );
+
     tauri::Builder::default()
-        .manage(Transport::new())
+        .manage(transport)
+        .manage(session)
+        .manage(EventOwner::default())
         .setup(|app| {
+            use tauri::Manager;
+            if let Some(session) = app.try_state::<Session>() {
+                session.set_app(app.handle().clone());
+            }
             share::start_pickup(app.handle().clone());
             if let Some(window) = app.get_webview_window("main") {
                 let handle = app.handle().clone();
@@ -352,6 +494,14 @@ pub fn run() {
             desktop_request,
             desktop_events_open,
             desktop_events_close,
+            desktop_events_owner_start,
+            desktop_events_owner_status,
+            desktop_events_owner_resume,
+            desktop_events_owner_stop,
+            desktop_session_status,
+            desktop_session_restore,
+            desktop_session_establish,
+            desktop_session_logout,
             desktop_share_take_pending,
             desktop_share_acknowledge,
             desktop_share_release,

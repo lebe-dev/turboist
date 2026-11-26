@@ -8,7 +8,7 @@ export type DayPart = 'none' | 'morning' | 'afternoon' | 'evening';
 // BannerDayPart scopes the Today banner to one day phase; '' means all day.
 export type BannerDayPart = '' | 'morning' | 'afternoon' | 'evening';
 export type PlanState = 'none' | 'week' | 'backlog';
-export type ClientKind = 'web' | 'ios' | 'android' | 'cli';
+export type ClientKind = 'web' | 'ios' | 'android' | 'cli' | 'desktop';
 export type TroikiCategory = 'important' | 'medium' | 'rest';
 
 // Color palette is open-ended on the backend; alias for clarity.

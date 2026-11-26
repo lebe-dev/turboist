@@ -5,7 +5,7 @@ The iOS app is built with [Capacitor](https://capacitorjs.com/). The native Andr
 - the **web** app (embedded in the Go binary),
 - the **iOS** app (WebView shell + native bridge).
 
-There is **one** build. The app detects its platform at runtime (`Capacitor.isNativePlatform()`); it does not need separate web/native bundles. Like the web app it reads through the REST API and stay fresh over SSE, and it shares the same **offline** read cache + write outbox - see [docs/architecture/offline.md](../architecture/offline.md).
+There is **one** build. The app resolves one of three platforms at runtime (`lib/native/platform.ts`): web, iOS (Capacitor) and desktop (Tauri). iOS is the only Capacitor target; `isCapacitorPlatform()` guards its native paths. Like the web app it reads through the REST API and stays fresh over SSE, and it shares the same **offline** read cache + write outbox - see [docs/architecture/offline.md](../architecture/offline.md).
 
 The Capacitor project lives under `frontend/` (that is where `package.json` is): `frontend/capacitor.config.ts`, `frontend/ios/`. This document describes the iOS shell.
 

@@ -184,6 +184,8 @@
 				return $t('settings.sessions.clientAndroid');
 			case 'cli':
 				return $t('settings.sessions.clientCli');
+			case 'desktop':
+				return $t('settings.sessions.clientDesktop');
 			default:
 				return $t('settings.sessions.clientWeb');
 		}

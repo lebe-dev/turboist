@@ -17,6 +17,30 @@ import { canonicalizeQuery } from '../api/client';
 
 export const DB_NAME = 'turboist-offline';
 
+/**
+ * Storage context. `legacy` keeps the original single database used by the web
+ * and iOS clients. A desktop shell passes `instance` and `userId`, which select
+ * a separate database per account: switching account never migrates or deletes
+ * the previous queue.
+ */
+export interface OfflineContext {
+	instance: string;
+	userId: number | null;
+	legacy?: boolean;
+}
+
+export function legacyContext(serverUrl = ''): OfflineContext {
+	return { instance: serverUrl, userId: null, legacy: true };
+}
+
+/** Stable IndexedDB name for a context. The legacy context keeps `DB_NAME`. */
+export function offlineDbName(context: OfflineContext): string {
+	if (context.legacy) return DB_NAME;
+	const instance = encodeURIComponent(context.instance || 'local');
+	return `${DB_NAME}::${instance}::u${context.userId ?? 'none'}`;
+}
+
+
 /** Structural IndexedDB version — bump only when the object stores change. */
 export const DB_VERSION = 1;
 
@@ -113,6 +137,12 @@ export interface OfflineDB {
 	// meta (key/value)
 	getMeta<T = unknown>(key: string): Promise<T | undefined>;
 	setMeta(key: string, value: unknown): Promise<void>;
+	/**
+	 * Try to take or renew a time-limited lease. One window owns outbox replay
+	 * at a time; an expired lease can be taken over atomically by another window.
+	 */
+	acquireLease(key: string, owner: string, now: number, ttlMs: number): Promise<boolean>;
+	releaseLease(key: string, owner: string): Promise<void>;
 	/**
 	 * Mint the next tmp id for an offline-created entity: a strictly-decreasing
 	 * NEGATIVE integer `-(++meta.tmpIdCounter)`, persisted so ids stay unique
@@ -234,7 +264,7 @@ interface Connection {
 	close(): void;
 }
 
-function createConnection(): Connection {
+function createConnection(name: string): Connection {
 	let opening: Promise<Conn> | null = null;
 	let live: Conn | null = null;
 	// Identifies the current open attempt, so a late `terminated` from a connection
@@ -251,7 +281,7 @@ function createConnection(): Connection {
 		const mine = ++generation;
 		const pending: Promise<Conn> = (async () => {
 			try {
-				const db = await openDB<OfflineSchema>(DB_NAME, DB_VERSION, {
+				const db = await openDB<OfflineSchema>(name, DB_VERSION, {
 					upgrade: createStores,
 					terminated() {
 						if (generation === mine) forget();
@@ -307,21 +337,27 @@ async function withConnection<T>(conn: Connection, fn: (db: Conn) => Promise<T>)
 }
 
 /**
- * Open the offline database bound to `serverUrl`, reconciling server-url and
- * schema-version drift. Never throws: on any failure it warns once and returns
- * a no-op implementation so callers can treat offline support as best-effort.
+ * Open the offline database for a server (legacy web/iOS context) or an explicit
+ * instance+user context (desktop). Never throws: on any failure it warns once
+ * and returns a no-op implementation so callers can treat offline support as
+ * best-effort.
  */
-export async function openOfflineDB(serverUrl: string): Promise<OfflineDB> {
+export async function openOfflineDB(
+	input: string | OfflineContext
+): Promise<OfflineDB> {
+	const context: OfflineContext =
+		typeof input === 'string' ? legacyContext(input) : input;
 	if (typeof indexedDB === 'undefined') {
 		console.warn('[offline] IndexedDB is unavailable; running in pure-online mode');
 		return createNoopDB();
 	}
 
-	const conn = createConnection();
+	const name = offlineDbName(context);
+	const conn = createConnection(name);
 	try {
 		await conn.get();
 	} catch (err) {
-		// Only a failure to open at all is fatal — a connection lost later is healed
+		// Only a failure to open at all is fatal - a connection lost later is healed
 		// by `withConnection` instead of downgrading the app to pure-online.
 		console.warn('[offline] failed to open IndexedDB; running in pure-online mode', err);
 		return createNoopDB();
@@ -329,9 +365,9 @@ export async function openOfflineDB(serverUrl: string): Promise<OfflineDB> {
 
 	const wrapper = createWrapper(conn);
 	try {
-		await reconcile(wrapper, serverUrl);
+		await reconcile(wrapper, context);
 	} catch (err) {
-		// Reconciliation is best-effort — a functioning DB is still useful.
+		// Reconciliation is best-effort - a functioning DB is still useful.
 		console.warn('[offline] failed to reconcile offline database', err);
 	}
 	return wrapper;
@@ -419,6 +455,35 @@ function createWrapper(conn: Connection): OfflineDB {
 		async setMeta(key, value) {
 			await run((db) => db.put('meta', { key, value }));
 		},
+		async acquireLease(key, owner, now, ttlMs) {
+			return run(async (db) => {
+				const tx = db.transaction('meta', 'readwrite');
+				return commit(tx, async () => {
+					const store = tx.objectStore('meta');
+					const row = await store.get(key);
+					const current = row?.value as { owner?: string; expiresAt?: number } | undefined;
+					const live =
+						current !== undefined &&
+						current.owner !== owner &&
+						typeof current.expiresAt === 'number' &&
+						current.expiresAt > now;
+					if (live) return false;
+					await store.put({ key, value: { owner, expiresAt: now + ttlMs } });
+					return true;
+				});
+			});
+		},
+		async releaseLease(key, owner) {
+			await run(async (db) => {
+				const tx = db.transaction('meta', 'readwrite');
+				await commit(tx, async () => {
+					const store = tx.objectStore('meta');
+					const row = await store.get(key);
+					const current = row?.value as { owner?: string } | undefined;
+					if (current?.owner === owner) await store.delete(key);
+				});
+			});
+		},
 		async nextTmpId() {
 			// Read-modify-write the counter in one transaction so concurrent enqueues
 			// never mint the same tmp id.
@@ -455,28 +520,42 @@ function createWrapper(conn: Connection): OfflineDB {
 }
 
 /**
- * Bring a freshly-opened database into a consistent state:
- *  1. server-url change → drop the whole database (§4.2); warn if the outbox
- *     was non-empty, since queued work for the old server is discarded;
- *  2. schema-version drift → wipe the cache and quarantine incompatible
- *     outbox rows rather than silently losing user work.
+ * Bring a freshly-opened database into a consistent state.
+ *
+ * In the legacy (web/iOS) context a server-url change still drops the whole
+ * database, which is the historical behaviour those clients rely on. In an
+ * explicit instance+user context the database name already isolates the data,
+ * so a mismatch is only logged: queued operations are never migrated or deleted.
+ * Schema drift in both modes wipes the cache and quarantines incompatible
+ * outbox rows rather than silently losing user work.
  */
-async function reconcile(db: OfflineDB, serverUrl: string): Promise<void> {
-	const storedServer = await db.getMeta<string>('serverUrl');
-	if (storedServer !== undefined && storedServer !== serverUrl) {
-		const pending = await db.listOutbox();
-		if (pending.length > 0) {
+async function reconcile(db: OfflineDB, context: OfflineContext): Promise<void> {
+	if (context.legacy) {
+		const storedServer = await db.getMeta<string>('serverUrl');
+		if (storedServer !== undefined && storedServer !== context.instance) {
+			const pending = await db.listOutbox();
+			if (pending.length > 0) {
+				console.warn(
+					`[offline] server changed (${storedServer} to ${context.instance}); discarding ${pending.length} queued operation(s)`
+				);
+			}
+			await db.clearAll();
+			await db.setMeta('serverUrl', context.instance);
+			await db.setMeta('schemaVersion', SCHEMA_VERSION);
+			return;
+		}
+		if (storedServer === undefined) {
+			await db.setMeta('serverUrl', context.instance);
+		}
+	} else {
+		const storedContext = await db.getMeta<string>('context');
+		const next = `${context.instance}|${context.userId ?? ''}`;
+		if (storedContext !== undefined && storedContext !== next) {
 			console.warn(
-				`[offline] server changed (${storedServer} → ${serverUrl}); discarding ${pending.length} queued operation(s)`
+				`[offline] context mismatch (${storedContext} vs ${next}); keeping queued operations`
 			);
 		}
-		await db.clearAll();
-		await db.setMeta('serverUrl', serverUrl);
-		await db.setMeta('schemaVersion', SCHEMA_VERSION);
-		return;
-	}
-	if (storedServer === undefined) {
-		await db.setMeta('serverUrl', serverUrl);
+		await db.setMeta('context', next);
 	}
 
 	const storedSchema = await db.getMeta<number>('schemaVersion');
@@ -529,6 +608,8 @@ function createNoopDB(): OfflineDB {
 		clearFailed: async () => {},
 		getMeta: async () => undefined,
 		setMeta: async () => {},
+		acquireLease: async () => true,
+		releaseLease: async () => {},
 		nextTmpId: async () => -(++tmpCounter),
 		clearAll: async () => {},
 		close: () => {}

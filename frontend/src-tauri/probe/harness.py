@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 UPSTREAM = ("127.0.0.1", 8790)
 REPORT_FILE = "reports.jsonl"
+WITHOUT_DESKTOP_SESSIONS = False
 LOCK = threading.Lock()
 
 HOP_HEADERS = {
@@ -148,6 +149,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
         else:
             payload = response.read()
+            if (
+                WITHOUT_DESKTOP_SESSIONS
+                and self.command == "GET"
+                and self.path.split("?", 1)[0] == "/api/config"
+                and response.status == 200
+            ):
+                try:
+                    document = json.loads(payload)
+                    document.pop("capabilities", None)
+                    payload = json.dumps(document).encode()
+                except (json.JSONDecodeError, AttributeError):
+                    pass
             self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
 
@@ -167,17 +180,23 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global UPSTREAM, REPORT_FILE
+    global UPSTREAM, REPORT_FILE, WITHOUT_DESKTOP_SESSIONS
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8791)
     parser.add_argument("--upstream-port", type=int, default=8790)
     parser.add_argument("--cert", required=True)
     parser.add_argument("--key", required=True)
     parser.add_argument("--report-file", required=True)
+    parser.add_argument(
+        "--without-desktop-sessions",
+        action="store_true",
+        help="strip capabilities from GET /api/config to emulate an old server",
+    )
     arguments = parser.parse_args()
 
     UPSTREAM = ("127.0.0.1", arguments.upstream_port)
     REPORT_FILE = arguments.report_file
+    WITHOUT_DESKTOP_SESSIONS = arguments.without_desktop_sessions
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(arguments.cert, arguments.key)
 

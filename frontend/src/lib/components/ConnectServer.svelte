@@ -1,32 +1,51 @@
 <script lang="ts">
 	import { t } from '$lib/i18n';
-	import { normalizeServerUrl } from '$lib/native/serverUrl';
+	import { probeServer, type ProbeFailure } from '$lib/native/connection';
 	import { Button } from '$lib/components/ui/button';
+	import { onMount } from 'svelte';
 
-	let { onconnect }: { onconnect: (url: string) => void } = $props();
+	let {
+		onconnect,
+		initialError = ''
+	}: { onconnect: (url: string) => void; initialError?: ProbeFailure | '' } = $props();
 
 	let value = $state('');
 	let error = $state('');
 	let checking = $state(false);
 
+	onMount(() => {
+		error = message(initialError);
+	});
+
+	function message(reason: ProbeFailure | ''): string {
+		switch (reason) {
+			case 'outdated':
+				return $t('connect.outdated');
+			case 'insecure':
+				return $t('connect.insecure');
+			case 'invalid':
+				return $t('connect.invalidUrl');
+			case 'unreachable':
+				return $t('connect.unreachable');
+			default:
+				return '';
+		}
+	}
+
 	async function submit(e: Event) {
 		e.preventDefault();
 		error = '';
-		const url = normalizeServerUrl(value);
-		if (!/^https?:\/\//.test(url)) {
-			error = $t('connect.invalidUrl');
-			return;
-		}
 		checking = true;
 		try {
-			// CapacitorHttp routes this natively (no CORS). /api/config is public
-			// and always answers 200, so it doubles as a reachability probe.
-			const res = await fetch(`${url}/api/config`, { headers: { accept: 'application/json' } });
-			if (!res.ok) throw new Error('unreachable');
-			await res.json();
-			onconnect(url);
-		} catch {
-			error = $t('connect.unreachable');
+			// The probe pins the confirmed HTTPS origin and checks the desktop
+			// session capability on the shell; web and iOS keep the reachability
+			// check of GET /api/config.
+			const result = await probeServer(value);
+			if (!result.ok) {
+				error = message(result.reason);
+				return;
+			}
+			onconnect(result.baseUrl);
 		} finally {
 			checking = false;
 		}

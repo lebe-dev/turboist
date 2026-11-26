@@ -1,6 +1,6 @@
 import { App } from '@capacitor/app';
 import type { URLOpenListenerEvent } from '@capacitor/app';
-import { isNativePlatform } from './platform';
+import { isCapacitorPlatform } from './platform';
 
 // Native deep links. The iOS lock-screen widget (frontend/ios/App/TurboistWidget)
 // opens the app with the custom URL `turboist://quick-add`; here we turn that into
@@ -84,7 +84,7 @@ export function consumePendingQuickAdd(): boolean {
 }
 
 export async function initDeepLinks(): Promise<void> {
-	if (!isNativePlatform()) return;
+	if (!isCapacitorPlatform()) return;
 
 	await App.addListener('appUrlOpen', (event: URLOpenListenerEvent) => {
 		if (isQuickAddUrl(event.url)) fireQuickAdd();

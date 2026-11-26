@@ -136,6 +136,12 @@ export interface ReplayEngineOptions {
 	getDb: () => Promise<OfflineDB>;
 	/** Resolves the client used to reissue requests. Defaults to the app singleton. */
 	getClient?: () => ReplayClient;
+	/**
+	 * Cross-window ownership check. When it resolves false this window must not
+	 * drain: another window owns the queue. Undefined means this process is the
+	 * only owner (default, and every non-desktop build).
+	 */
+	ownsReplay?: () => Promise<boolean>;
 	hooks: ReplayHooks;
 	/** Injectable clock (ISO-8601 UTC) for deterministic tests. */
 	now?: () => string;
@@ -265,7 +271,10 @@ export function createReplayEngine(options: ReplayEngineOptions): ReplayEngine {
 		}
 	}
 
-	function run(): Promise<void> {
+	async function run(): Promise<void> {
+		// Cross-window ownership first: a window without the lease must not touch
+		// the queue, not even to read it. The lease write is atomic in IndexedDB.
+		if (options.ownsReplay && !(await options.ownsReplay())) return;
 		// Single-flight: a trigger arriving mid-drain re-runs once the current pass
 		// settles (so an op enqueued during replay is not stranded).
 		if (inflight) {

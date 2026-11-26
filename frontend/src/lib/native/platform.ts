@@ -1,16 +1,47 @@
 import { Capacitor } from '@capacitor/core';
 import type { ClientKind } from '$lib/api/types';
 
-// Runtime platform detection. On the web build Capacitor's shim reports
-// isNativePlatform() === false and getPlatform() === 'web', so the same bundle
-// serves the Go-embedded web app and the iOS shell unchanged. Never call
-// these at module top level — only inside functions, so tests that construct
-// ApiClient/AuthStore directly never touch the Capacitor bridge.
+// Runtime platform detection for the three shells that share this SPA:
+//
+//   web      - the Go-embedded browser build (same-origin API, HttpOnly cookie)
+//   ios      - the Capacitor shell (remote origin, Keychain, native HTTP)
+//   desktop  - the Tauri shell (tauri://localhost, native transport, Keychain)
+//
+// `isNativePlatform()` answers "not a browser" and is only used by decisions
+// that are the same for both shells (show Connect, skip the service worker).
+// Anything Capacitor-specific must ask `isCapacitorPlatform()` so the desktop
+// shell never takes an iOS branch. Nothing may call these at module top level
+// except `eventsClient`, which resolves its transport once.
 
+export type AppPlatform = 'web' | 'ios' | 'desktop';
+
+/**
+ * Tauri 2 injects `__TAURI_INTERNALS__` into every webview it creates, including
+ * packaged builds without `withGlobalTauri`. Capacitor never defines it, so this
+ * probe is unambiguous and needs no import.
+ */
+export function getPlatform(): AppPlatform {
+	if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) return 'desktop';
+	return Capacitor.isNativePlatform() ? 'ios' : 'web';
+}
+
+export function isDesktopPlatform(): boolean {
+	return getPlatform() === 'desktop';
+}
+
+/** The Capacitor iOS shell only. */
+export function isCapacitorPlatform(): boolean {
+	return getPlatform() === 'ios';
+}
+
+/** Any bundled shell that must connect to a remote server (iOS or desktop). */
 export function isNativePlatform(): boolean {
-	return Capacitor.isNativePlatform();
+	return getPlatform() !== 'web';
 }
 
 export function resolveClientKind(): ClientKind {
-	return Capacitor.isNativePlatform() ? 'ios' : 'web';
+	const platform = getPlatform();
+	if (platform === 'desktop') return 'desktop';
+	if (platform === 'ios') return 'ios';
+	return 'web';
 }

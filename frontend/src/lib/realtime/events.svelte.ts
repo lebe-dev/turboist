@@ -1,19 +1,12 @@
 import { events as eventsApi } from '../api/endpoints/events';
 import { getApiClient } from '../api/client';
 import { clientOrigin } from './origin';
+import { getPlatform } from '$lib/native/platform';
+import { tauriDesktopIpc } from '$lib/native/desktopIpc';
+import { createDesktopEventsBridge, createDesktopEventsClient } from './desktopEvents.svelte';
+import type { EventHandler, EventScope, EventsClient } from './types';
 
-export type EventScope =
-	| 'tasks'
-	| 'calendar'
-	| 'inbox'
-	| 'projects'
-	| 'labels'
-	| 'contexts'
-	| 'sections'
-	| 'plan'
-	| 'settings';
-
-export type EventHandler = (scope: EventScope) => void;
+export type { EventScope, EventHandler, EventsClient } from './types';
 
 const RECONNECT_BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000];
 
@@ -58,10 +51,10 @@ const PING_EVENT = 'ping';
  *
  * `reconnectedAt` exposes "there was a window in which we were not subscribed"
  * so consumers can do a one-shot catch-up refetch. It covers a failed handshake
- * as well as a lost stream — a client that boots with no network never had a
+ * as well as a lost stream - a client that boots with no network never had a
  * stream to lose, yet is showing exactly as stale a screen.
  */
-function createEventsClient() {
+function createBrowserEventsClient(): EventsClient {
 	let source: EventSource | null = null;
 	let started = false;
 	let connecting = false;
@@ -285,4 +278,10 @@ function createEventsClient() {
 	};
 }
 
-export const eventsClient = createEventsClient();
+export const eventsClient: EventsClient =
+	getPlatform() === 'desktop'
+		? createDesktopEventsClient(createDesktopEventsBridge(tauriDesktopIpc))
+		: createBrowserEventsClient();
+
+/** Browser implementation, exported for scoped tests. */
+export { createBrowserEventsClient };

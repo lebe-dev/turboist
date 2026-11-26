@@ -8,7 +8,8 @@ vi.mock('@sentry/sveltekit', () => ({
 }));
 
 vi.mock('$lib/native/platform', () => ({
-	isNativePlatform: () => false
+	isNativePlatform: () => false,
+	getPlatform: () => 'web'
 }));
 
 vi.mock('$lib/native/serverUrl', () => ({

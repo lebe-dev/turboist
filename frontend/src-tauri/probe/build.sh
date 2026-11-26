@@ -23,6 +23,8 @@ rm -rf "$dist"
 mkdir -p "$dist"
 cp -R "$frontend/build/." "$dist"
 cp "$root/probe/probe.html" "$root/probe/probe.js" "$dist"
+cp "$root/probe/session-probe.html" "$root/probe/session-probe.js" "$dist"
+cp "$root/probe/stale-boot.html" "$dist"
 
 if [ "$observer" = "observer" ]; then
 	cp "$root/probe/observer.js" "$dist/t01-observer.js"

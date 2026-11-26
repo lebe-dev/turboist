@@ -2,7 +2,14 @@ import { get } from 'svelte/store';
 import { t } from '$lib/i18n';
 import { toast } from 'svelte-sonner';
 import type { OfflineBridge } from '../api/client';
-import { openOfflineDB, type FailedOp, type OfflineDB } from './db';
+import {
+	legacyContext,
+	offlineDbName,
+	openOfflineDB,
+	type FailedOp,
+	type OfflineContext,
+	type OfflineDB
+} from './db';
 import {
 	createReplayEngine,
 	enqueueOp,
@@ -14,9 +21,19 @@ import { matchOp } from './ops/registry';
 import { createReadCache, matchTaskDetailPath, type ReadCache } from './readCache';
 import { matchSearchPath, searchFromCache, type SearchFallbackQuery } from './searchFallback';
 import { statusStore } from './status.svelte';
+import {
+	forgetContext,
+	otherContextsWithPending,
+	rememberContextCounts
+} from './contextRegistry';
+import { createReplayLease } from './replayOwner';
 
 export { statusStore, createStatusStore } from './status.svelte';
 export type { QueuedOp, FailedOp } from './db';
+export { offlineDbName } from './db';
+export type { OfflineContext } from './db';
+export { offlineContextKey } from './contextRegistry';
+export { createReplayLease, REPLAY_LEASE_TTL_MS } from './replayOwner';
 export {
 	cacheWarmer,
 	createCacheWarmer,
@@ -27,22 +44,169 @@ export {
 } from './warmCache';
 
 export interface OfflineBridgeOptions {
-	/** Server URL used to namespace the IndexedDB (§4.2); '' on web. */
-	serverUrl: string;
+	/** Server URL used to namespace the legacy web/iOS IndexedDB. */
+	serverUrl?: string;
+	/** Fixed context. */
+	context?: OfflineContext;
+	/**
+	 * Resolved on every database access. The desktop shell returns the current
+	 * instance and user id, so a login switches to that account's database
+	 * without recreating the bridge.
+	 */
+	getContext?: () => OfflineContext;
 }
 
 /**
- * Assemble the concrete `OfflineBridge` (FEATURE-OFFLINE-ARCH.md §4.10) that
- * `ApiClient` consults on the GET path (§4.4). Reads are fully wired — the
- * read-through cache plus the online/offline status heuristic — while the
- * mutation-enqueue path (`tryEnqueue`) lands in Epic C and reports "not
- * supported offline" (null) until then.
- *
- * The IndexedDB opens asynchronously and never throws: on a private-mode Safari
- * / unavailable IndexedDB it resolves to a silent no-op DB, so the whole bridge
- * degrades to a pure-online pass-through (every cache read misses, every mutation
- * reports unsupported).
+ * Assemble the concrete `OfflineBridge` around a read-through cache and the
+ * outbox. The database is opened lazily for whatever context the caller reports,
+ * which is what keeps cache, queue and replay owner isolated per instance and
+ * per user on the desktop shell. Without IndexedDB the whole bridge degrades to
+ * a pure-online pass-through.
  */
+let activeContext: OfflineContext | null = null;
+
+export function createOfflineBridge(options: OfflineBridgeOptions): OfflineBridge {
+	const resolveContext = (): OfflineContext =>
+		options.getContext?.() ?? options.context ?? legacyContext(options.serverUrl ?? '');
+
+	let active: ActiveContext | null = null;
+	let notifiedOtherContexts = false;
+
+	function notifications(context: OfflineContext): void {
+		if (context.legacy || notifiedOtherContexts) return;
+		const others = otherContextsWithPending(context);
+		if (others.length === 0) return;
+		notifiedOtherContexts = true;
+		const count = others.reduce((sum, entry) => sum + entry.pending + entry.failed, 0);
+		toast.info(get(t)('offline.contextPending', { values: { count } }));
+	}
+
+	function openFor(context: OfflineContext): ActiveContext {
+		const dbPromise = openOfflineDB(context);
+		const cachePromise: Promise<ReadCache> = dbPromise.then((db) => createReadCache(db));
+		const record: ActiveContext = {
+			key: offlineDbName(context),
+			context,
+			dbPromise,
+			cachePromise
+		};
+		// Retain the handle at module scope so `clearOfflineData` (the confirmed
+		// logout wipe) can reach the same database without another open.
+		dbHandle = dbPromise;
+		activeContext = context;
+		void refreshCounters(record);
+		notifications(context);
+		return record;
+	}
+
+	function current(): ActiveContext {
+		const context = resolveContext();
+		const key = offlineDbName(context);
+		if (!active || active.key !== key) active = openFor(context);
+		return active;
+	}
+
+	// The replay engine shares whichever database is current and only drains
+	// while holding the cross-window lease.
+	const lease = createReplayLease({ getDb: async () => (await current()).dbPromise });
+	replayEngine = createReplayEngine({
+		getDb: async () => (await current()).dbPromise,
+		ownsReplay: () => lease.acquire(),
+		hooks: {
+			setPendingOps: (n) => {
+				statusStore.setPendingOps(n);
+				if (active) remember(active, n, statusStore.failedOps);
+			},
+			noteSynced: () => statusStore.noteSynced(),
+			onFailed: (count) => {
+				toast.error(get(t)('offline.replayFailed', { values: { count } }));
+				if (active) void refreshCounters(active);
+			}
+		}
+	});
+
+	// Legacy web/iOS keep the historical eager open, so the module-level handle
+	// exists as soon as the bridge is assembled. Desktop opens lazily per account.
+	if (resolveContext().legacy) void current();
+
+	return {
+		isOffline(): boolean {
+			return !statusStore.online;
+		},
+		async cacheGet(path, query) {
+			const { cachePromise } = current();
+			const cache = await cachePromise;
+			const hit =
+				(await cache.get(path, query)) ??
+				(await taskDetailFallback(cache, path, query)) ??
+				(await searchFallback(cache, path, query));
+			if (!hit) return null;
+			// A cache hit is only ever consulted when live data could not be served
+			// (cache-first while offline, or a network-error fallback), so the view
+			// is being rendered from stale cache (§4.7).
+			statusStore.markStale();
+			return { payload: hit.payload, storedAt: hit.storedAt };
+		},
+		async cachePut(path, query, payload) {
+			const { cachePromise } = current();
+			const cache = await cachePromise;
+			await cache.put(path, query, payload);
+			// Fresh data landed -> the view is live again.
+			statusStore.clearStale();
+		},
+		async tryEnqueue(path, method, body, idempotencyKey) {
+			const record = current();
+			const db = await record.dbPromise;
+			// No IndexedDB (private-mode Safari): the queue cannot persist, so an
+			// offline mutation is unsupported and the caller answers offline_unsupported.
+			if (!db.available) return null;
+			const match = matchOp(path, method, body);
+			// Not a whitelisted op, or a `blocked` op on a tmp task (id < 0) whose
+			// creation is itself still queued - either way, unsupported offline (§4.5).
+			if (!match || match.kind !== 'op') return null;
+
+			const { op, payload } = match;
+			const cache = await record.cachePromise;
+			// Op-specific precondition against the cache (e.g. task.complete refuses a
+			// blocked task). Before synthesize/applyToCache so a refusal leaves no trace,
+			// and reusing the same null -> `offline_unsupported` answer as a tmp-id block.
+			if (op.guard && !(await op.guard(payload, cache))) return null;
+			// task.createInbox: mint the stable negative id BEFORE synthesizing, so the
+			// tmp task keeps the same id across a restart and is shared with applyToCache.
+			if (op.type === 'task.createInbox') {
+				payload.tmpId = await db.nextTmpId();
+			}
+			const response = await op.synthesizeResponse(payload, cache);
+			// Patch cached GET responses so the change survives a restart (C4 fills these).
+			await op.applyToCache(payload, cache);
+			// Persist the op under the SAME idempotency key the failed foreground
+			// request already sent, so the replay engine resends it and the backend
+			// recognises a lost-response retry instead of re-executing (§6.3).
+			await enqueueOp(db, { type: op.type, payload, idempotencyKey });
+			// The outbox is the source of truth for the pending count (§4.7).
+			const pending = (await listQueue(db)).length;
+			statusStore.setPendingOps(pending);
+			remember(record, pending, statusStore.failedOps);
+			return { response };
+		},
+		noteRequestOutcome(ok: boolean): void {
+			statusStore.noteOutcome(ok);
+		}
+	};
+}
+
+interface ActiveContext {
+	key: string;
+	context: OfflineContext;
+	dbPromise: Promise<OfflineDB>;
+	cachePromise: Promise<ReadCache>;
+}
+
+function remember(record: ActiveContext, pending: number, failed: number): void {
+	if (record.context.legacy) return;
+	rememberContextCounts(record.context, pending, failed);
+}
+
 /**
  * Last resort for `GET /api/v1/tasks/:id` (the task detail page): the detail GET
  * itself is only cached after the page has been opened online, so a task the user
@@ -83,110 +247,17 @@ async function searchFallback(
  * fire-and-forget call sites, where an IndexedDB error must stay a warning: it is
  * a stale badge, not something to surface as an unhandled rejection.
  */
-async function refreshCounters(dbPromise: Promise<OfflineDB>): Promise<void> {
+async function refreshCounters(record: ActiveContext): Promise<void> {
 	try {
-		const db = await dbPromise;
-		statusStore.setPendingOps((await db.listOutbox()).length);
-		statusStore.setFailedOps((await db.listFailed()).length);
+		const db = await record.dbPromise;
+		const pending = (await db.listOutbox()).length;
+		const failed = (await db.listFailed()).length;
+		statusStore.setPendingOps(pending);
+		statusStore.setFailedOps(failed);
+		remember(record, pending, failed);
 	} catch (err) {
 		console.warn('[offline] failed to read the outbox counters', err);
 	}
-}
-
-export function createOfflineBridge(options: OfflineBridgeOptions): OfflineBridge {
-	// Open the DB once and share the handle between the read-through cache and the
-	// outbox: the mutation path needs both the raw DB (enqueue / tmpId / queue
-	// length) and the ReadCache (synthesize + patch), and they must be the same
-	// underlying database instance.
-	const dbPromise = openOfflineDB(options.serverUrl);
-	// Retain the handle at module scope so `clearOfflineData` (the confirmed-logout
-	// wipe, §4.9) can reach the same database without another open.
-	dbHandle = dbPromise;
-	const cachePromise: Promise<ReadCache> = dbPromise.then((db) => createReadCache(db));
-
-	// Seed the reactive counters from what a previous (offline) session left behind
-	// so a queue/quarantine survives a restart in the UI, not just on disk (§4.7).
-	// Fire-and-forget, so it must swallow: a database that cannot be read leaves the
-	// counters at zero, it does not raise an unhandled rejection.
-	void refreshCounters(dbPromise);
-
-	// The replay engine (§4.6) shares the bridge's DB handle: the mutation path
-	// enqueues, replay drains. Triggers are wired separately (wireReplayTriggers +
-	// the app shell) so simply assembling a bridge attaches no global listeners.
-	replayEngine = createReplayEngine({
-		getDb: () => dbPromise,
-		hooks: {
-			setPendingOps: (n) => statusStore.setPendingOps(n),
-			noteSynced: () => statusStore.noteSynced(),
-			onFailed: (count) => {
-				toast.error(get(t)('offline.replayFailed', { values: { count } }));
-				// A drain quarantined ops — refresh the failed counter from the store of
-				// truth so the settings recovery UI and logout gate stay accurate (§4.7).
-				void refreshCounters(dbPromise);
-			}
-		}
-	});
-
-	return {
-		isOffline(): boolean {
-			return !statusStore.online;
-		},
-		async cacheGet(path, query) {
-			const cache = await cachePromise;
-			const hit =
-				(await cache.get(path, query)) ??
-				(await taskDetailFallback(cache, path, query)) ??
-				(await searchFallback(cache, path, query));
-			if (!hit) return null;
-			// A cache hit is only ever consulted when live data could not be served
-			// (cache-first while offline, or a network-error fallback), so the view
-			// is being rendered from stale cache (§4.7).
-			statusStore.markStale();
-			return { payload: hit.payload, storedAt: hit.storedAt };
-		},
-		async cachePut(path, query, payload) {
-			const cache = await cachePromise;
-			await cache.put(path, query, payload);
-			// Fresh data landed → the view is live again.
-			statusStore.clearStale();
-		},
-		async tryEnqueue(path, method, body, idempotencyKey) {
-			const db = await dbPromise;
-			// No IndexedDB (private-mode Safari): the queue cannot persist, so an
-			// offline mutation is unsupported and the caller answers offline_unsupported.
-			if (!db.available) return null;
-			const match = matchOp(path, method, body);
-			// Not a whitelisted op, or a `blocked` op on a tmp task (id < 0) whose
-			// creation is itself still queued — either way, unsupported offline (§4.5).
-			if (!match || match.kind !== 'op') return null;
-
-			const { op, payload } = match;
-			const cache = await cachePromise;
-			// Op-specific precondition against the cache (e.g. task.complete refuses a
-			// blocked task). Before synthesize/applyToCache so a refusal leaves no trace,
-			// and reusing the same null → `offline_unsupported` answer as a tmp-id block.
-			if (op.guard && !(await op.guard(payload, cache))) return null;
-			// task.createInbox: mint the stable negative id BEFORE synthesizing, so the
-			// tmp task keeps the same id across a restart and is shared with applyToCache.
-			if (op.type === 'task.createInbox') {
-				payload.tmpId = await db.nextTmpId();
-			}
-			const response = await op.synthesizeResponse(payload, cache);
-			// Patch cached GET responses so the change survives a restart (C4 fills these).
-			await op.applyToCache(payload, cache);
-			// Persist the op under the SAME idempotency key the failed foreground
-			// request already sent, so the replay engine (C3) resends it and the
-			// backend recognises a lost-response retry instead of re-executing (§6.3).
-			// enqueueOp falls back to a fresh key only if the caller had none.
-			await enqueueOp(db, { type: op.type, payload, idempotencyKey });
-			// The outbox is the source of truth for the pending count (§4.7).
-			statusStore.setPendingOps((await listQueue(db)).length);
-			return { response };
-		},
-		noteRequestOutcome(ok: boolean): void {
-			statusStore.noteOutcome(ok);
-		}
-	};
 }
 
 // Singleton replay engine, assembled alongside the bridge (`createOfflineBridge`)
@@ -196,13 +267,13 @@ let replayEngine: ReplayEngine | null = null;
 
 // The shared offline-DB handle, captured when the bridge is assembled so
 // `clearOfflineData` can wipe the same database on a confirmed logout.
-let dbHandle: ReturnType<typeof openOfflineDB> | null = null;
+let dbHandle: Promise<OfflineDB> | null = null;
 
 /**
- * Discard the entire offline database — read-through cache, outbox and
- * quarantined ops — and reset the pending counter (§4.9). Called by the logout
- * flow ONLY after the user has confirmed discarding any unsent changes. A safe
- * no-op before the bridge is assembled or without IndexedDB.
+ * Discard the entire active offline database - read-through cache, outbox and
+ * quarantined ops - and reset the pending counter (§4.9). Called by the logout
+ * flow ONLY after the user has confirmed discarding any unsent changes. Other
+ * account databases are left untouched.
  */
 export async function clearOfflineData(): Promise<void> {
 	if (!dbHandle) return;
@@ -210,6 +281,7 @@ export async function clearOfflineData(): Promise<void> {
 	await db.clearAll();
 	statusStore.setPendingOps(0);
 	statusStore.setFailedOps(0);
+	if (activeContext) forgetContext(activeContext);
 }
 
 /**
@@ -224,7 +296,7 @@ export async function listFailedOps(): Promise<FailedOp[]> {
 
 /**
  * Recover a quarantined op (settings "Retry", §4.7.3): re-enqueue it (attempts
- * reset, idempotency key preserved — see `retryFailedOp`), refresh both reactive
+ * reset, idempotency key preserved - see `retryFailedOp`), refresh both reactive
  * counters, then drain the outbox so it is resent immediately.
  */
 export async function retryFailed(seq: number): Promise<void> {
@@ -248,8 +320,9 @@ export async function removeFailed(seq: number): Promise<void> {
 }
 
 /**
- * Trigger a debounced, single-flight outbox drain (§4.6) — the entry point for
+ * Trigger a debounced, single-flight outbox drain (§4.6) - the entry point for
  * automatic sources (`online`, `visibilitychange`, SSE reconnect, app start).
+ * The drain runs only while this window holds the cross-window lease.
  */
 export function kickReplay(): void {
 	replayEngine?.kick();
@@ -265,10 +338,10 @@ export function syncReplay(): Promise<void> {
 
 /**
  * Attach the DOM/lifecycle replay triggers (§4.6): `window 'online'`,
- * `visibilitychange → visible`, plus an immediate app-start kick to drain a queue
- * left over from a previous offline session. The reactive SSE-connected trigger
- * lives in the app shell (it needs a runes scope). Returns a disposer; a no-op on
- * the server.
+ * `visibilitychange -> visible`, plus an immediate app-start kick to drain a
+ * queue left over from a previous offline session. A low-frequency tick lets a
+ * window take over after the previous owner closed without waiting for a user
+ * event. Returns a disposer; a no-op on the server.
  */
 export function wireReplayTriggers(): () => void {
 	if (typeof window === 'undefined') return () => {};
@@ -276,11 +349,15 @@ export function wireReplayTriggers(): () => void {
 	const onVisible = (): void => {
 		if (document.visibilityState === 'visible') kickReplay();
 	};
+	const tick = setInterval(() => {
+		if (statusStore.pendingOps > 0 || statusStore.failedOps > 0) kickReplay();
+	}, 10_000);
 	window.addEventListener('online', onOnline);
 	document.addEventListener('visibilitychange', onVisible);
 	kickReplay();
 	return () => {
 		window.removeEventListener('online', onOnline);
 		document.removeEventListener('visibilitychange', onVisible);
+		clearInterval(tick);
 	};
 }

@@ -38,3 +38,23 @@ frontend/src-tauri/probe/build.sh probe probe.html \
 ```
 
 The bundle lands in `frontend/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/`.
+
+## Session and stale-server probe (T07)
+
+`session-probe.html`/`session-probe.js` drive the session commands directly:
+capability discovery, password setup, Keychain establish, an authenticated
+request, TOTP setup and OTP login, logout revocation, then (on the next launch)
+restore, SSE owner delivery and logout.
+
+```sh
+# TOTP must be configured on the disposable instance
+TOTP_SECRET_KEY="$(openssl rand -hex 24)" ... ./turboist -config config.yml
+
+frontend/src-tauri/probe/build.sh t07session session-probe.html "<csp with https://127.0.0.1:8791 in connect-src>"
+# install the built app, launch it, quit, launch again for the restore run
+```
+
+`stale-boot.html` seeds the desktop server URL and loads the real SPA. Run it
+against a harness started with `--without-desktop-sessions`; the observer record
+shows the upgrade guidance on the Connect screen. The next session-probe run
+forwards the previous `t01.spaBoot` record as `spa-boot-previous`.

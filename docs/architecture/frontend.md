@@ -61,7 +61,16 @@ The per-tab `clientOrigin` is sent on every mutation and bound to the stream at 
 
 ## Native iOS shell
 
-Capacitor (`frontend/capacitor.config.ts`, `frontend/ios/`) runs the same SPA in a WKWebView. `lib/native/` isolates the platform-specific parts: `platform.ts` detects the shell and resolves `clientKind`, `secureToken.ts` stores the refresh token in the platform keychain, `serverUrl.ts` holds the user-entered self-hosted address, and `deepLink.ts` routes `turboist://` links and widget actions into the app graph. Native-only code is guarded behind those checks so the web build does not pull it in. The Android client is not Capacitor: it is a fully native Kotlin/Compose application with its own replica and sync loop.
+Capacitor (`frontend/capacitor.config.ts`, `frontend/ios/`) runs the same SPA in a WKWebView. `lib/native/` isolates the platform-specific parts. `platform.ts` resolves one of three platforms - `web`, `ios` (Capacitor) and `desktop` (Tauri) - and `isCapacitorPlatform()` guards every iOS-only path so the desktop shell never takes a Capacitor branch. `secureToken.ts` stores the iOS refresh token in the platform keychain, `serverUrl.ts` holds the user-entered address, and `deepLink.ts` routes `turboist://` links and widget actions into the app graph. The Android client is not Capacitor: it is a fully native Kotlin/Compose application with its own replica and sync loop.
+
+## Desktop shell
+
+The Tauri 2 macOS app (`frontend/src-tauri/`) packages the same static SPA. The webview origin is `tauri://localhost` and it has no CORS relationship with the instance, so every REST call goes through the native transport and SSE is opened in Rust. `lib/native/desktopIpc.ts` is the typed IPC surface, `desktopFetch.ts` adapts it to `fetch` for `ApiClient`, and `desktopSession.ts` connects the shell-owned session to `AuthStore`.
+
+- **One session owner.** Rust holds the access token in memory and the rotating refresh token in the macOS Keychain, keyed by instance and user. `desktop_request` attaches the access token, rotates once through a single-flight gate on a 401 and retries; a rejected refresh deletes the token and emits `desktop-session`. Windows never receive a refresh token, so a second window cannot start a second rotation.
+- **One event owner.** A single Rust task issues the ticket, holds the stream, and reconnects with the browser rules (capped backoff, 10 s health, 70 s liveness). It survives the main window being closed; every window listens to the same `desktop-events` broadcast. The stream is bound to no client origin, so every window sees every scope.
+- **Connection.** The Connect screen pins one confirmed HTTPS origin and requires `capabilities.desktopSessions`. A server without it renders upgrade guidance and no login request is attempted.
+- **Offline.** The desktop shell passes the current instance and user id to the offline bridge, which selects one IndexedDB database per account. Switching account opens another database and never migrates or deletes the previous queue; the sign-in copy states where pending changes remain.
 
 ## UI and localization
 
