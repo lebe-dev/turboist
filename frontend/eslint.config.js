@@ -16,6 +16,10 @@ export default ts.config(
 			// copied web build output, Xcode build dirs, and vendored
 			// Cordova plugin JS — not source we own or want linted.
 			'ios/**',
+			// Tauri shell: Rust crate, generated IPC schemas and the cargo
+			// build directory (which contains generated JS assets).
+			'src-tauri/target/**',
+			'src-tauri/gen/**',
 			'coverage/**'
 		]
 	},
