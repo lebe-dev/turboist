@@ -14,6 +14,7 @@
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
 		"test": "vitest run",
+		"test:desktop": "vitest run src/lib/desktop src/lib/native src/lib/auth/store.desktop.test.ts src/lib/realtime/desktopEvents.test.ts",
 		"test:watch": "vitest"
 	},
 	"devDependencies": {

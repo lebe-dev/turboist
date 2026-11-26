@@ -782,6 +782,43 @@ android-native-e2e:
     fi
     echo "==> done"
 
+# --- Desktop (macOS arm64) ---
+# The desktop app is the Tauri shell in frontend/src-tauri plus the Swift Share
+# extension in frontend/src-tauri/macos. It builds only for arm64 macOS, so these
+# recipes stay separate from `test` and `lint`, which must keep working on any
+# machine.
+#
+# A local build signs the app and the extension with a code signing identity from
+# the login keychain. A sandboxed App Group cannot be signed ad-hoc, so the build
+# stops early when no identity is installed. Override the choice with
+# TURBOIST_DESKTOP_SIGN_IDENTITY.
+
+# Start a disposable HTTPS instance and run the Tauri window against it.
+desktop-dev:
+    frontend/src-tauri/scripts/desktop-dev.sh
+
+# Desktop tests: scoped Vitest, the full web suite, cargo test and XCTest.
+desktop-test:
+    cd frontend && yarn test:desktop
+    just test-frontend
+    cd frontend/src-tauri && cargo test
+    cd frontend/src-tauri/macos && swift test --scratch-path ../target/swift
+
+# Desktop checks without fixes: svelte-check, rustfmt, clippy, swift-format.
+desktop-lint:
+    cd frontend && yarn run check
+    cd frontend/src-tauri && cargo fmt --check
+    cd frontend/src-tauri && cargo clippy --all-targets -- -D warnings
+    frontend/src-tauri/scripts/lint-swift.sh
+
+# Build a local arm64 .app with the signed .appex and verify it. No publishing.
+desktop-build:
+    frontend/src-tauri/scripts/desktop-build.sh
+
+alias test-desktop := desktop-test
+alias lint-desktop := desktop-lint
+alias build-desktop := desktop-build
+
 # --- Development Environment ---
 start-env: stop-env
     docker compose up -d
