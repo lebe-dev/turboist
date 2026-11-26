@@ -1,6 +1,6 @@
 # Frontend Architecture
 
-The web client is a SvelteKit 2 / Svelte 5 single-page application written in TypeScript, styled with Tailwind CSS 4 and bits-ui/shadcn-svelte primitives. It builds to static files with `adapter-static` (`fallback: index.html`), is embedded into the Go binary by `//go:embed all:frontend/build`, and is served by the same process as the API. The same bundle also runs inside the Capacitor iOS shell; the native Android client is a separate Kotlin application and is described in [android.md](android.md).
+The web client is a SvelteKit 2 / Svelte 5 single-page application written in TypeScript, styled with Tailwind CSS 4 and bits-ui/shadcn-svelte primitives. It builds to static files with `adapter-static` (`fallback: index.html`), is embedded into the Go binary by `//go:embed all:frontend/build`, and is served by the same process as the API. The same bundle also runs inside the Capacitor iOS shell and the Tauri macOS shell; the native Android client is a separate Kotlin application and is described in [android.md](android.md).
 
 ## Boot and routing
 
@@ -65,24 +65,77 @@ Capacitor (`frontend/capacitor.config.ts`, `frontend/ios/`) runs the same SPA in
 
 ## Desktop shell
 
-The Tauri 2 macOS app (`frontend/src-tauri/`) packages the same static SPA. The webview origin is `tauri://localhost` and it has no CORS relationship with the instance, so every REST call goes through the native transport and SSE is opened in Rust. `lib/native/desktopIpc.ts` is the typed IPC surface, `desktopFetch.ts` adapts it to `fetch` for `ApiClient`, and `desktopSession.ts` connects the shell-owned session to `AuthStore`.
+The Tauri 2 macOS app (`frontend/src-tauri/`) packages the same static SPA for arm64 macOS only. The webview origin is `tauri://localhost` and it has no CORS relationship with the instance, so every REST call goes through the native transport and SSE is opened in Rust. `lib/native/desktopIpc.ts` is the typed IPC surface, `desktopFetch.ts` adapts it to `fetch` for `ApiClient`, and `desktopSession.ts` connects the shell-owned session to `AuthStore`.
 
-- **One session owner.** Rust holds the access token in memory and the rotating refresh token in the macOS Keychain, keyed by instance and user. `desktop_request` attaches the access token, rotates once through a single-flight gate on a 401 and retries; a rejected refresh deletes the token and emits `desktop-session`. Windows never receive a refresh token, so a second window cannot start a second rotation.
-- **One event owner.** A single Rust task issues the ticket, holds the stream, and reconnects with the browser rules (capped backoff, 10 s health, 70 s liveness). It survives the main window being closed; every window listens to the same `desktop-events` broadcast. The stream is bound to no client origin, so every window sees every scope.
-- **Connection.** The Connect screen pins one confirmed HTTPS origin and requires `capabilities.desktopSessions`. A server without it renders upgrade guidance and no login request is attempted.
-- **Offline.** The desktop shell passes the current instance and user id to the offline bridge, which selects one IndexedDB database per account. Switching account opens another database and never migrates or deletes the previous queue; the sign-in copy states where pending changes remain.
+| Item | Value |
+|---|---|
+| Bundle | `ru.tinyops.turboist.desktop`, product `Turboist`, thin arm64 |
+| Share extension | `Contents/PlugIns/TurboistShare.appex`, `ru.tinyops.turboist.desktop.share` |
+| Windows | `main`, plus a hidden `quick-add` panel (640x248, borderless, transparent, always on top) |
+| Capabilities | `capabilities/default.json` grants `core:default` to both windows; clipboard, shortcuts and window behavior are Rust commands |
+| Declared floor | `LSMinimumSystemVersion` 11.0; only macOS 27.2 on arm64 has been tested |
+
+The webview has no IPC permissions beyond `core:default`; the commands in `src-tauri/src/` are app commands, not plugin permissions. The content security policy in `tauri.conf.json` is:
+
+```text
+default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+```
+
+`script-src` allows inline scripts because SvelteKit injects its bootstrap inline; every other directive stays strict and `connect-src` is local, so the webview cannot reach the instance directly.
+
+### Connection
+
+The Connect screen pins one confirmed HTTPS origin and requires `capabilities.desktopSessions`. A server without it renders upgrade guidance and no login request is attempted; an unreachable server with a stored session still boots into the offline session. `capabilities.linkPreview` controls the before-save preview: an absent flag means no preview request, and the draft saves as typed.
+
+### Native transport
+
+`desktop_request` sends `{method, path, headers, body}` to the pinned origin and returns the status, selected response headers and body. `desktop_events_open` opens an SSE stream in Rust and forwards its blocks as `desktop-events`. The transport enforces:
+
+- HTTPS only, one bare origin pinned by `desktop_set_api_origin`; the app never opens another host.
+- `GET`, `POST`, `PUT`, `PATCH` and `DELETE` only, and only paths that resolve to the pinned origin.
+- An allowlist of request headers: `accept`, `authorization`, `content-type`, `idempotency-key`, `if-match`, `if-none-match` and `x-client-origin`.
+- No redirects, no cookie jar, a 30 s timeout; the response exposes `content-type`, `etag`, `cache-control` and `location`.
+
+A `401` from a non-auth path rotates the session once and retries. Login, setup, OTP and refresh never trigger a rotation.
+
+### Session and Keychain
+
+| Item | Value |
+|---|---|
+| Keychain service | `ru.tinyops.turboist.desktop.session` |
+| Token account | `token\|<origin>\|<userId>`, value `{refresh, user_id, username}` |
+| Active marker | `active\|<origin>`, value the user id |
+| Access token | Rust process memory only |
+
+Rust holds the access token and attaches it to `desktop_request`; it is never returned to a webview. The rotating refresh token stays in the Keychain, so no window can start a second rotation. A refresh runs once behind a single-flight gate; a rejected refresh deletes the token and emits `desktop-session` with `expired`. Changing the origin stops the event owner and resets the in-memory session.
+
+### Events and replay
+
+One Rust task owns the SSE stream for the whole app. It performs the ticket handshake and reconnects with the browser rules (capped backoff, a stream counts as healthy after 10 s, liveness timeout 70 s), survives the main window being closed, and broadcasts `desktop-events` to every window. The stream is bound to no client origin, so every window sees every scope; local self-refresh still runs in the window that made a change.
+
+Replay is owned through `meta.replayOwner` in the account database: a 15 s lease, renewed on every drain, checked atomically and retried on a 10 s tick while work is pending. Only the lease holder drains, and the stored idempotency key protects a takeover from sending a task twice.
+
+### Offline database
+
+The desktop shell selects one IndexedDB database per instance and user: `turboist-offline::<encodeURIComponent(origin)>::u<userId or none>`. The legacy `turboist-offline` database stays with web and iOS, which still drop it when the server URL changes. Switching account opens another database and never migrates or deletes the previous queue; `turboist.offline.contexts` in localStorage keeps counts only. Confirmed logout clears only the active account database.
 
 ### Quick Add panel
 
-The shell creates a second window, `quick-add`, at startup. It is hidden, has no decorations and stays over other apps, and it loads the `/quick-add-panel` route of the same SPA. Closing the main window hides it instead of destroying it, so the global shortcut keeps working; the Dock icon shows the main window again. The panel window hides on Esc and the draft stays in memory until it is submitted.
+The shell creates a second window, `quick-add`, at startup. It is hidden, has no decorations and stays over other apps, and it loads the `/quick-add-panel` route of the same SPA. Closing the main window hides it instead of destroying it, so the global shortcut keeps working; the Dock icon shows the main window again. The panel hides on Esc and the draft stays in the window until it is submitted.
 
-- **Shortcuts.** Two global shortcuts are registered in Rust: open the panel, and open it with one explicit clipboard paste. Settings live in `shortcuts.json` under the app config directory; an invalid or occupied combination is reported and leaves the other action registered. The webview has no shortcut permissions.
-- **Clipboard.** `desktop_clipboard_read_text` reads the clipboard once per explicit paste button, paste shortcut or open-with-paste action. Opening alone never reads it. Empty and unreadable payloads leave the panel and the draft untouched; they are never an error that closes the window.
+- **Shortcuts.** Two global shortcuts are registered in Rust: `CommandOrControl+Shift+Space` opens the panel, and `CommandOrControl+Alt+Shift+Space` opens it with one explicit clipboard paste. Settings live in `shortcuts.json` under the app config directory, are read at startup and can be replaced through a command; an invalid or occupied combination is reported in the shortcut status and leaves the other action registered. The webview has no shortcut permissions.
+- **Clipboard.** `desktop_clipboard_read_text` reads the clipboard once per explicit paste button, paste shortcut or open-with-paste action. Opening alone never reads it. Empty and unreadable payloads leave the panel and the draft untouched; a non-empty payload never replaces a draft without an explicit "Replace draft" choice.
 - **Shared capture model.** The panel uses the same `QuickAddDraft` and submission mapping as the main Quick Add, including the Inbox default and explicit project precedence. Drag and drop of text or a link goes through the same explicit apply rules.
-- **Preview.** A title that is exactly one public `https://` link is previewed through `POST /api/v1/link-preview` after a short debounce, and only when the server advertises `capabilities.linkPreview`. The reply fills untouched fields while the draft still shows that link, and the source link stays in the description. Saving never waits for it: a timeout, a disabled feature, an old server or an offline state keeps the link as typed, and the post-save link-title worker remains the fallback for a bare link. If the user edited the description before the reply, the source link is appended on its own line at save time instead of overwriting that text.
-- **Share.** A native Share extension writes one versioned envelope into the App Group container; the panel window is the only consumer. It claims envelopes at startup, on app activation and whenever it opens, normalizes `draft` through the same Quick Add rules, persists the normalized draft in `localStorage` and only then acknowledges the envelope. A repeated envelope identifier is ignored. The draft is restored when the panel loads, so a Share survives a quit and needs no network. If another draft is on screen, the shared draft is queued and an explicit "Use shared item" choice is required before replacing it. The handoff keeps no task creation: the user still submits in the panel, and preview uses the same scheduler after a shared link lands.
+- **Preview.** A title that is exactly one public `https://` link is previewed through `POST /api/v1/link-preview` after a 600 ms debounce, and only when the server advertises `capabilities.linkPreview`. The reply fills untouched fields while the draft still shows that link, and the source link stays in the description. Saving never waits for it: a timeout, a disabled feature, an old server or an offline state keeps the link as typed, and the post-save link-title worker remains the fallback for a bare link. If the user edited the description before the reply, the source link is appended on its own line at save time instead of overwriting that text.
 - **No second owner.** The panel reads `desktop_session_status` instead of restoring or establishing a session, so it never rotates the refresh token and never receives one. It does not start an event stream or a replay timer. A queued submission asks the shared replay engine for one lease-gated drain, and the lease decides which window sends.
 
+### Share handoff
+
+The extension is a sandboxed Swift appex with no network code and no credentials. It writes one versioned envelope into the App Group `<TEAM_ID>.ru.tinyops.turboist.desktop.share` and completes; the shell reads it. The container holds `inbox`, `claims`, `processing`, `delivered` and `rejected` directories. An envelope is linked into `inbox` atomically, claimed with `O_EXCL`, moved to `processing`, and then to `delivered` after the panel persists the draft. A dead claim is recovered on a later run, so delivery is at least once; the envelope id is the deduplication key.
+
+The envelope is `turboist.share-draft` version 1 with `id`, `capturedAt`, `source` and a `draft` of `url`, `title` and `text`; empty fields are omitted. The shell passes `draft` through `normalizeQuickAddSource`, so Share and Quick Add produce the same draft. A malformed or oversized envelope is quarantined and never delivered.
+
+Native pickup runs at startup and on main-window focus; the panel claims at mount and on every open. There is no container watcher, so while the screen is locked or no window can take focus a new share waits for the next panel open or launch. The panel stores an accepted share in `localStorage` before acknowledging it, so a quit does not lose the capture and a repeated identifier is ignored.
 
 ## UI and localization
 

@@ -3,6 +3,7 @@
 ## Components
 
 - [Web and iOS](web/README.md)
+- [Desktop](desktop/README.md)
 - [Android](android/README.md)
 - [Architecture](architecture/README.md)
 - [API reference](../API.md)
