@@ -604,6 +604,20 @@ export interface LinkTitlesSettings {
 	rules: LinkTitleRule[];
 }
 
+/**
+ * Page metadata for one link, read before a task is created.
+ *
+ * `title` already carries the configured link-title template, `description` is
+ * the page summary only and `fallback` marks a host-and-path title used when
+ * the page had no usable title.
+ */
+export interface LinkPreviewResponse {
+	url: string;
+	title: string;
+	description: string;
+	fallback: boolean;
+}
+
 export interface AppSettings {
 	autoLabels: AutoLabelRule[];
 	projectSuggestions: ProjectSuggestionRule[];

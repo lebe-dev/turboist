@@ -6,6 +6,8 @@
 	import XIcon from 'phosphor-svelte/lib/X';
 	import SparkleIcon from 'phosphor-svelte/lib/Sparkle';
 	import { setApiClient } from '$lib/api/client';
+	import { linkPreview } from '$lib/api/endpoints/linkPreview';
+	import { loadPublicConfig } from '$lib/api/publicConfig';
 	import { appSettingsStore } from '$lib/stores/appSettings.svelte';
 	import { configStore } from '$lib/stores/config.svelte';
 	import { labelsStore } from '$lib/stores/labels.svelte';
@@ -29,6 +31,8 @@
 	let titleEl: HTMLTextAreaElement | undefined = $state();
 	let descriptionEl: HTMLTextAreaElement | undefined = $state();
 	let dragging = $state(false);
+	// GET /api/config capability. An older server omits it, so no preview call.
+	let previewCapable = $state(false);
 
 	const saveDraft = createPanelSaver({
 		getClient: () => {
@@ -47,7 +51,14 @@
 	const panel = createQuickAddPanel({
 		readClipboard: () => tauriQuickAddIpc.readClipboard(),
 		save: saveDraft,
-		hide: hidePanel
+		hide: hidePanel,
+		preview: {
+			enabled: () => previewCapable,
+			request: (url) => {
+				if (!connection) throw new Error('quick add panel is not connected');
+				return linkPreview.preview(connection.client, url);
+			}
+		}
 	});
 
 	const projects = $derived(projectsStore.items.filter((project) => project.status !== 'completed'));
@@ -89,6 +100,17 @@
 		}
 	}
 
+	/**
+	 * Preview is gated by `capabilities.linkPreview` from the public config. A
+	 * server without it is never asked, and an unreachable config leaves the
+	 * panel working with the link as typed.
+	 */
+	async function refreshPreviewCapability(): Promise<void> {
+		const config = await loadPublicConfig();
+		previewCapable = config?.capabilities?.linkPreview === true;
+		panel.refreshPreview();
+	}
+
 	async function ensureConnection(): Promise<PanelConnection | null> {
 		const stored = await loadServerUrl();
 		if (!stored) {
@@ -116,6 +138,7 @@
 		if (!connection) return null;
 		setApiClient(connection.client);
 		void loadWorkspace();
+		void refreshPreviewCapability();
 		return connection;
 	}
 
