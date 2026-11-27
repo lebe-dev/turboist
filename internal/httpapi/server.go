@@ -195,6 +195,9 @@ func RegisterRoutes(app *fiber.App, deps Deps) fiber.Router {
 			},
 		})
 	})
+	// Desktop clients relay browser error envelopes here because the webview
+	// may only talk to its pinned origin; the server forwards them to Sentry.
+	app.Post("/api/sentry-tunnel", sentryTunnelHandler(deps.SentryFrontendDSN))
 	return app.Group(
 		"/api/v1",
 		SetupCheckMiddleware(deps.UserRepo),

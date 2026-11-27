@@ -158,6 +158,59 @@ fn desktop_set_api_origin(
     Ok(canonical)
 }
 
+/// Host OS details reported with desktop telemetry.
+#[derive(Serialize)]
+struct SystemInfo {
+    os: &'static str,
+    version: String,
+    arch: &'static str,
+}
+
+#[tauri::command]
+fn desktop_system_info() -> SystemInfo {
+    SystemInfo {
+        os: os_display_name(std::env::consts::OS),
+        version: os_version(),
+        arch: arch_display_name(std::env::consts::ARCH),
+    }
+}
+
+fn os_display_name(os: &str) -> &'static str {
+    match os {
+        "macos" => "macOS",
+        "ios" => "iOS",
+        "linux" => "Linux",
+        "windows" => "Windows",
+        _ => "Unknown",
+    }
+}
+
+fn arch_display_name(arch: &str) -> &'static str {
+    match arch {
+        "aarch64" => "arm64",
+        "x86_64" => "x86_64",
+        "x86" => "x86",
+        _ => "unknown",
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn os_version() -> String {
+    std::process::Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .filter(|version| !version.is_empty())
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn os_version() -> String {
+    String::new()
+}
+
 fn is_auth_entrypoint(path: &str) -> bool {
     let path = path.split('?').next().unwrap_or(path);
     AUTH_ENTRYPOINTS.contains(&path)
@@ -579,6 +632,7 @@ pub fn run() {
             desktop_events_owner_status,
             desktop_events_owner_resume,
             desktop_events_owner_stop,
+            desktop_system_info,
             desktop_session_status,
             desktop_session_restore,
             desktop_session_establish,
@@ -612,6 +666,15 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_info_names_the_host_platform() {
+        let info = desktop_system_info();
+        assert_eq!(info.os, os_display_name(std::env::consts::OS));
+        assert_eq!(info.arch, arch_display_name(std::env::consts::ARCH));
+        assert_ne!(info.os, "Unknown");
+        assert_ne!(info.arch, "unknown");
+    }
 
     #[tokio::test]
     async fn external_opener_rejects_non_web_urls() {

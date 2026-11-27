@@ -222,6 +222,7 @@ func Operations() []openapi.Operation {
 		{Method: get, Path: "/healthz", Tag: tagSystem, Auth: none, Summary: "Liveness probe", Response: httpapi.HealthResponse{}},
 		{Method: get, Path: "/version", Tag: tagSystem, Auth: none, Summary: "Server version", Response: httpapi.VersionResponse{}},
 		{Method: get, Path: "/api/config", Tag: tagSystem, Auth: none, Summary: "Public client bootstrap config", Response: httpapi.PublicConfigResponse{}},
+		{Method: post, Path: "/api/sentry-tunnel", Tag: tagSystem, Auth: none, Summary: "Relay a Sentry error envelope"},
 		{Method: get, Path: OpenAPIPath, Tag: tagSystem, Auth: api, Summary: "This OpenAPI document", Response: map[string]any{}},
 		{Method: get, Path: "/api/v1/config", Tag: tagSystem, Auth: api, Summary: "Everything the client shell needs at start",
 			Description: "Answers 304 when If-None-Match carries the current ETag.",

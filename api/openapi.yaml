@@ -24,6 +24,21 @@ paths:
       summary: Public client bootstrap config
       tags:
       - system
+  /api/sentry-tunnel:
+    post:
+      operationId: postApiSentryTunnel
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpapiErrorEnvelope'
+          description: Error
+      summary: Relay a Sentry error envelope
+      tags:
+      - system
   /api/v1/api-tokens:
     get:
       description: Requires a session access token; API tokens are refused.

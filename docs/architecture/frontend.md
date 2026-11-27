@@ -67,6 +67,8 @@ Capacitor (`frontend/capacitor.config.ts`, `frontend/ios/`) runs the same SPA in
 
 The Tauri 2 macOS app (`frontend/src-tauri/`) packages the same static SPA for arm64 macOS only. The webview origin is `tauri://localhost` and it has no CORS relationship with the instance, so every REST call goes through the native transport and SSE is opened in Rust. `lib/native/desktopIpc.ts` is the typed IPC surface, `desktopFetch.ts` adapts it to `fetch` for `ApiClient`, and `desktopSession.ts` connects the shell-owned session to `AuthStore`.
 
+Sentry is enabled for the desktop shell like for the web client. The same runtime DSN comes from `GET /api/config`; events carry the `component=desktop` tag plus the host OS name, version and architecture read by `desktop_system_info`. Because the webview CSP only allows the local origin, envelopes go through the server's `POST /api/sentry-tunnel`, sent over the native transport rather than the webview's `fetch`.
+
 | Item | Value |
 |---|---|
 | Bundle | `ru.tinyops.turboist.desktop`, product `Turboist`, thin arm64 |

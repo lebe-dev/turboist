@@ -52,6 +52,13 @@ export interface DesktopSessionEvent {
 	user: DesktopUser | null;
 }
 
+/** Host OS details reported with desktop telemetry. */
+export interface DesktopSystemInfo {
+	os: string;
+	version: string;
+	arch: string;
+}
+
 export interface DesktopIpc {
 	setOrigin(origin: string): Promise<string>;
 	request(request: DesktopRequest): Promise<DesktopResponse>;
@@ -66,6 +73,7 @@ export interface DesktopIpc {
 	eventsOwnerStart(): Promise<DesktopOwnerStatus>;
 	eventsOwnerResume(force: boolean): Promise<DesktopOwnerStatus>;
 	eventsOwnerStop(): Promise<DesktopOwnerStatus>;
+	systemInfo(): Promise<DesktopSystemInfo>;
 	listenDesktopEvents(handler: (payload: DesktopEventPayload) => void): Promise<() => void>;
 	listenSessionEvents(handler: (payload: DesktopSessionEvent) => void): Promise<() => void>;
 }
@@ -112,6 +120,9 @@ export const tauriDesktopIpc: DesktopIpc = {
 	},
 	eventsOwnerStop() {
 		return tauriInvoke<DesktopOwnerStatus>('desktop_events_owner_stop');
+	},
+	systemInfo() {
+		return tauriInvoke<DesktopSystemInfo>('desktop_system_info');
 	},
 	listenDesktopEvents(handler) {
 		return tauriListen<DesktopEventPayload>('desktop-events', handler);

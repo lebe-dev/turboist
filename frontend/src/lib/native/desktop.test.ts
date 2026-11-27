@@ -51,6 +51,7 @@ function fakeIpc() {
 			connected: false,
 			gapSince: null
 		})),
+		systemInfo: vi.fn(async () => ({ os: 'macOS', version: '15.0', arch: 'arm64' })),
 		listenDesktopEvents: vi.fn(async () => () => {}),
 		listenSessionEvents: vi.fn(async () => () => {})
 	};
