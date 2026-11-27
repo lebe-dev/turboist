@@ -39,6 +39,7 @@
 		updateTaskFields,
 		type ListMutator
 	} from '$lib/utils/taskActions';
+	import ConfirmDestructiveDialog from '$lib/components/dialog/ConfirmDestructiveDialog.svelte';
 	import MoveTaskDialog from '$lib/components/dialog/MoveTaskDialog.svelte';
 	import MoveSectionDialog from '$lib/components/dialog/MoveSectionDialog.svelte';
 	import DecomposeTaskDialog from '$lib/components/dialog/DecomposeTaskDialog.svelte';
@@ -156,6 +157,22 @@
 	const isMobile = new IsMobile();
 
 	let menuOpen = $state(false);
+	let deleteOpen = $state(false);
+	let deleteRequested = false;
+
+	// Open only after the dropdown releases its focus scope.
+	function openDeleteAfterMenu(event: Event) {
+		if (!deleteRequested) return;
+		deleteRequested = false;
+		event.preventDefault();
+		deleteOpen = true;
+	}
+
+	async function requestDelete() {
+		menuOpen = false;
+		await tick();
+		deleteOpen = true;
+	}
 	let mobilePage = $state<'main' | 'more'>('main');
 	let mobileContent = $state<HTMLDivElement>();
 	let moreButton = $state<HTMLButtonElement | null>(null);
@@ -619,10 +636,7 @@
 					<button
 						type="button"
 						class="flex min-h-11 w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-ring"
-						onclick={() => {
-							menuOpen = false;
-							void deleteTask(task, mutator);
-						}}
+						onclick={requestDelete}
 					>
 						<TrashIcon class="size-4" />
 						{$t('common.delete')}
@@ -652,7 +666,7 @@
 				</Button>
 			{/snippet}
 		</DropdownMenu.Trigger>
-		<DropdownMenu.Content align="end" class="min-w-[15rem]">
+		<DropdownMenu.Content align="end" class="min-w-[15rem]" onCloseAutoFocus={openDeleteAfterMenu}>
 			{@render actionItems(primaryActions)}
 			<DropdownMenu.Sub>
 				<DropdownMenu.SubTrigger>
@@ -668,13 +682,20 @@
 				{@render planningControls()}
 			{/if}
 			<DropdownMenu.Separator />
-			<DropdownMenu.Item variant="destructive" onclick={() => void deleteTask(task, mutator)}>
+			<DropdownMenu.Item variant="destructive" onSelect={() => (deleteRequested = true)}>
 				<TrashIcon class="size-4" />
 				{$t('common.delete')}
 			</DropdownMenu.Item>
 		</DropdownMenu.Content>
 	</DropdownMenu.Root>
 {/if}
+
+<ConfirmDestructiveDialog
+	bind:open={deleteOpen}
+	title={$t('task.toast.confirmDeleteTitle')}
+	description={$t('task.toast.confirmDelete', { values: { title: task.title } })}
+	onConfirm={() => deleteTask(task, mutator)}
+/>
 
 {#if moveMounted}
 	<MoveTaskDialog bind:open={moveOpen} {task} {mutator} {belongs} />

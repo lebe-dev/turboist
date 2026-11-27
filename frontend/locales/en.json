@@ -778,6 +778,7 @@
 			"jsonCopied": "Task JSON copied",
 			"failedCopy": "Failed to copy",
 			"failedUndo": "Failed to undo",
+			"confirmDeleteTitle": "Delete task?",
 			"confirmDelete": "Delete \"{title}\"? Subtasks will also be removed.",
 			"decomposed": "Decomposed into {count} task(s)",
 			"failedDecompose": "Failed to decompose task",

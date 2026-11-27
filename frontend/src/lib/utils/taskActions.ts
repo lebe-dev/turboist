@@ -185,7 +185,6 @@ export async function togglePin(task: Task, mutator: ListMutator): Promise<void>
 
 export async function deleteTask(task: Task, mutator: ListMutator): Promise<void> {
 	const client = getApiClient();
-	if (!confirm(tr('task.toast.confirmDelete', { title: task.title }))) return;
 	try {
 		await tasksApi.remove(client, task.id);
 		// The delete cascades down the whole subtree server-side, so the subtasks are

@@ -3,11 +3,12 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/sve
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Task } from '$lib/api/types';
 import { taskSelectionStore } from '$lib/stores/taskSelection.svelte';
-import { copyTaskId, updateTaskFields } from '$lib/utils/taskActions';
+import { copyTaskId, updateTaskFields, deleteTask } from '$lib/utils/taskActions';
 import TaskActionsMenu from './TaskActionsMenu.svelte';
 
 vi.mock('$lib/utils/taskActions', async (importOriginal) => ({
 	...(await importOriginal<typeof import('$lib/utils/taskActions')>()),
+	deleteTask: vi.fn().mockResolvedValue(undefined),
 	copyTaskId: vi.fn().mockResolvedValue(undefined),
 	updateTaskFields: vi.fn().mockResolvedValue(undefined)
 }));
@@ -197,3 +198,20 @@ describe('TaskActionsMenu desktop menu', () => {
 		expect(screen.queryByRole('dialog')).toBeNull();
 	});
 });
+
+it.each([false, true])('asks before deleting a task (mobile: %s)', async (mobile) => {
+	viewport(mobile);
+	const mutator = { replace: vi.fn(), remove: vi.fn() };
+	render(TaskActionsMenu, { props: { task: task(), mutator } });
+	await fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
+	const menu = await screen.findByRole(mobile ? 'dialog' : 'menu');
+	await fireEvent.click(within(menu).getByRole(mobile ? 'button' : 'menuitem', { name: 'Delete' }));
+	const dialog = await screen.findByRole('alertdialog', { name: 'Delete task?' });
+	expect(within(dialog).getByText(/Prepare the release/)).toBeVisible();
+	expect(deleteTask).not.toHaveBeenCalled();
+
+	await fireEvent.click(within(dialog).getByRole('button', { name: mobile ? 'Cancel' : 'Delete' }));
+	await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+	if (mobile) expect(deleteTask).not.toHaveBeenCalled();
+	else expect(deleteTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 7 }), mutator);
+}, 20000);
