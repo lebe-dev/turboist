@@ -2,6 +2,9 @@
 
 ## Nginx
 
+The server compresses its own responses (the API and the web client's assets),
+so the proxy needs no `gzip` settings of its own.
+
 ```nginx
 location / {
     proxy_pass http://127.0.0.1:8080;

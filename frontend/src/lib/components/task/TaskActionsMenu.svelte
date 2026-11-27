@@ -166,11 +166,20 @@
 	let templateEditorOpen = $state(false);
 	let templateDraft = $state<TaskTemplate | null>(null);
 
+	// The four dialogs are mounted on first use and kept afterwards (so their close
+	// animation still plays). Every list row carries this menu, and mounting them
+	// eagerly cost four dialog trees per task while almost none are ever opened.
+	let moveMounted = $state(false);
+	let moveSectionMounted = $state(false);
+	let decomposeMounted = $state(false);
+	let templateEditorMounted = $state(false);
+
 	// Capture the task (and its flattened subtree) as a template draft, then open
 	// the editor prefilled so the user can rename/adjust before saving.
 	async function createTemplateFromTask(): Promise<void> {
 		try {
 			templateDraft = await tasksApi.templateDraft(getApiClient(), task.id);
+			templateEditorMounted = true;
 			templateEditorOpen = true;
 		} catch (err) {
 			toast.error(describeError(err, $t('task.actions.createTemplateFailed')));
@@ -290,6 +299,7 @@
 			icon: FolderIcon,
 			rare: true,
 			run: () => {
+				moveMounted = true;
 				moveOpen = true;
 			}
 		},
@@ -301,6 +311,7 @@
 						icon: ListIcon,
 						rare: true,
 						run: () => {
+							moveSectionMounted = true;
 							moveSectionOpen = true;
 						}
 					}
@@ -316,7 +327,9 @@
 						disabled: hasSubtasks,
 						title: hasSubtasks ? $t('task.actions.decomposeDisabled') : undefined,
 						run: () => {
-							if (!hasSubtasks) decomposeOpen = true;
+							if (hasSubtasks) return;
+							decomposeMounted = true;
+							decomposeOpen = true;
 						}
 					}
 				]
@@ -663,20 +676,28 @@
 	</DropdownMenu.Root>
 {/if}
 
-<MoveTaskDialog bind:open={moveOpen} {task} {mutator} {belongs} />
-<MoveSectionDialog
-	bind:open={moveSectionOpen}
-	{task}
-	{mutator}
-	{belongs}
-	sections={projectSectionsCtx?.sections}
-/>
-<DecomposeTaskDialog bind:open={decomposeOpen} {task} {mutator} />
-<TemplateEditorDialog
-	bind:open={templateEditorOpen}
-	prefill={templateDraft}
-	onSave={saveTemplate}
-/>
+{#if moveMounted}
+	<MoveTaskDialog bind:open={moveOpen} {task} {mutator} {belongs} />
+{/if}
+{#if moveSectionMounted}
+	<MoveSectionDialog
+		bind:open={moveSectionOpen}
+		{task}
+		{mutator}
+		{belongs}
+		sections={projectSectionsCtx?.sections}
+	/>
+{/if}
+{#if decomposeMounted}
+	<DecomposeTaskDialog bind:open={decomposeOpen} {task} {mutator} />
+{/if}
+{#if templateEditorMounted}
+	<TemplateEditorDialog
+		bind:open={templateEditorOpen}
+		prefill={templateDraft}
+		onSave={saveTemplate}
+	/>
+{/if}
 
 <style>
 	.mobile-control {

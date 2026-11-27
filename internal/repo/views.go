@@ -227,12 +227,16 @@ func (r *TaskRepo) ListWeek(ctx context.Context, start, end time.Time, filter Ta
 	whereExtra, extraArgs := filter.where()
 	rootArgs := append([]any{model.FormatUTC(start), model.FormatUTC(end)}, extraArgs...)
 
+	// The recursive step walks week_tree first and looks each row's children up
+	// through idx_tasks_parent. CROSS JOIN pins that order: left to itself, the
+	// planner reads every open task through idx_tasks_status for each row of
+	// the tree, which is quadratic and took half a second on a large workspace.
 	rows, err := r.db.QueryContext(ctx,
 		`WITH RECURSIVE week_tree(id) AS (
 			SELECT t.id FROM tasks t
 			WHERE t.status = 'open' AND (t.plan_state = 'week' OR (t.due_at >= ? AND t.due_at < ?))`+whereExtra+`
 			UNION
-			SELECT t.id FROM tasks t JOIN week_tree wt ON t.parent_id = wt.id
+			SELECT t.id FROM week_tree wt CROSS JOIN tasks t ON t.parent_id = wt.id
 			WHERE t.status = 'open'
 		 )
 		 SELECT `+taskColumns+` FROM tasks t

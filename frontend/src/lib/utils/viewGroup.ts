@@ -1,5 +1,5 @@
 import type { ConfigResponse, DayPart, Task } from '$lib/api/types';
-import { dayKeyInTz, dayStartUtcInTz } from './format';
+import { dateTimeFormat, dayKeyInTz, dayStartUtcInTz } from './format';
 import { get } from 'svelte/store';
 import { locale, t } from '$lib/i18n';
 import { flattenTree, type TaskNode } from './taskTree';
@@ -37,9 +37,7 @@ function intervalFor(
 	return dayParts[part];
 }
 
-export function dayPartGroupMeta(
-	dayParts?: ConfigResponse['dayParts']
-): DayPartGroupMeta[] {
+export function dayPartGroupMeta(dayParts?: ConfigResponse['dayParts']): DayPartGroupMeta[] {
 	const tr = get(t);
 	return DAY_PART_ORDER.map((g) => ({
 		part: g.part,
@@ -59,10 +57,12 @@ export function groupByDayPart(
 		if (arr) arr.push(t);
 		else buckets.set(key, [t]);
 	}
-	return dayPartGroupMeta(dayParts).filter((g) => (buckets.get(g.part)?.length ?? 0) > 0).map((g) => ({
-		...g,
-		tasks: buckets.get(g.part)!
-	}));
+	return dayPartGroupMeta(dayParts)
+		.filter((g) => (buckets.get(g.part)?.length ?? 0) > 0)
+		.map((g) => ({
+			...g,
+			tasks: buckets.get(g.part)!
+		}));
 }
 
 // activeDayPart returns the phase whose interval contains `now` in the given
@@ -102,7 +102,7 @@ export function nearestDayPart(
 
 function hourInTz(date: Date, tz?: string | null): number {
 	if (!tz) return date.getHours();
-	const parts = new Intl.DateTimeFormat('en-US', {
+	const parts = dateTimeFormat('en-US', {
 		hour12: false,
 		hour: '2-digit',
 		timeZone: tz
@@ -164,11 +164,7 @@ export function groupByCompletedDay(
 		}));
 }
 
-export function groupByDay(
-	tasks: Task[],
-	tz?: string | null,
-	now: Date = new Date()
-): DayGroup[] {
+export function groupByDay(tasks: Task[], tz?: string | null, now: Date = new Date()): DayGroup[] {
 	const buckets = new Map<string, { date: Date; tasks: Task[] }>();
 	const noDate: Task[] = [];
 	for (const t of tasks) {
@@ -190,9 +186,14 @@ export function groupByDay(
 			label: labelFor(key, todayKey, tz),
 			date: v.date,
 			tasks: v.tasks
-	}));
+		}));
 	if (noDate.length) {
-		groups.push({ dayKey: 'no-date', label: get(t)('common.noDate'), date: new Date(0), tasks: noDate });
+		groups.push({
+			dayKey: 'no-date',
+			label: get(t)('common.noDate'),
+			date: new Date(0),
+			tasks: noDate
+		});
 	}
 	return groups;
 }
@@ -232,7 +233,12 @@ export function groupTreeByDay(
 			tasks: v.tasks
 		}));
 	if (noDate.length) {
-		groups.push({ dayKey: 'no-date', label: get(t)('common.noDate'), date: new Date(0), tasks: noDate });
+		groups.push({
+			dayKey: 'no-date',
+			label: get(t)('common.noDate'),
+			date: new Date(0),
+			tasks: noDate
+		});
 	}
 	return groups;
 }

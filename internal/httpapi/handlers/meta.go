@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"strings"
 
 	"github.com/gofiber/fiber/v3"
 	"golang.org/x/sync/errgroup"
@@ -165,8 +166,15 @@ type configResp struct {
 	TaskTemplates []dto.TaskTemplateDTO `json:"taskTemplates"`
 }
 
-// sendWithETag marshals resp, tags it with a strong ETag over the body bytes,
+// sendWithETag marshals resp, tags it with a weak ETag over the body bytes,
 // and answers 304 when the client already holds that exact version.
+//
+// Weak, because the response is compressed on the way out and a compressor
+// rewrites a strong tag over the encoded bytes — the client would then echo a
+// tag this function never issued and never get its 304. A weak tag names the
+// content in any encoding, and If-None-Match compares weakly anyway (RFC 9110
+// §13.1.2), so a strong tag a client still holds, or one a proxy has weakened,
+// matches too.
 //
 // This saves no database work — every query still runs to produce the bytes to
 // hash. What it saves is on the client: transferring and parsing the payload,
@@ -184,9 +192,9 @@ func sendWithETag(c fiber.Ctx, resp any) error {
 		return httpapi.ErrInternal("marshal response").WithCause(err)
 	}
 	sum := sha256.Sum256(body)
-	etag := `"` + hex.EncodeToString(sum[:16]) + `"`
-	c.Set(fiber.HeaderETag, etag)
-	if c.Get(fiber.HeaderIfNoneMatch) == etag {
+	opaque := `"` + hex.EncodeToString(sum[:16]) + `"`
+	c.Set(fiber.HeaderETag, "W/"+opaque)
+	if strings.TrimPrefix(c.Get(fiber.HeaderIfNoneMatch), "W/") == opaque {
 		return c.SendStatus(fiber.StatusNotModified)
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)

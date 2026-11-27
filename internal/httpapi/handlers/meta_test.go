@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/lebe-dev/turboist/internal/httpapi/dto"
@@ -216,6 +217,39 @@ func TestMetaConfig_ETag(t *testing.T) {
 	}
 	if _, ok := parsed["contexts"]; !ok {
 		t.Error("contexts missing from the non-304 response")
+	}
+}
+
+// The server compresses responses, and a compressor that sees a strong ETag
+// rewrites it over the encoded bytes. The config ETag is weak instead — it names
+// the content whatever the encoding — so a client that got it on a compressed
+// response still earns its 304. A strong tag held from before (or one a proxy
+// has weakened on the way) must match too.
+func TestMetaConfig_ETagSurvivesCompression(t *testing.T) {
+	e := setupAPIEnv(t)
+
+	req := e.authedReq(t, http.MethodGet, "/api/v1/config", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, body := doReq(t, e.app, req)
+	if resp.StatusCode != 200 {
+		t.Fatalf("first GET: got %d, want 200; body: %s", resp.StatusCode, body)
+	}
+	if got := resp.Header.Get("Content-Encoding"); got != "gzip" {
+		t.Fatalf("Content-Encoding: got %q, want gzip", got)
+	}
+	etag := resp.Header.Get("ETag")
+	if !strings.HasPrefix(etag, `W/"`) {
+		t.Fatalf("config ETag must be weak, got %q", etag)
+	}
+
+	for _, sent := range []string{etag, strings.TrimPrefix(etag, "W/")} {
+		cond := e.authedReq(t, http.MethodGet, "/api/v1/config", nil)
+		cond.Header.Set("Accept-Encoding", "gzip")
+		cond.Header.Set("If-None-Match", sent)
+		resp2, body2 := doReq(t, e.app, cond)
+		if resp2.StatusCode != http.StatusNotModified {
+			t.Fatalf("If-None-Match %q: got %d, want 304; body: %s", sent, resp2.StatusCode, body2)
+		}
 	}
 }
 
