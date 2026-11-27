@@ -19,6 +19,8 @@
 	import SessionsSection from '$lib/components/settings/SessionsSection.svelte';
 	import TemplatesSection from '$lib/components/settings/TemplatesSection.svelte';
 	import TwoFactorSection from '$lib/components/settings/TwoFactorSection.svelte';
+	import DesktopShortcutsSection from '$lib/components/settings/DesktopShortcutsSection.svelte';
+	import { isDesktopPlatform } from '$lib/native/platform';
 	import PasskeysSection from '$lib/components/settings/PasskeysSection.svelte';
 	import { Switch } from '$lib/components/ui/switch';
 	import { toast } from 'svelte-sonner';
@@ -42,13 +44,15 @@
 	const appVersion = __APP_VERSION__;
 	const totpAvailable = $derived(configStore.value?.totpAvailable ?? false);
 
-	const settingsTabs = ['general', 'menu', 'labels', 'inbox', 'templates', 'calendars', 'project', 'troiki', 'privacy', 'security', 'api', 'backup', 'logs'] as const;
+	const desktop = isDesktopPlatform();
+
+	const settingsTabs = ['general', 'shortcuts', 'menu', 'labels', 'inbox', 'templates', 'calendars', 'project', 'troiki', 'privacy', 'security', 'api', 'backup', 'logs'] as const;
 	type SettingsTab = (typeof settingsTabs)[number];
 
 	let activeTab = $state<SettingsTab>('general');
 
 	function isSettingsTab(value: string | null): value is SettingsTab {
-		return !!value && (settingsTabs as readonly string[]).includes(value);
+		return !!value && (value !== 'shortcuts' || desktop) && (settingsTabs as readonly string[]).includes(value);
 	}
 
 	$effect(() => {
@@ -142,6 +146,7 @@
 
 	const tabItems = $derived([
 		{ value: 'general', labelKey: 'settings.tabs.general' },
+		...(desktop ? [{ value: 'shortcuts', labelKey: 'settings.tabs.shortcuts' }] : []),
 		{ value: 'menu', labelKey: 'settings.tabs.menu' },
 		{ value: 'labels', labelKey: 'settings.tabs.labels' },
 		{ value: 'inbox', labelKey: 'settings.tabs.inbox' },
@@ -452,6 +457,12 @@
 				<span class="font-mono text-sm text-muted-foreground">v{appVersion}</span>
 			</section>
 		</Tabs.Content>
+
+		{#if desktop}
+			<Tabs.Content value="shortcuts" class="flex flex-col gap-4">
+				<DesktopShortcutsSection />
+			</Tabs.Content>
+		{/if}
 
 		<Tabs.Content value="menu" class="flex flex-col gap-4">
 			<PinnedLimitsSection />

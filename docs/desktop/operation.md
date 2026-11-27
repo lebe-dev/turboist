@@ -43,11 +43,13 @@ file is created with the defaults on first run:
 }
 ```
 
-This release has no shortcut settings screen. Quit the app, edit the file and
-launch it again. Each combination needs Command, Control or Option; Shift alone
-is refused. The two combinations must differ. If the file cannot be read, the
-defaults are used and the file is left untouched. If another application owns a
-combination, that action is not registered; change the combination and relaunch.
+Open **Settings → Shortcuts** to see and change both combinations. Type an
+accelerator such as `Command+Shift+K` and select **Save**. Each combination needs
+Command, Control or Option; Shift alone is refused. The two combinations must
+differ. Changes are saved on this Mac and applied without restarting. If macOS
+cannot register a combination, choose another one or free it and save again. If
+the config file cannot be read, the app loads the defaults but leaves the file
+untouched until you save.
 
 ### Panel keys
 

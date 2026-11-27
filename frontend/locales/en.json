@@ -102,6 +102,7 @@
 		"subtitle": "Personalise how your workspace looks and behaves.",
 		"tabs": {
 			"general": "General",
+			"shortcuts": "Shortcuts",
 			"menu": "Menu",
 			"labels": "Labels",
 			"inbox": "Inbox",
@@ -114,6 +115,19 @@
 			"backup": "Backup & Restore",
 			"calendars": "Calendar",
 			"logs": "Logs"
+		},
+		"shortcuts": {
+			"heading": "Global Quick Add shortcuts",
+			"description": "These shortcuts work even when Turboist is in the background. Changes apply only on this Mac.",
+			"hint": "Enter a combination such as {example}. Include Command, Control or Option, and use a different combination for each action.",
+			"open": "Open Quick Add",
+			"openWithPaste": "Open Quick Add and paste",
+			"active": "Active",
+			"inactive": "Could not activate this shortcut. Choose another combination or free it and save again.",
+			"configFailed": "Could not read the shortcuts file. Showing defaults; save to replace the file.",
+			"loadFailed": "Could not load shortcuts.",
+			"saveFailed": "Could not save shortcuts.",
+			"saved": "Shortcuts saved."
 		},
 		"menu": {
 			"pinned": {
