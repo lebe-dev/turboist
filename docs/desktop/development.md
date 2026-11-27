@@ -20,7 +20,10 @@ the SPA is a change to the desktop app; there is no second copy of the screens.
 A sandboxed App Group cannot be signed ad-hoc, so a build without a team
 identity stops before compiling. The identity is the first Apple Development
 certificate found, then the first Developer ID Application certificate; set
-`TURBOIST_DESKTOP_SIGN_IDENTITY` to choose one explicitly.
+`TURBOIST_DESKTOP_SIGN_IDENTITY` to choose one explicitly. A self-signed
+certificate does not work: macOS reports no team identifier for it, so the
+sandboxed extension cannot open its App Group container. Local builds only need
+an Apple-issued Apple Development certificate, not a Developer ID.
 
 ## Recipes
 
