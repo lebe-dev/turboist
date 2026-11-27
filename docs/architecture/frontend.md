@@ -85,7 +85,9 @@ default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-
 
 `script-src` allows inline scripts because SvelteKit injects its bootstrap inline; every other directive stays strict and `connect-src` is local, so the webview cannot reach the instance directly.
 
-The main window is created borderless. `lib/stores/windowChrome.svelte.ts` keeps the title bar choice in localStorage and applies it with `setDecorations`; the sidebar header, the top bar and the auth screens carry `data-tauri-drag-region` while the frame is hidden.
+The main window keeps its native resizable frame. Before showing it, `src-tauri/src/window_chrome.rs` extends the content into the title bar and hides the native controls without removing them from accessibility, so tiling managers can still recognize a standard window. `lib/stores/windowChrome.svelte.ts` keeps the title bar choice in localStorage; the sidebar header, the top bar and the auth screens carry `data-tauri-drag-region` while the title bar is hidden. The floating Quick Add panel is separate.
+
+Both desktop windows leave drag-and-drop to WebKit (`dragDropEnabled: false`). Tauri’s native file-drop handler otherwise consumes DOM drag events needed to move tasks and drop text into Quick Add.
 
 The native About panel is built from `frontend/src-tauri/build.rs`, which stamps the root `VERSION` and, for a dev build, the git short hash (`TURBOIST_APP_VERSION` and `TURBOIST_APP_BUILD`), and embeds `icons/icon.png` so the panel shows the rounded macOS icon without a bundle.
 

@@ -16,9 +16,14 @@ function loadInitial(): boolean {
 class WindowChromeStore {
 	titlebarVisible = $state<boolean>(loadInitial());
 
-	/** Applies the stored choice after the window is created. */
+	/** The native window already starts with its title bar hidden. */
 	async apply(): Promise<void> {
-		await this.set(this.titlebarVisible);
+		if (!isDesktopPlatform() || !this.titlebarVisible) return;
+		try {
+			await applyNativeTitlebar(true);
+		} catch {
+			this.titlebarVisible = false;
+		}
 	}
 
 	async toggle(): Promise<void> {
@@ -31,8 +36,7 @@ class WindowChromeStore {
 		this.titlebarVisible = visible;
 		this.persist();
 		try {
-			const { getCurrentWindow } = await import('@tauri-apps/api/window');
-			await getCurrentWindow().setDecorations(visible);
+			await applyNativeTitlebar(visible);
 		} catch {
 			this.titlebarVisible = previous;
 			this.persist();
@@ -46,3 +50,7 @@ class WindowChromeStore {
 }
 
 export const windowChromeStore = new WindowChromeStore();
+async function applyNativeTitlebar(visible: boolean): Promise<void> {
+	const { invoke } = await import('@tauri-apps/api/core');
+	await invoke('desktop_set_titlebar_visible', { visible });
+}

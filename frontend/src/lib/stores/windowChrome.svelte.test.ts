@@ -1,15 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const platform = vi.hoisted(() => ({ desktop: true }));
-const setDecorations = vi.hoisted(() => vi.fn(async (_visible: boolean) => {}));
+const invoke = vi.hoisted(() => vi.fn(async (_command: string, _args: { visible: boolean }) => {}));
 
 vi.mock('$lib/native/platform', () => ({
 	isDesktopPlatform: () => platform.desktop
 }));
 
-vi.mock('@tauri-apps/api/window', () => ({
-	getCurrentWindow: () => ({ setDecorations })
-}));
+vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
 const STORAGE_KEY = 'turboist:window-titlebar';
 
@@ -42,16 +40,17 @@ async function loadStore() {
 
 beforeEach(() => {
 	platform.desktop = true;
-	setDecorations.mockReset();
-	setDecorations.mockResolvedValue(undefined);
+	invoke.mockReset();
+	invoke.mockResolvedValue(undefined);
 	stubLocalStorage();
 });
 
 describe('windowChromeStore', () => {
 	it('opens without the native title bar by default', async () => {
 		const store = await loadStore();
+		await store.apply();
 		expect(store.titlebarVisible).toBe(false);
-		expect(setDecorations).not.toHaveBeenCalled();
+		expect(invoke).not.toHaveBeenCalled();
 	});
 
 	it('applies the saved choice at startup', async () => {
@@ -60,7 +59,7 @@ describe('windowChromeStore', () => {
 
 		expect(store.titlebarVisible).toBe(true);
 		await store.apply();
-		expect(setDecorations).toHaveBeenCalledWith(true);
+		expect(invoke).toHaveBeenCalledWith('desktop_set_titlebar_visible', { visible: true });
 	});
 
 	it('toggles the frame and persists the choice', async () => {
@@ -68,18 +67,18 @@ describe('windowChromeStore', () => {
 
 		await store.toggle();
 		expect(store.titlebarVisible).toBe(true);
-		expect(setDecorations).toHaveBeenLastCalledWith(true);
+		expect(invoke).toHaveBeenLastCalledWith('desktop_set_titlebar_visible', { visible: true });
 		expect(localStorage.getItem(STORAGE_KEY)).toBe('1');
 
 		await store.toggle();
 		expect(store.titlebarVisible).toBe(false);
-		expect(setDecorations).toHaveBeenLastCalledWith(false);
+		expect(invoke).toHaveBeenLastCalledWith('desktop_set_titlebar_visible', { visible: false });
 		expect(localStorage.getItem(STORAGE_KEY)).toBe('0');
 	});
 
 	it('reverts the choice when the shell refuses to change the frame', async () => {
 		const store = await loadStore();
-		setDecorations.mockRejectedValueOnce(new Error('not allowed'));
+		invoke.mockRejectedValueOnce(new Error('not allowed'));
 
 		await store.toggle();
 		expect(store.titlebarVisible).toBe(false);
@@ -93,6 +92,6 @@ describe('windowChromeStore', () => {
 		await store.apply();
 		await store.toggle();
 		expect(store.titlebarVisible).toBe(false);
-		expect(setDecorations).not.toHaveBeenCalled();
+		expect(invoke).not.toHaveBeenCalled();
 	});
 });

@@ -15,6 +15,7 @@ mod session;
 mod share;
 mod shortcuts;
 mod sse;
+mod window_chrome;
 
 use events_owner::{EventOwner, OwnerStatus};
 use quick_add::QuickAdd;
@@ -608,6 +609,7 @@ pub fn run() {
                     }
                     _ => {}
                 });
+                window_chrome::show_main(&window)?;
             }
             if let Some(window) = app.get_webview_window(quick_add::PANEL_LABEL) {
                 let handle = app.handle().clone();
@@ -623,6 +625,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            window_chrome::desktop_set_titlebar_visible,
             desktop_open_external_url,
             desktop_set_api_origin,
             desktop_request,

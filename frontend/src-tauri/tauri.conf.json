@@ -18,7 +18,8 @@
         "height": 820,
         "minWidth": 720,
         "minHeight": 480,
-        "decorations": false
+        "visible": false,
+        "dragDropEnabled": false
       },
       {
         "label": "quick-add",

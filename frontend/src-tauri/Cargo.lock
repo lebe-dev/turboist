@@ -4264,6 +4264,7 @@ dependencies = [
  "futures-util",
  "libc",
  "objc2",
+ "objc2-app-kit",
  "reqwest 0.12.28",
  "security-framework",
  "security-framework-sys",

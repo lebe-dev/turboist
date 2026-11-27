@@ -17,10 +17,11 @@ Command-Q to end the app; while it runs with no visible window it still answers
 shortcuts, and a Share extension can still save a draft for the next launch.
 
 The main window opens without the native title bar. The window button in the
-sidebar header, next to the sidebar toggle, shows or hides the system frame with
-its traffic lights; the choice is remembered for the next launch. While the
-frame is hidden, drag the top edge of the sidebar or the top bar to move the
-window. The About panel shows the app version and the rounded app icon; a dev
+sidebar header, next to the sidebar toggle, shows or hides the title bar and its
+traffic lights; the choice is remembered for the next launch. The window remains
+resizable and follows the layout assigned by tiling window managers such as
+AeroSpace. While the title bar is hidden, drag the top edge of the sidebar or
+the top bar to move the window. The About panel shows the app version and the rounded app icon; a dev
 build adds the git short hash in parentheses.
 
 ## Quick Add panel
