@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { openExternalLink } from '$lib/native/externalLinks';
 	import * as Sheet from '$lib/components/ui/sheet';
 	import type { CalendarEvent } from '$lib/api/types';
 	import { locale, t } from '$lib/i18n';
@@ -50,8 +51,7 @@
 	}
 
 	function openInGoogle(event: CalendarEvent): void {
-		if (!event.htmlLink || typeof window === 'undefined') return;
-		window.open(event.htmlLink, '_blank', 'noopener,noreferrer');
+		if (event.htmlLink) openExternalLink(event.htmlLink);
 	}
 </script>
 

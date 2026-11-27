@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { handleExternalLinkClick } from '$lib/native/externalLinks';
 	import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOut';
 	import { t } from '$lib/i18n';
 	import type { SoleLink } from '$lib/utils/markdown';
@@ -19,7 +20,11 @@
 	class:px-2.5={!compact}
 	class:py-1={!compact}
 	class:text-sm={!compact}
-	onclick={(e) => e.stopPropagation()}
+	onclick={(e) => {
+		e.stopPropagation();
+		handleExternalLinkClick(e);
+	}}
+	onauxclick={handleExternalLinkClick}
 >
 	<ArrowSquareOutIcon class="size-3.5 shrink-0" />
 	<span class="truncate">{link.label}</span>

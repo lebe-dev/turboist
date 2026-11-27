@@ -467,6 +467,28 @@ pub(crate) fn emit_block(app: &tauri::AppHandle, stream_id: u64, block: &str) {
     );
 }
 
+#[tauri::command]
+async fn desktop_open_external_url(url: String) -> Result<(), String> {
+    let url = Url::parse(&url).map_err(|_| "invalid external URL".to_string())?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("only HTTP and HTTPS URLs can be opened".into());
+    }
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg(url.as_str())
+            .status()
+            .map_err(|error| format!("could not launch the default browser: {error}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("could not open external URL: {status}"))
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 pub fn run() {
     let transport = Transport::new();
     let session = Session::new(
@@ -521,6 +543,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            desktop_open_external_url,
             desktop_set_api_origin,
             desktop_request,
             desktop_events_open,
@@ -562,6 +585,21 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn external_opener_rejects_non_web_urls() {
+        for url in [
+            "--help",
+            "/relative/path",
+            "file:///tmp/task",
+            "turboist://localhost/task",
+        ] {
+            assert!(
+                desktop_open_external_url(url.into()).await.is_err(),
+                "{url}"
+            );
+        }
+    }
 
     fn transport_with(origin: &str) -> Transport {
         let transport = Transport::new();
