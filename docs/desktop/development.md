@@ -90,6 +90,24 @@ frontend/src-tauri/macos/build-share.sh \
 Open the installed app once and check System Settings -> General -> Login Items
 & Extensions -> Sharing. Remove the copy when finished.
 
+## Icons
+
+`frontend/src-tauri/icons/icon.svg` is the source; the rendered PNG set and
+`icon.icns` are committed. The artwork follows the macOS icon grid: a 1024
+canvas with an 824 rounded square inset by 100, so the Dock draws it at the size
+of the system icons. `tauri dev` runs the executable without a bundle and macOS
+labels an unbundled process after its executable, which is why the binary target
+is named `Turboist`.
+
+After changing the artwork, rerender the icon files:
+
+```sh
+frontend/src-tauri/scripts/make-icons.sh
+```
+
+The script needs `rsvg-convert` (`brew install librsvg`) and the Xcode command
+line tools.
+
 ## Checks
 
 `just desktop-test` runs the desktop Vitest set, the full frontend suite, the
