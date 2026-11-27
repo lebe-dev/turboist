@@ -797,6 +797,10 @@ android-native-e2e:
 desktop-dev:
     frontend/src-tauri/scripts/desktop-dev.sh
 
+# Run the desktop shell with the Tauri dev server.
+run-desktop:
+    frontend/src-tauri/scripts/desktop-dev.sh
+
 # Desktop tests: scoped Vitest, the full web suite, cargo test and XCTest.
 desktop-test:
     cd frontend && yarn test:desktop
