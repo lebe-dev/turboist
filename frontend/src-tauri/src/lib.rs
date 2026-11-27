@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
+use tauri::menu::{AboutMetadata, Menu, MenuItemKind, PredefinedMenuItem};
 use tauri::{Emitter, Manager, State};
 use url::Url;
 
@@ -489,6 +490,31 @@ async fn desktop_open_external_url(url: String) -> Result<(), String> {
     .map_err(|error| error.to_string())?
 }
 
+/// The native About panel. A `tauri dev` executable has no bundle, so the
+/// default menu cannot show the product version or the app icon; the app menu
+/// carries both explicitly. `TURBOIST_APP_BUILD` is the commit hash in dev and
+/// the release version otherwise.
+fn app_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let menu = Menu::default(app)?;
+    let Some(MenuItemKind::Submenu(application)) = menu.items()?.into_iter().next() else {
+        return Ok(menu);
+    };
+    let about = PredefinedMenuItem::about(
+        app,
+        None,
+        Some(AboutMetadata {
+            name: Some("Turboist".into()),
+            version: Some(env!("TURBOIST_APP_VERSION").into()),
+            short_version: Some(env!("TURBOIST_APP_BUILD").into()),
+            icon: tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png")).ok(),
+            ..Default::default()
+        }),
+    )?;
+    application.remove_at(0)?;
+    application.insert(&about, 0)?;
+    Ok(menu)
+}
+
 pub fn run() {
     let transport = Transport::new();
     let session = Session::new(
@@ -498,6 +524,7 @@ pub fn run() {
     );
 
     tauri::Builder::default()
+        .menu(app_menu)
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(transport)
         .manage(session)

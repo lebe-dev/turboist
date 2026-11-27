@@ -2,6 +2,7 @@
 	import { t } from '$lib/i18n';
 	import { probeServer, type ProbeFailure } from '$lib/native/connection';
 	import { Button } from '$lib/components/ui/button';
+	import { windowChromeStore } from '$lib/stores/windowChrome.svelte';
 	import { onMount } from 'svelte';
 
 	let {
@@ -52,7 +53,10 @@
 	}
 </script>
 
-<div class="flex h-screen items-center justify-center p-6">
+<div
+	class="flex h-screen items-center justify-center p-6"
+	data-tauri-drag-region={windowChromeStore.titlebarVisible ? undefined : 'deep'}
+>
 	<form onsubmit={submit} class="w-full max-w-sm space-y-4">
 		<h1 class="text-lg font-semibold">{$t('connect.title')}</h1>
 		<p class="text-sm text-muted-foreground">{$t('connect.subtitle')}</p>

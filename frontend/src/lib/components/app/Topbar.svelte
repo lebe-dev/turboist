@@ -16,6 +16,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { sidebarStore } from '$lib/stores/sidebar.svelte';
+	import { windowChromeStore } from '$lib/stores/windowChrome.svelte';
 	import { contextsStore } from '$lib/stores/contexts.svelte';
 	import { projectsStore } from '$lib/stores/projects.svelte';
 	import { userStateStore } from '$lib/stores/userState.svelte';
@@ -121,6 +122,7 @@
 
 <header
 	class="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-background/80 px-3 pt-[env(safe-area-inset-top)] backdrop-blur-sm sm:gap-3 sm:px-4"
+	data-tauri-drag-region={windowChromeStore.titlebarVisible ? undefined : 'deep'}
 >
 	<div class="flex min-w-0 flex-1 items-center gap-2">
 		{#if mobileSearchOpen}

@@ -16,6 +16,13 @@ working. Clicking the Dock icon shows the main window again. Quit with
 Command-Q to end the app; while it runs with no visible window it still answers
 shortcuts, and a Share extension can still save a draft for the next launch.
 
+The main window opens without the native title bar. The window button in the
+sidebar header, next to the sidebar toggle, shows or hides the system frame with
+its traffic lights; the choice is remembered for the next launch. While the
+frame is hidden, drag the top edge of the sidebar or the top bar to move the
+window. The About panel shows the app version and the rounded app icon; a dev
+build adds the git short hash in parentheses.
+
 ## Quick Add panel
 
 ### Global shortcuts

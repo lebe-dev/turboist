@@ -95,9 +95,12 @@ Open the installed app once and check System Settings -> General -> Login Items
 `frontend/src-tauri/icons/icon.svg` is the source; the rendered PNG set and
 `icon.icns` are committed. The artwork follows the macOS icon grid: a 1024
 canvas with an 824 rounded square inset by 100, so the Dock draws it at the size
-of the system icons. `tauri dev` runs the executable without a bundle and macOS
-labels an unbundled process after its executable, which is why the binary target
-is named `Turboist`.
+of the system icons. The About panel embeds `icons/icon.png` directly, so it
+shows the same rounded icon in `tauri dev`, where the executable has no bundle.
+`build.rs` stamps the About version from the root `VERSION` and, for a dev
+build, appends the git short hash as the build number. `tauri dev` runs the
+executable without a bundle and macOS labels an unbundled process after its
+executable, which is why the binary target is named `Turboist`.
 
 After changing the artwork, rerender the icon files:
 

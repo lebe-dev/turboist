@@ -59,6 +59,8 @@
 	"sidebar": {
 		"collapse": "Collapse sidebar",
 		"expand": "Expand sidebar",
+		"showTitlebar": "Show window title bar",
+		"hideTitlebar": "Hide window title bar",
 		"navigation": "Navigation",
 		"navigationDesc": "Workspace navigation menu",
 		"logOut": "Log out",

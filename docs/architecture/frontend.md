@@ -72,16 +72,20 @@ The Tauri 2 macOS app (`frontend/src-tauri/`) packages the same static SPA for a
 | Bundle | `ru.tinyops.turboist.desktop`, product `Turboist`, thin arm64 |
 | Share extension | `Contents/PlugIns/TurboistShare.appex`, `ru.tinyops.turboist.desktop.share` |
 | Windows | `main`, plus a hidden `quick-add` panel (640x248, borderless, transparent, always on top) |
-| Capabilities | `capabilities/default.json` grants `core:default` to both windows; clipboard, shortcuts and window behavior are Rust commands |
+| Capabilities | `capabilities/default.json` grants `core:default` plus `core:window:allow-set-decorations` and `core:window:allow-start-dragging` to both windows; clipboard and shortcuts are Rust commands |
 | Declared floor | `LSMinimumSystemVersion` 11.0; only macOS 27.2 on arm64 has been tested |
 
-The webview has no IPC permissions beyond `core:default`; the commands in `src-tauri/src/` are app commands, not plugin permissions. The content security policy in `tauri.conf.json` is:
+The webview has no IPC permissions beyond `core:default` and the two window permissions above; the commands in `src-tauri/src/` are app commands, not plugin permissions. The content security policy in `tauri.conf.json` is:
 
 ```text
 default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
 ```
 
 `script-src` allows inline scripts because SvelteKit injects its bootstrap inline; every other directive stays strict and `connect-src` is local, so the webview cannot reach the instance directly.
+
+The main window is created borderless. `lib/stores/windowChrome.svelte.ts` keeps the title bar choice in localStorage and applies it with `setDecorations`; the sidebar header, the top bar and the auth screens carry `data-tauri-drag-region` while the frame is hidden.
+
+The native About panel is built from `frontend/src-tauri/build.rs`, which stamps the root `VERSION` and, for a dev build, the git short hash (`TURBOIST_APP_VERSION` and `TURBOIST_APP_BUILD`), and embeds `icons/icon.png` so the panel shows the rounded macOS icon without a bundle.
 
 ### Connection
 

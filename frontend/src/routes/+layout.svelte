@@ -18,6 +18,7 @@
 	import { shouldForceReload } from '$lib/sw/reload';
 	import { statusStore } from '$lib/offline';
 	import { initSentry } from '$lib/observability/sentry';
+	import { windowChromeStore } from '$lib/stores/windowChrome.svelte';
 	import ConnectServer from '$lib/components/ConnectServer.svelte';
 
 	initI18n(null);
@@ -135,6 +136,7 @@
 
 	onMount(() => {
 		if (panelWindow) return;
+		void windowChromeStore.apply();
 		void boot();
 
 		// Register the native deep-link listener (lock-screen widget → QuickAdd).
