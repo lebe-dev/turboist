@@ -21,6 +21,16 @@ export const RECENT_ITEMS_MEMORY = 30;
 /** How many the switcher shows for an empty query. */
 export const RECENT_ITEMS_SHOWN = 8;
 
+export function recentItemsWorkspaceKey(instance: string, userId: number): string {
+	return `${STORAGE_KEY}:${userId}:${instance}`;
+}
+
+function limitEntries(entries: RecentEntry[], key: string | null): RecentEntry[] {
+	if (key === STORAGE_KEY) return entries.slice(0, RECENT_ITEMS_MEMORY);
+	const count = { project: 0, task: 0 };
+	return entries.filter(({ kind }) => count[kind]++ < RECENT_ITEMS_MEMORY);
+}
+
 function isEntry(v: unknown): v is RecentEntry {
 	if (!v || typeof v !== 'object') return false;
 	const e = v as Record<string, unknown>;
@@ -34,22 +44,24 @@ function isEntry(v: unknown): v is RecentEntry {
 	);
 }
 
-function loadInitial(): RecentEntry[] {
+export function readRecentItems(key: string = STORAGE_KEY): RecentEntry[] {
 	if (typeof localStorage === 'undefined') return [];
 	try {
-		const raw = localStorage.getItem(STORAGE_KEY);
+		const raw = localStorage.getItem(key);
 		if (!raw) return [];
 		const parsed: unknown = JSON.parse(raw);
 		if (!Array.isArray(parsed)) return [];
-		return parsed.filter(isEntry).slice(0, RECENT_ITEMS_MEMORY);
+		return limitEntries(parsed.filter(isEntry), key);
 	} catch {
 		return [];
 	}
 }
 
 class RecentItemsStore {
+	private key: string | null = STORAGE_KEY;
+
 	/** Most recent first. */
-	entries = $state<RecentEntry[]>(loadInitial());
+	entries = $state<RecentEntry[]>(readRecentItems());
 
 	/** Record that the user opened a task or project; moves it to the front. */
 	visit(entry: RecentEntry): void {
@@ -70,10 +82,11 @@ class RecentItemsStore {
 		) {
 			return;
 		}
-		this.entries = [
+		const next = [
 			snapshot,
 			...this.entries.filter((e) => !(e.kind === snapshot.kind && e.id === snapshot.id))
-		].slice(0, RECENT_ITEMS_MEMORY);
+		];
+		this.entries = limitEntries(next, this.key);
 		this.persist();
 	}
 
@@ -91,12 +104,18 @@ class RecentItemsStore {
 	}
 
 	private persist(): void {
-		if (typeof localStorage === 'undefined') return;
+		if (this.key === null || typeof localStorage === 'undefined') return;
 		try {
-			localStorage.setItem(STORAGE_KEY, JSON.stringify(this.entries));
+			localStorage.setItem(this.key, JSON.stringify(this.entries));
 		} catch {
 			// ignore (quota / disabled storage)
 		}
+	}
+
+	useStorageKey(key: string | null): void {
+		if (key === this.key) return;
+		this.key = key;
+		this.entries = key ? readRecentItems(key) : [];
 	}
 }
 

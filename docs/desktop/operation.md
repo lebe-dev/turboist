@@ -71,10 +71,12 @@ shortcut. Opening the panel alone reads nothing.
 
 ### Destinations and submission
 
-The destination defaults to Inbox. A project rule may suggest a project; the
-suggestion is only a hint and does not change the destination until you choose
-it. A project chosen by hand always wins. Each non-empty line in the title
-becomes one task. Command-Enter submits; a draft with no content is not sent.
+The destination defaults to Inbox unless a project rule matches. A destination
+chosen by hand always wins. The picker includes up to three recently opened
+projects and tasks from this workspace, and projects with open work on Today.
+Choose a recent task to add a subtask under it (requires a connection). Each
+non-empty title line becomes one task. Command-Enter submits; a draft with no
+content is not sent.
 
 ### Drag and drop
 

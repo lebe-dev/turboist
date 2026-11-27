@@ -112,14 +112,25 @@ export async function submitPanelDraft(
 	});
 	let queued = false;
 	for (const submission of submissions) {
-		const { projectId, sectionId } = submission.target;
+		const { parentId, projectId, sectionId } = submission.target;
+		let payload = submission.payload;
+		// Unlike the full dialog, the panel has no label picker to seed project defaults.
+		if (parentId === null && projectId !== null && !draft.labelsChanged) {
+			const project = options.projects.find((item) => item.id === projectId);
+			const defaults = project?.labels?.map(({ name }) => name) ?? [];
+			if (defaults.length > 0) {
+				payload = { ...payload, labels: [...new Set([...(payload.labels ?? []), ...defaults])] };
+			}
+		}
 		let created: Task;
-		if (projectId === null) {
-			created = await tasksApi.createInbox(client, submission.payload);
+		if (parentId !== null) {
+			created = await tasksApi.createSubtask(client, parentId, payload);
+		} else if (projectId === null) {
+			created = await tasksApi.createInbox(client, payload);
 		} else if (sectionId !== null) {
-			created = await sectionsApi.createTask(client, sectionId, submission.payload);
+			created = await sectionsApi.createTask(client, sectionId, payload);
 		} else {
-			created = await projectsApi.createTask(client, projectId, submission.payload);
+			created = await projectsApi.createTask(client, projectId, payload);
 		}
 		if (created.id < 0) queued = true;
 	}

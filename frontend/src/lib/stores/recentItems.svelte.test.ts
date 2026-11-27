@@ -1,5 +1,10 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { recentItemsStore, RECENT_ITEMS_MEMORY } from './recentItems.svelte';
+import {
+	recentItemsStore,
+	RECENT_ITEMS_MEMORY,
+	readRecentItems,
+	recentItemsWorkspaceKey
+} from './recentItems.svelte';
 
 function createStorageMock(): Storage {
 	const store = new Map<string, string>();
@@ -57,4 +62,29 @@ describe('recentItemsStore', () => {
 		expect(recentItemsStore.entries.map((e) => e.kind)).toEqual(['project']);
 		expect(JSON.parse(localStorage.getItem('turboist:recentItems')!)).toHaveLength(1);
 	});
+});
+
+it('keeps the desktop visit history separate by server and account', () => {
+	vi.stubGlobal('localStorage', createStorageMock());
+	const first = recentItemsWorkspaceKey('https://first.example', 1);
+	const second = recentItemsWorkspaceKey('https://second.example', 1);
+	const otherUser = recentItemsWorkspaceKey('https://first.example', 2);
+	try {
+		recentItemsStore.useStorageKey(first);
+		recentItemsStore.visit({ kind: 'project', id: 1, title: 'First project', labels: [] });
+		for (let id = 1; id <= RECENT_ITEMS_MEMORY + 1; id++) {
+			recentItemsStore.visit({ kind: 'task', id, title: String(id), labels: [] });
+		}
+		// A reader in the other window reads persisted history, not the store instance.
+		expect(readRecentItems(first).at(-1)?.title).toBe('First project');
+		for (const key of [second, otherUser, null]) {
+			recentItemsStore.useStorageKey(key);
+			expect(recentItemsStore.entries).toEqual([]);
+		}
+		recentItemsStore.useStorageKey(first);
+		expect(recentItemsStore.entries.at(-1)?.title).toBe('First project');
+	} finally {
+		recentItemsStore.useStorageKey('turboist:recentItems');
+		vi.unstubAllGlobals();
+	}
 });

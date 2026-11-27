@@ -49,7 +49,9 @@
 		consumePendingQuickAdd,
 		consumePendingQuickAddPrefill
 	} from '$lib/native/deepLink';
-	import { isCapacitorPlatform } from '$lib/native/platform';
+	import { isCapacitorPlatform, isDesktopPlatform } from '$lib/native/platform';
+	import { getServerUrl, normalizeServerUrl } from '$lib/native/serverUrl';
+	import { recentItemsStore, recentItemsWorkspaceKey } from '$lib/stores/recentItems.svelte';
 	import PullToRefresh from '$lib/components/app/PullToRefresh.svelte';
 
 	import PlusIcon from 'phosphor-svelte/lib/Plus';
@@ -80,6 +82,15 @@
 	});
 
 	const auth = getAuthStore();
+
+	if (isDesktopPlatform()) {
+		$effect.pre(() => {
+			const user = auth.user;
+			recentItemsStore.useStorageKey(
+				user ? recentItemsWorkspaceKey(normalizeServerUrl(getServerUrl()), user.id) : null
+			);
+		});
+	}
 
 	const quickAddHidden = $derived(page.url.pathname === '/settings');
 

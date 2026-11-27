@@ -300,13 +300,34 @@ describe('submitPanelDraft', () => {
 		db.close();
 	});
 
-	it('queues an explicit project submission once with its destination', async () => {
+	it('queues a recognized link with its explicit project and project labels', async () => {
 		const draft = {
 			...createQuickAddDraft(),
-			title: 'Offline project capture',
+			title: 'Recognized video',
+			description: 'Summary https://www.youtube.com/watch?v=example',
+			url: 'https://www.youtube.com/watch?v=example',
 			projectId: 5
 		};
-		const outcome = await submitPanelDraft(offlineClient(), draft, EMPTY_OPTIONS);
+		const outcome = await submitPanelDraft(offlineClient(), draft, {
+			...EMPTY_OPTIONS,
+			projects: [
+				{
+					...PROJECT,
+					labels: [
+						{
+							id: 7,
+							name: 'work',
+							color: 'blue',
+							description: '',
+							isFavourite: false,
+							isPrivate: false,
+							createdAt: PROJECT.createdAt,
+							updatedAt: PROJECT.updatedAt
+						}
+					]
+				}
+			]
+		});
 		expect(outcome).toEqual({ count: 1, queued: true });
 
 		const db = await openOfflineDB(CONTEXT);
@@ -316,7 +337,7 @@ describe('submitPanelDraft', () => {
 		expect(queue[0].payload).toMatchObject({
 			projectId: 5,
 			sectionId: null,
-			input: { title: 'Offline project capture' }
+			input: { title: 'Recognized video', labels: ['work'] }
 		});
 		expect(queue[0].payload.tmpId as number).toBeLessThan(0);
 		db.close();
@@ -416,4 +437,15 @@ describe('submitPanelDraft', () => {
 		expect(name).toContain('u7');
 		expect(offlineDbName({ ...CONTEXT, userId: 8 })).not.toBe(name);
 	});
+});
+
+it('submits every title line as a child of the chosen task', async () => {
+	const paths: string[] = [];
+	const draft = { ...createQuickAddDraft(), title: 'First\nSecond', projectId: 5, parentId: 19 };
+	const result = await submitPanelDraft(recordingClient(paths), draft, EMPTY_OPTIONS);
+	expect(result).toEqual({ count: 2, queued: false });
+	expect(paths.map((path) => new URL(path, INSTANCE).pathname)).toEqual([
+		'/api/v1/tasks/19/subtasks',
+		'/api/v1/tasks/19/subtasks'
+	]);
 });

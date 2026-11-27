@@ -191,8 +191,12 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 	}
 
 	/** Explicit destination. null is Inbox; a number is a project. */
-	function chooseProject(projectId: number | null): void {
-		draft = { ...draft, projectId };
+	function chooseProject(projectId: number | null | undefined): void {
+		draft = { ...draft, projectId, parentId: null, sectionId: null };
+	}
+
+	function chooseParent(parentId: number, projectId: number | null): void {
+		draft = { ...draft, parentId, projectId, sectionId: null };
 	}
 
 	function applyPayload(payload: ClipboardPayload, replace = false): void {
@@ -322,6 +326,7 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 		setTitle,
 		setDescription,
 		chooseProject,
+		chooseParent,
 		applyText,
 		paste,
 		replaceWithPending,

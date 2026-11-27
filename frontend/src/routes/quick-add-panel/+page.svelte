@@ -8,11 +8,11 @@
 	import { setApiClient } from '$lib/api/client';
 	import { linkPreview } from '$lib/api/endpoints/linkPreview';
 	import { loadPublicConfig } from '$lib/api/publicConfig';
-	import { appSettingsStore } from '$lib/stores/appSettings.svelte';
-	import { configStore } from '$lib/stores/config.svelte';
-	import { labelsStore } from '$lib/stores/labels.svelte';
-	import { projectsStore } from '$lib/stores/projects.svelte';
-	import { settingsStore } from '$lib/stores/settings.svelte';
+	import { config as configApi } from '$lib/api/endpoints/config';
+	import type { ConfigResponse, Task } from '$lib/api/types';
+	import { readRecentItems, recentItemsWorkspaceKey } from '$lib/stores/recentItems.svelte';
+	import type { RecentEntry } from '$lib/utils/quickSwitcher';
+	import { isProjectVisible } from '$lib/utils/visibility';
 	import { isSupportedLocale, setLocale, t } from '$lib/i18n';
 	import { loadServerUrl, normalizeServerUrl } from '$lib/native/serverUrl';
 	import { tauriDesktopIpc } from '$lib/native/desktopIpc';
@@ -21,6 +21,11 @@
 	import { connectPanel, type PanelConnection } from '$lib/desktop/panelConnection';
 	import { createQuickAddPanel } from '$lib/desktop/quickAddPanel.svelte';
 	import { createPanelSaver } from '$lib/desktop/quickAddPanel';
+	import {
+		groupPanelProjects,
+		loadPanelRecentTasks,
+		loadPanelTodayProjects
+	} from '$lib/desktop/panelDestinations';
 	import { createShareCapture } from '$lib/desktop/shareCapture';
 	import { createShareInbox } from '$lib/desktop/shareInbox';
 	import { quickAddSuggestionText } from '$lib/utils/quickAddDraft';
@@ -28,7 +33,12 @@
 	import { kickReplay } from '$lib/offline';
 
 	let connection: PanelConnection | null = null;
-	let workspaceLoaded = false;
+	let workspace = $state.raw<ConfigResponse | null>(null);
+	let history = $state.raw<RecentEntry[]>([]);
+	let todayProjectIds = $state.raw<number[]>([]);
+	let recentTasks = $state.raw<Task[]>([]);
+	let selectedParent = $state.raw<Task | null>(null);
+	let destinationsRequest = 0;
 	let opening = false;
 	let signIn = $state(false);
 	let titleEl: HTMLTextAreaElement | undefined = $state();
@@ -43,9 +53,9 @@
 			return connection.client;
 		},
 		getSubmitOptions: () => ({
-			labels: labelsStore.items,
-			projects: projectsStore.items,
-			projectRules: appSettingsStore.projectSuggestions
+			labels: workspace?.labels ?? [],
+			projects,
+			projectRules
 		}),
 		// One lease-gated drain through the shared replay engine, never a loop.
 		onQueued: () => kickReplay()
@@ -81,44 +91,75 @@
 	});
 
 	const projects = $derived(
-		projectsStore.items.filter((project) => project.status !== 'completed')
-	);
-	const destination = $derived(
-		resolveProjectSuggestion(
-			appSettingsStore.projectSuggestions,
-			quickAddSuggestionText(panel.draft),
-			projectsStore.items,
-			{ choice: panel.draft.projectId }
+		(workspace?.projects ?? []).filter(
+			(project) => project.status !== 'completed' && isProjectVisible(project, publicView)
 		)
 	);
+	const publicView = $derived(workspace?.settings?.publicView ?? false);
+	const projectRules = $derived(workspace?.appSettings?.projectSuggestions ?? []);
+	const projectGroups = $derived(groupPanelProjects(projects, history, todayProjectIds));
+	const parent = $derived(panel.draft.parentId === selectedParent?.id ? selectedParent : null);
+	const destination = $derived(
+		resolveProjectSuggestion(projectRules, quickAddSuggestionText(panel.draft), projects, {
+			choice: panel.draft.projectId
+		})
+	);
 	const destinationValue = $derived(
-		panel.draft.projectId === undefined
-			? destination.projectId === null
+		parent
+			? `task:${parent.id}`
+			: destination.projectId === null
 				? ''
 				: String(destination.projectId)
-			: panel.draft.projectId === null
-				? ''
-				: String(panel.draft.projectId)
 	);
-	const selectedProject = $derived(
-		projectsStore.items.find((project) => String(project.id) === destinationValue) ?? null
-	);
-	const suggested = $derived(
-		panel.draft.projectId === undefined && destination.projectId !== null && !destination.explicit
-	);
+	const suggested = $derived(!destination.explicit && destination.projectId !== null);
 
-	async function loadWorkspace(): Promise<void> {
+	function clearWorkspace(): void {
+		workspace = null;
+		history = [];
+		todayProjectIds = [];
+		recentTasks = [];
+		selectedParent = null;
+		panel.chooseProject(undefined);
+		previewCapable = false;
+	}
+
+	async function refreshDestinations(ready: PanelConnection): Promise<void> {
+		const request = ++destinationsRequest;
+		const isCurrent = () => connection === ready && request === destinationsRequest;
+		const opened = readRecentItems(recentItemsWorkspaceKey(ready.baseUrl, ready.userId));
+		history = opened;
 		try {
-			if (workspaceLoaded) {
-				await configStore.refresh();
-			} else {
-				await configStore.load();
-				workspaceLoaded = true;
+			const cfg = await configApi.get(ready.client);
+			if (!isCurrent()) return;
+			if (workspace?.userState?.activeContextId !== cfg.userState?.activeContextId) {
+				todayProjectIds = [];
 			}
-			if (isSupportedLocale(settingsStore.locale)) setLocale(settingsStore.locale);
+			if (cfg.settings?.publicView && !publicView) {
+				recentTasks = [];
+				selectedParent = null;
+				panel.chooseProject(undefined);
+			}
+			workspace = cfg;
+			const locale = cfg.settings?.locale;
+			if (isSupportedLocale(locale)) setLocale(locale);
 		} catch (error) {
 			console.warn('quick-add panel: workspace unavailable', error);
 		}
+		if (!isCurrent() || !workspace) return;
+		const cfg = workspace;
+		// Independent reads: failure to load Today must not hide the recent tasks.
+		await Promise.all([
+			loadPanelTodayProjects(ready.client, cfg.userState?.activeContextId ?? undefined)
+				.then((ids) => {
+					if (isCurrent()) todayProjectIds = ids;
+				})
+				.catch(() => {
+					if (isCurrent()) todayProjectIds = [];
+				}),
+			loadPanelRecentTasks(ready.client, opened, cfg.projects, publicView).then((tasks) => {
+				if (isCurrent()) recentTasks = tasks;
+			})
+		]);
 	}
 
 	/**
@@ -136,6 +177,7 @@
 		const stored = await loadServerUrl();
 		if (!stored) {
 			connection = null;
+			clearWorkspace();
 			signIn = true;
 			return null;
 		}
@@ -148,6 +190,7 @@
 				return connection;
 			}
 			connection = null;
+			clearWorkspace();
 		}
 		try {
 			connection = await connectPanel({ ipc: tauriDesktopIpc, baseUrl: stored });
@@ -158,7 +201,6 @@
 		signIn = connection === null;
 		if (!connection) return null;
 		setApiClient(connection.client);
-		void loadWorkspace();
 		void refreshPreviewCapability();
 		return connection;
 	}
@@ -180,6 +222,7 @@
 			void shareCapture.sync();
 			const paste = await tauriQuickAddIpc.takePaste();
 			const ready = await ensureConnection();
+			if (ready) void refreshDestinations(ready);
 			await tick();
 			autoGrow(titleEl);
 			autoGrow(descriptionEl);
@@ -248,7 +291,16 @@
 		if (text.trim()) panel.applyText(text);
 	}
 
-	function onProjectChange(value: string): void {
+	function onDestinationChange(value: string): void {
+		if (value.startsWith('task:')) {
+			const task = recentTasks.find((task) => `task:${task.id}` === value);
+			if (task) {
+				selectedParent = task;
+				panel.chooseParent(task.id, task.projectId);
+			}
+			return;
+		}
+		selectedParent = null;
 		panel.chooseProject(value === '' ? null : Number(value));
 	}
 
@@ -432,15 +484,47 @@
 				<select
 					id="quick-add-panel-destination"
 					value={destinationValue}
-					onchange={(event) => onProjectChange(event.currentTarget.value)}
+					onchange={(event) => onDestinationChange(event.currentTarget.value)}
 					class="h-8 max-w-[14rem] truncate rounded-md border border-border bg-background px-2 text-xs font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
 				>
 					<option value="">{$t('nav.inbox')}</option>
-					{#each projects as project (project.id)}
-						<option value={project.id}>{project.title}</option>
-					{/each}
+					{#if parent && !recentTasks.some((task) => task.id === parent.id)}
+						<option value={`task:${parent.id}`}>{parent.title}</option>
+					{/if}
+					{#if projectGroups.recent.length}
+						<optgroup label={$t('quickAddPanel.recentProjects')}>
+							{#each projectGroups.recent as project (project.id)}
+								<option value={String(project.id)}
+									>{todayProjectIds.includes(project.id)
+										? $t('quickAddPanel.recentProjectOnToday', { values: { title: project.title } })
+										: project.title}</option
+								>
+							{/each}
+						</optgroup>
+					{/if}
+					{#if recentTasks.length}
+						<optgroup label={$t('quickAddPanel.recentTasks')}>
+							{#each recentTasks as task (task.id)}
+								<option value={`task:${task.id}`}>{task.title}</option>
+							{/each}
+						</optgroup>
+					{/if}
+					{#if projectGroups.today.length}
+						<optgroup label={$t('quickAddPanel.todayProjects')}>
+							{#each projectGroups.today as project (project.id)}
+								<option value={String(project.id)}>{project.title}</option>
+							{/each}
+						</optgroup>
+					{/if}
+					{#if projectGroups.other.length}
+						<optgroup label={$t('quickAddPanel.otherProjects')}>
+							{#each projectGroups.other as project (project.id)}
+								<option value={String(project.id)}>{project.title}</option>
+							{/each}
+						</optgroup>
+					{/if}
 				</select>
-				{#if suggested && selectedProject}
+				{#if suggested}
 					<span
 						class="inline-flex items-center gap-0.5 text-[11px] font-medium text-primary"
 						title={$t('quickAddPanel.suggestedHint')}
