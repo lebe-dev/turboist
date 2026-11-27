@@ -1,5 +1,6 @@
 import type { DayPart } from '$lib/api/types';
 import { dropModeForOffset, type DropMode } from './dependencyDrop';
+import type { DragPoint } from "./dayPartDropPosition";
 
 export const SECTION_MIME = 'application/x-turboist-section';
 export const TASK_MIME = 'application/x-turboist-task';
@@ -88,8 +89,8 @@ let touchTaskListener: TouchTaskDragListener | null = null;
  * phase and every phase of the drop bar floating over the list.
  */
 export interface TouchDayPartDragListener {
-	begin(taskId: number): void;
-	over(part: DayPart | null): void;
+	begin(taskId: number, point: DragPoint): void;
+	over(part: DayPart | null, point: DragPoint): void;
 	drop(part: DayPart | null): void;
 }
 
@@ -186,7 +187,10 @@ function armDrag(): void {
 	sourceEl.style.opacity = '0.3';
 	window.addEventListener('touchmove', blockScroll, { passive: false });
 	touchTaskListener?.begin(activeTouchDrag.taskId);
-	touchDayPartListener?.begin(activeTouchDrag.taskId);
+	touchDayPartListener?.begin(activeTouchDrag.taskId, {
+		x: activeTouchDrag.startX,
+		y: activeTouchDrag.startY
+	});
 }
 
 // Undoes everything a touch drag may have set up: hold timer, ghost, faded
@@ -297,7 +301,7 @@ export function updateTouchDrag(e: TouchEvent): boolean {
 	}
 	const hit = taskRowHitAt(el, touch.clientY);
 	touchTaskListener?.over(hit?.targetId ?? null, hit?.mode ?? null, touch.clientX, touch.clientY);
-	touchDayPartListener?.over(dayPartAt(el));
+	touchDayPartListener?.over(dayPartAt(el), { x: touch.clientX, y: touch.clientY });
 
 	return true;
 }

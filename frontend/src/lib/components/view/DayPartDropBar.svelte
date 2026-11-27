@@ -1,16 +1,33 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import { positionDayPartDropBar, type DragPoint } from '$lib/utils/dayPartDropPosition';
 	import type { DayPart } from '$lib/api/types';
 	import type { DayPartDrag } from '$lib/hooks/useDayPartDrag.svelte';
 	import type { DayPartGroupMeta } from '$lib/utils/viewGroup';
 	import { iconFor } from './dayPartIcon';
 	import { t } from '$lib/i18n';
 
-	// Every phase of the day, floated over the top of the page while a row is
-	// carried. The page leaves out a phase nothing falls into, so without the bar
-	// an empty evening could not be dropped onto at all; and a long day pushes
-	// most phases off screen. It floats rather than sitting in the flow, so
-	// appearing never shifts the rows under the pointer.
 	let { drag, parts }: { drag: DayPartDrag; parts: DayPartGroupMeta[] } = $props();
+	let width = $state(0);
+	let height = $state(0);
+	let viewportWidth = $state(0);
+	let viewportHeight = $state(0);
+	let position = $state.raw<DragPoint | null>(null);
+
+	$effect(() => {
+		const pointer = drag.pointer;
+		if (!pointer || !width || !height || !viewportWidth || !viewportHeight) return;
+		position = positionDayPartDropBar(
+			pointer,
+			{ width, height },
+			{ width: viewportWidth, height: viewportHeight },
+			untrack(() => position)
+		);
+	});
+
+	function trackPointer(event: DragEvent): void {
+		drag.movePointer({ x: event.clientX, y: event.clientY });
+	}
 
 	function onDragOver(e: DragEvent, part: DayPart): void {
 		if (drag.draggedId === null) return;
@@ -34,11 +51,21 @@
 	}
 </script>
 
-<div class="pointer-events-none fixed inset-x-0 top-2 z-50 flex justify-center px-2">
-	<div
-		class="pointer-events-auto w-full max-w-xl rounded-xl border bg-popover p-2 shadow-lg"
-		data-testid="day-part-drop-bar"
-	>
+<svelte:window
+	bind:innerWidth={viewportWidth}
+	bind:innerHeight={viewportHeight}
+	ondragovercapture={trackPointer}
+/>
+
+<div
+	bind:offsetWidth={width}
+	bind:offsetHeight={height}
+	style:left={position ? `${position.x}px` : undefined}
+	style:top={position ? `${position.y}px` : undefined}
+	class:invisible={!position}
+	class="fixed z-50 w-[calc(100%-1rem)] max-w-sm rounded-xl border bg-popover p-2 shadow-lg"
+	data-testid="day-part-drop-bar"
+>
 		<div class="px-2 pb-1.5 text-xs text-muted-foreground">{$t('page.today.dayPartDropHint')}</div>
 		<div class="grid grid-cols-4 gap-1">
 			{#each parts as meta (meta.part)}
@@ -62,5 +89,4 @@
 				</div>
 			{/each}
 		</div>
-	</div>
 </div>

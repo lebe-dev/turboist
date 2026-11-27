@@ -138,7 +138,7 @@
 	function onTaskDragStart(e: DragEvent) {
 		setTaskDrag(e, task.id);
 		dependencyDrag?.begin(task.id);
-		dayPartDrag?.begin(task.id);
+		dayPartDrag?.begin(task.id, { x: e.clientX, y: e.clientY });
 	}
 
 	function onTaskDragEnd() {

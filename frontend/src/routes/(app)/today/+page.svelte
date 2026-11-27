@@ -118,8 +118,11 @@
 	setContext(DAY_PART_DRAG_KEY, dayPartDrag);
 	$effect(() =>
 		setTouchDayPartDragListener({
-			begin: (id) => dayPartDrag.begin(id),
-			over: (part) => dayPartDrag.over(part),
+			begin: (id, point) => dayPartDrag.begin(id, point),
+			over: (part, point) => {
+				dayPartDrag.movePointer(point);
+				dayPartDrag.over(part);
+			},
 			drop: (part) => dayPartDrag.drop(part)
 		})
 	);

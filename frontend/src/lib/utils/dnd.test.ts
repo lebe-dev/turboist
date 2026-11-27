@@ -113,14 +113,19 @@ describe('touch drag between the phases of a day', () => {
 
 	it('reports the phase under the finger and the one it was let go over', () => {
 		const evening = phase('evening');
-		const { calls, off } = listen();
+		const begin = vi.fn();
+		const over = vi.fn();
+		const drop = vi.fn();
+		const off = setTouchDayPartDragListener({ begin, over, drop });
 		armDragOn(row);
 		document.elementFromPoint = () => evening;
 		updateTouchDrag(touchEvent('touchmove', 20, 40));
 		expect(evening.parentElement!.classList.contains('touch-drag-over')).toBe(true);
 		const result = endTouchDrag(touchEvent('touchend', 20, 40));
 		expect(result).toBeNull();
-		expect(calls).toEqual(['begin 1', 'over evening', 'drop evening']);
+		expect(begin).toHaveBeenCalledWith(1, { x: 10, y: 10 });
+		expect(over).toHaveBeenCalledWith('evening', { x: 20, y: 40 });
+		expect(drop).toHaveBeenCalledWith('evening');
 		off();
 	});
 

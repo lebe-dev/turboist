@@ -1,4 +1,5 @@
 import type { DayPart } from '$lib/api/types';
+import type { DragPoint } from "$lib/utils/dayPartDropPosition";
 
 export interface DayPartDrag {
 	/** The task being carried, or null while no gesture is running. */
@@ -9,7 +10,9 @@ export interface DayPartDrag {
 	readonly hover: DayPart | null;
 	/** Where the task would land if let go now — null over its own phase or nothing. */
 	readonly landing: DayPart | null;
-	begin(taskId: number): void;
+	readonly pointer: DragPoint | null;
+	begin(taskId: number, point?: DragPoint): void;
+	movePointer(point: DragPoint): void;
 	over(part: DayPart | null): void;
 	/** Ends the gesture; moves the task when it was let go over another phase. */
 	drop(part: DayPart | null): void;
@@ -31,11 +34,13 @@ export function useDayPartDrag(opts: {
 }): DayPartDrag {
 	let draggedId = $state<number | null>(null);
 	let origin = $state<DayPart | null>(null);
+	let pointer = $state.raw<DragPoint | null>(null);
 	let hover = $state<DayPart | null>(null);
 
 	function reset(): void {
 		draggedId = null;
 		origin = null;
+		pointer = null;
 		hover = null;
 	}
 
@@ -52,7 +57,13 @@ export function useDayPartDrag(opts: {
 		get landing() {
 			return draggedId !== null && hover !== null && hover !== origin ? hover : null;
 		},
-		begin(taskId: number) {
+		get pointer() {
+			return pointer;
+		},
+		movePointer(point: DragPoint) {
+			if (draggedId !== null) pointer = point;
+		},
+		begin(taskId: number, point?: DragPoint) {
 			const from = opts.originOf(taskId);
 			if (from === null) {
 				reset();
@@ -60,6 +71,7 @@ export function useDayPartDrag(opts: {
 			}
 			draggedId = taskId;
 			origin = from;
+			pointer = point ?? null;
 			hover = null;
 		},
 		over(part: DayPart | null) {
