@@ -10,6 +10,7 @@
 <!-- eslint-disable svelte/no-navigation-without-resolve -->
 <a
 	href={link.href}
+	draggable={false}
 	target="_blank"
 	rel="noopener noreferrer"
 	title={$t('task.openLink')}

@@ -5,18 +5,24 @@ import type { DragPoint } from "./dayPartDropPosition";
 export const SECTION_MIME = 'application/x-turboist-section';
 export const TASK_MIME = 'application/x-turboist-task';
 
+// Tracks the item currently being dragged with the mouse. `dataTransfer` does
+// not expose the dragged id during `dragover` (only on `drop`), and a webview
+// may hide the custom MIME type from `types` entirely. The module state keeps
+// drop targets working there as well.
+let draggingTaskId: number | null = null;
+let draggingSectionId: number | null = null;
+
 export function setSectionDrag(e: DragEvent, sectionId: number): void {
+	draggingSectionId = sectionId;
 	if (!e.dataTransfer) return;
 	e.dataTransfer.setData(SECTION_MIME, String(sectionId));
 	e.dataTransfer.setData('text/plain', `section:${sectionId}`);
 	e.dataTransfer.effectAllowed = 'move';
 }
 
-// Tracks the task currently being dragged with the mouse. `dataTransfer` does
-// not expose the dragged id during `dragover` (only on `drop`), so a drop
-// target cannot tell whether it is hovering over the drag source. This module
-// state lets a TaskItem skip highlighting itself as a sub-task drop target.
-let draggingTaskId: number | null = null;
+export function clearSectionDrag(): void {
+	draggingSectionId = null;
+}
 
 export function setTaskDrag(e: DragEvent, taskId: number): void {
 	draggingTaskId = taskId;
@@ -34,24 +40,40 @@ export function clearTaskDrag(): void {
 	draggingTaskId = null;
 }
 
+const PLAIN_PREFIX: Record<'section' | 'task', string> = {
+	section: 'section:',
+	task: 'task:'
+};
+
+/**
+ * Reads an id from the custom MIME type when the webview preserves it, and
+ * falls back to the plain text payload otherwise. The plain payload is only
+ * readable on drop, which is enough for the write itself.
+ */
+function readId(e: DragEvent, kind: 'section' | 'task'): number | null {
+	if (!e.dataTransfer) return null;
+	const mime = kind === 'section' ? SECTION_MIME : TASK_MIME;
+	const fromMime = e.dataTransfer.getData(mime);
+	const prefix = PLAIN_PREFIX[kind];
+	const raw = fromMime !== '' ? fromMime : e.dataTransfer.getData('text/plain');
+	const id = Number(raw.startsWith(prefix) ? raw.slice(prefix.length) : raw);
+	return Number.isFinite(id) && id > 0 ? id : null;
+}
+
 export function hasDragKind(e: DragEvent, kind: 'section' | 'task'): boolean {
 	if (!e.dataTransfer) return false;
+	const fromModule = kind === 'task' ? draggingTaskId : draggingSectionId;
+	if (fromModule !== null) return true;
 	const mime = kind === 'section' ? SECTION_MIME : TASK_MIME;
 	return Array.from(e.dataTransfer.types).includes(mime);
 }
 
 export function readDraggedSection(e: DragEvent): number | null {
-	if (!e.dataTransfer) return null;
-	const v = e.dataTransfer.getData(SECTION_MIME);
-	const id = Number(v);
-	return Number.isFinite(id) && id > 0 ? id : null;
+	return draggingSectionId ?? readId(e, 'section');
 }
 
 export function readDraggedTask(e: DragEvent): number | null {
-	if (!e.dataTransfer) return null;
-	const v = e.dataTransfer.getData(TASK_MIME);
-	const id = Number(v);
-	return Number.isFinite(id) && id > 0 ? id : null;
+	return draggingTaskId ?? readId(e, 'task');
 }
 
 // Returns true if the cursor is in the upper half of the rect.
@@ -63,7 +85,8 @@ export function isUpperHalf(e: DragEvent, rect: DOMRect): boolean {
 
 interface TouchDragState {
 	taskId: number;
-	ghostEl: HTMLElement;
+	ghostEl: HTMLElement | null;
+	sourceEl: HTMLElement | null;
 	startX: number;
 	startY: number;
 	started: boolean;
@@ -154,16 +177,9 @@ function clearHighlight() {
 	}
 }
 
-function armDrag(): void {
-	if (!activeTouchDrag) return;
-	activeTouchDrag.armed = true;
-	activeTouchDrag.holdTimer = null;
-	if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-		try { navigator.vibrate(15); } catch { /* noop */ }
-	}
-
-	const sourceEl = document.querySelector(`[data-task-id="${activeTouchDrag.taskId}"]`) as HTMLElement | null;
-	if (!sourceEl) { activeTouchDrag = null; return; }
+function createGhost(taskId: number): { ghostEl: HTMLElement; sourceEl: HTMLElement } | null {
+	const sourceEl = document.querySelector(`[data-task-id="${taskId}"]`) as HTMLElement | null;
+	if (!sourceEl) return null;
 	const ghost = sourceEl.cloneNode(true) as HTMLElement;
 	// Keep the ghost out of `[data-task-id]` lookups and hit-testing.
 	ghost.removeAttribute('data-task-id');
@@ -182,15 +198,81 @@ function armDrag(): void {
 		transition: none;
 	`;
 	document.body.appendChild(ghost);
-	activeTouchDrag.ghostEl = ghost;
-	activeTouchDrag.started = true;
 	sourceEl.style.opacity = '0.3';
+	return { ghostEl: ghost, sourceEl };
+}
+
+function moveGhost(ghostEl: HTMLElement, x: number, y: number): void {
+	ghostEl.style.left = `${x - ghostEl.offsetWidth / 2}px`;
+	ghostEl.style.top = `${y - 30}px`;
+}
+
+function trackDropTarget(clientX: number, clientY: number, ghostEl: HTMLElement): void {
+	ghostEl.style.display = 'none';
+	const el = document.elementFromPoint(clientX, clientY);
+	ghostEl.style.display = '';
+
+	clearHighlight();
+	const sectionEl = el?.closest('[data-task-detach]') ??
+		(touchDayPartListener ? el?.closest('[data-day-part-drop]') : null) ??
+		(!taskRowHitAt(el, clientY) || !touchTaskListener
+			? el?.closest('[data-section-id]') ?? el?.closest('[data-section-root]')
+			: null);
+	if (sectionEl && sectionEl !== highlightedSectionEl) {
+		sectionEl.classList.add('touch-drag-over');
+		highlightedSectionEl = sectionEl;
+	}
+	const hit = taskRowHitAt(el, clientY);
+	touchTaskListener?.over(hit?.targetId ?? null, hit?.mode ?? null, clientX, clientY);
+	touchDayPartListener?.over(dayPartAt(el), { x: clientX, y: clientY });
+}
+
+// Resolves what is under the pointer when the gesture ends. Row drops are
+// committed through the task listener; a section or the project root is
+// returned for the page to move the task there.
+function dropAt(
+	taskId: number,
+	clientX: number,
+	clientY: number
+): { taskId: number; sectionId: number | null } | null {
+	const el = document.elementFromPoint(clientX, clientY);
+	if (touchDayPartListener) {
+		touchDayPartListener.drop(dayPartAt(el));
+		return null;
+	}
+	const hit = taskRowHitAt(el, clientY);
+	touchTaskListener?.drop(hit?.targetId ?? null, hit?.mode ?? null);
+	if (hit && touchTaskListener) return null;
+	if (el?.closest('[data-task-detach]')) {
+		touchTaskListener?.detach?.(taskId);
+		return null;
+	}
+	const sectionEl = el?.closest('[data-section-id]');
+	if (sectionEl) {
+		const rawId = sectionEl.getAttribute('data-section-id');
+		return { taskId, sectionId: rawId !== null ? Number(rawId) : null };
+	}
+	if (el?.closest('[data-section-root]')) return { taskId, sectionId: null };
+	return null;
+}
+
+function armDrag(): void {
+	const state = activeTouchDrag;
+	if (!state) return;
+	state.armed = true;
+	state.holdTimer = null;
+	if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+		try { navigator.vibrate(15); } catch { /* noop */ }
+	}
+
+	const visual = createGhost(state.taskId);
+	if (!visual) { activeTouchDrag = null; return; }
+	state.ghostEl = visual.ghostEl;
+	state.sourceEl = visual.sourceEl;
+	state.started = true;
 	window.addEventListener('touchmove', blockScroll, { passive: false });
-	touchTaskListener?.begin(activeTouchDrag.taskId);
-	touchDayPartListener?.begin(activeTouchDrag.taskId, {
-		x: activeTouchDrag.startX,
-		y: activeTouchDrag.startY
-	});
+	touchTaskListener?.begin(state.taskId);
+	touchDayPartListener?.begin(state.taskId, { x: state.startX, y: state.startY });
 }
 
 // Undoes everything a touch drag may have set up: hold timer, ghost, faded
@@ -203,8 +285,7 @@ function teardownTouchDrag(): TouchDragState | null {
 	if (state.holdTimer !== null) clearTimeout(state.holdTimer);
 	window.removeEventListener('touchmove', blockScroll);
 	if (state.ghostEl?.parentNode) state.ghostEl.parentNode.removeChild(state.ghostEl);
-	const sourceEl = document.querySelector(`[data-task-id="${state.taskId}"]`) as HTMLElement | null;
-	if (sourceEl) sourceEl.style.opacity = '';
+	if (state.sourceEl) state.sourceEl.style.opacity = '';
 	clearHighlight();
 	return state;
 }
@@ -226,7 +307,7 @@ export function cancelTouchDrag(): void {
 // ghost hung on screen and the window touchmove blocker killed scrolling
 // until the app was restarted. These window listeners guarantee cleanup.
 let safetyNetInstalled = false;
-function installTouchDragSafetyNet(): void {
+function installDragSafetyNet(): void {
 	if (safetyNetInstalled || typeof window === 'undefined') return;
 	safetyNetInstalled = true;
 	// Capture phase runs before the row's touchstart, so a stale drag left by
@@ -239,19 +320,26 @@ function installTouchDragSafetyNet(): void {
 		{ capture: true, passive: true }
 	);
 	window.addEventListener('touchcancel', () => cancelTouchDrag(), { capture: true, passive: true });
-	window.addEventListener('blur', () => cancelTouchDrag());
+	window.addEventListener('blur', () => {
+		cancelTouchDrag();
+		finishPointerDrag(0, 0, true);
+	});
 	document.addEventListener('visibilitychange', () => {
-		if (document.visibilityState === 'hidden') cancelTouchDrag();
+		if (document.visibilityState === 'hidden') {
+			cancelTouchDrag();
+			finishPointerDrag(0, 0, true);
+		}
 	});
 }
 
 export function initTouchDrag(e: TouchEvent, taskId: number, _sourceEl: HTMLElement): void {
-	installTouchDragSafetyNet();
+	installDragSafetyNet();
 	if (activeTouchDrag) return;
 	const touch = e.touches[0];
 	const state: TouchDragState = {
 		taskId,
-		ghostEl: null as unknown as HTMLElement,
+		ghostEl: null,
+		sourceEl: null,
 		startX: touch.clientX,
 		startY: touch.clientY,
 		started: false,
@@ -276,32 +364,11 @@ export function updateTouchDrag(e: TouchEvent): boolean {
 		return false;
 	}
 
-	if (!activeTouchDrag.started) return false;
+	if (!activeTouchDrag.started || !activeTouchDrag.ghostEl) return false;
 
 	e.preventDefault();
-
-	const { ghostEl } = activeTouchDrag;
-	ghostEl.style.left = `${touch.clientX - ghostEl.offsetWidth / 2}px`;
-	ghostEl.style.top = `${touch.clientY - 30}px`;
-
-	// Detect section under finger
-	ghostEl.style.display = 'none';
-	const el = document.elementFromPoint(touch.clientX, touch.clientY);
-	ghostEl.style.display = '';
-
-	clearHighlight();
-	const sectionEl = el?.closest('[data-task-detach]') ??
-		(touchDayPartListener ? el?.closest('[data-day-part-drop]') : null) ??
-		(!taskRowHitAt(el, touch.clientY) || !touchTaskListener
-			? el?.closest('[data-section-id]') ?? el?.closest('[data-section-root]')
-			: null);
-	if (sectionEl && sectionEl !== highlightedSectionEl) {
-		sectionEl.classList.add('touch-drag-over');
-		highlightedSectionEl = sectionEl;
-	}
-	const hit = taskRowHitAt(el, touch.clientY);
-	touchTaskListener?.over(hit?.targetId ?? null, hit?.mode ?? null, touch.clientX, touch.clientY);
-	touchDayPartListener?.over(dayPartAt(el), { x: touch.clientX, y: touch.clientY });
+	moveGhost(activeTouchDrag.ghostEl, touch.clientX, touch.clientY);
+	trackDropTarget(touch.clientX, touch.clientY, activeTouchDrag.ghostEl);
 
 	return true;
 }
@@ -309,7 +376,6 @@ export function updateTouchDrag(e: TouchEvent): boolean {
 export function endTouchDrag(e: TouchEvent): { taskId: number; sectionId: number | null } | null {
 	const state = teardownTouchDrag();
 	if (!state?.started) return null;
-	const { taskId } = state;
 
 	// Find drop target
 	const touch = e.changedTouches[0];
@@ -318,27 +384,126 @@ export function endTouchDrag(e: TouchEvent): { taskId: number; sectionId: number
 		touchDayPartListener?.drop(null);
 		return null;
 	}
-	const el = document.elementFromPoint(touch.clientX, touch.clientY);
-	if (touchDayPartListener) {
-		touchDayPartListener.drop(dayPartAt(el));
-		return null;
-	}
+	return dropAt(state.taskId, touch.clientX, touch.clientY);
+}
 
-	const hit = taskRowHitAt(el, touch.clientY);
-	touchTaskListener?.drop(hit?.targetId ?? null, hit?.mode ?? null);
-	if (hit && touchTaskListener) return null;
-	if (el?.closest('[data-task-detach]')) {
-		touchTaskListener?.detach?.(taskId);
-		return null;
-	}
+// --- Pointer drag-and-drop for desktop ---
 
-	const sectionEl = el?.closest('[data-section-id]');
-	if (sectionEl) {
-		const rawId = sectionEl.getAttribute('data-section-id');
-		return { taskId, sectionId: rawId !== null ? Number(rawId) : null };
+// WKWebView can swallow the HTML5 drag events, so the desktop shell drives the
+// same long-press/drop machinery from pointer events. Native drag stays off
+// there (the row renders as not draggable), while the web keeps HTML5 DnD.
+interface PointerDragState {
+	taskId: number;
+	startX: number;
+	startY: number;
+	pointerId: number;
+	ghostEl: HTMLElement | null;
+	sourceEl: HTMLElement | null;
+	started: boolean;
+}
+
+let activePointerDrag: PointerDragState | null = null;
+const POINTER_DRAG_THRESHOLD = 5;
+let suppressClickTimer: ReturnType<typeof setTimeout> | null = null;
+let bodyUserSelect = '';
+
+function suppressNextClick(): void {
+	const handler = (ev: MouseEvent) => {
+		ev.preventDefault();
+		ev.stopPropagation();
+	};
+	window.addEventListener('click', handler, { capture: true, once: true });
+	if (suppressClickTimer !== null) clearTimeout(suppressClickTimer);
+	suppressClickTimer = setTimeout(() => {
+		window.removeEventListener('click', handler, true);
+		suppressClickTimer = null;
+	}, 100);
+}
+
+function detachPointerListeners(): void {
+	window.removeEventListener('pointermove', onPointerDragMove);
+	window.removeEventListener('pointerup', onPointerDragEnd);
+	window.removeEventListener('pointercancel', onPointerDragCancel);
+	window.removeEventListener('dragstart', onPointerNativeDragStart, true);
+}
+
+function finishPointerDrag(clientX: number, clientY: number, cancelled: boolean): void {
+	const state = activePointerDrag;
+	if (!state) return;
+	activePointerDrag = null;
+	detachPointerListeners();
+	if (state.ghostEl?.parentNode) state.ghostEl.parentNode.removeChild(state.ghostEl);
+	if (state.sourceEl) state.sourceEl.style.opacity = '';
+	document.body.style.userSelect = bodyUserSelect;
+	clearHighlight();
+	if (!state.started) return;
+	suppressNextClick();
+	if (cancelled) {
+		touchTaskListener?.drop(null, null);
+		touchDayPartListener?.drop(null);
+		return;
 	}
-	if (el?.closest('[data-section-root]')) {
-		return { taskId, sectionId: null };
+	const result = dropAt(state.taskId, clientX, clientY);
+	if (result) window.dispatchEvent(new CustomEvent('turboist:task-touch-drop', { detail: result }));
+}
+
+function onPointerDragMove(e: PointerEvent): void {
+	const state = activePointerDrag;
+	if (!state || e.pointerId !== state.pointerId) return;
+	if (!state.started) {
+		const dx = e.clientX - state.startX;
+		const dy = e.clientY - state.startY;
+		if (Math.sqrt(dx * dx + dy * dy) < POINTER_DRAG_THRESHOLD) return;
+		const visual = createGhost(state.taskId);
+		if (!visual) {
+			finishPointerDrag(e.clientX, e.clientY, true);
+			return;
+		}
+		state.ghostEl = visual.ghostEl;
+		state.sourceEl = visual.sourceEl;
+		state.started = true;
+		document.getSelection()?.removeAllRanges();
+		bodyUserSelect = document.body.style.userSelect;
+		document.body.style.userSelect = 'none';
+		touchTaskListener?.begin(state.taskId);
+		touchDayPartListener?.begin(state.taskId, { x: state.startX, y: state.startY });
 	}
-	return null;
+	if (!state.ghostEl) return;
+	e.preventDefault();
+	moveGhost(state.ghostEl, e.clientX, e.clientY);
+	trackDropTarget(e.clientX, e.clientY, state.ghostEl);
+}
+
+function onPointerDragEnd(e: PointerEvent): void {
+	const state = activePointerDrag;
+	if (!state || e.pointerId !== state.pointerId) return;
+	finishPointerDrag(e.clientX, e.clientY, false);
+}
+
+function onPointerDragCancel(): void {
+	finishPointerDrag(0, 0, true);
+}
+
+function onPointerNativeDragStart(): void {
+	finishPointerDrag(0, 0, true);
+}
+
+export function initPointerDrag(e: PointerEvent, taskId: number): void {
+	if (e.button !== 0 || e.pointerType === 'touch') return;
+	if (activeTouchDrag || activePointerDrag) return;
+	installDragSafetyNet();
+	activePointerDrag = {
+		taskId,
+		startX: e.clientX,
+		startY: e.clientY,
+		pointerId: e.pointerId,
+		ghostEl: null,
+		sourceEl: null,
+		started: false
+	};
+	window.addEventListener('pointermove', onPointerDragMove, { passive: false });
+	window.addEventListener('pointerup', onPointerDragEnd);
+	window.addEventListener('pointercancel', onPointerDragCancel);
+	// A real native drag takes over the gesture; leave it to the browser.
+	window.addEventListener('dragstart', onPointerNativeDragStart, true);
 }

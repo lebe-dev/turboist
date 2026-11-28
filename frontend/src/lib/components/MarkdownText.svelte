@@ -15,6 +15,7 @@
 	{#if seg.type === 'link'}
 		<a
 			href={seg.href}
+			draggable={false}
 			target="_blank"
 			rel="noopener noreferrer"
 			class={linkClass}

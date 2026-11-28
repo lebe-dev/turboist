@@ -47,9 +47,11 @@
 		hasDragKind,
 		readDraggedTask,
 		initTouchDrag,
+		initPointerDrag,
 		updateTouchDrag,
 		endTouchDrag
 	} from '$lib/utils/dnd';
+	import { isDesktopPlatform } from '$lib/native/platform';
 
 	let {
 		task,
@@ -108,6 +110,11 @@
 			!taskSelectionStore.mode &&
 			(!dependencyDrag || (task.status === 'open' && !forceCompleted))
 	);
+	// WKWebView drops the HTML5 drag events, so the desktop shell carries rows
+	// with pointer events instead of the native drag API.
+	const desktop = isDesktopPlatform();
+	const nativeDragSource = $derived(dragSource && !desktop);
+	const pointerDragSource = $derived(dragSource && desktop);
 	const subtaskDropTarget = $derived(!!dependencyDrag && draggable && !taskSelectionStore.mode);
 	const subtaskDropHovered = $derived(dependencyDrag?.hover?.targetId === task.id);
 	const subtaskDropMode = $derived(dependencyDrag?.hover?.mode ?? null);
@@ -147,6 +154,10 @@
 		// A drop has already ended the gesture; this covers a release anywhere else.
 		dependencyDrag?.cancel();
 		dayPartDrag?.cancel();
+	}
+
+	function onTaskPointerDown(e: PointerEvent) {
+		initPointerDrag(e, task.id);
 	}
 
 	// Which of the two gestures the pointer is currently over this row for, from
@@ -383,12 +394,13 @@
 	class:opacity-40={dependencySource || dayPartSource}
 	style:padding-left={onToggleCollapse ? `${depth * 1.5 + 0.25}rem` : `${depth * 1.5 + 0.75}rem`}
 	data-task-id={task.id}
-	draggable={dragSource}
-	ondragstart={dragSource ? onTaskDragStart : undefined}
-	ondragend={dragSource ? onTaskDragEnd : undefined}
+	draggable={nativeDragSource}
+	ondragstart={nativeDragSource ? onTaskDragStart : undefined}
+	ondragend={nativeDragSource ? onTaskDragEnd : undefined}
 	ondragover={subtaskDropTarget ? onDependencyDragOver : reparentEnabled ? onChildDragOver : undefined}
 	ondragleave={subtaskDropTarget ? onDependencyDragLeave : reparentEnabled ? onChildDragLeave : undefined}
 	ondrop={subtaskDropTarget ? onDependencyDrop : reparentEnabled ? onChildDrop : undefined}
+	onpointerdown={pointerDragSource ? onTaskPointerDown : undefined}
 	ontouchstart={dragSource ? onTaskTouchStart : undefined}
 	ontouchmove={draggable && !taskSelectionStore.mode ? onTaskTouchMove : undefined}
 	ontouchend={draggable && !taskSelectionStore.mode ? onTaskTouchEnd : undefined}
@@ -463,6 +475,7 @@
 		<div class="flex items-center gap-2">
 			<a
 				href={taskHref}
+				draggable={false}
 				class="min-w-0 flex-1 break-words text-sm leading-snug"
 				class:font-medium={!checked}
 				class:line-through={checked}

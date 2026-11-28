@@ -82,6 +82,14 @@ describe('TaskItem description link', () => {
 	});
 });
 
+describe('TaskItem drag source', () => {
+	it('keeps the title link from taking over the row drag', () => {
+		render(TaskItem, { props: { task: task(), draggable: true } });
+		const link = screen.getByRole('link', { name: 'Plant tulips' });
+		expect(link).toHaveAttribute('draggable', 'false');
+	});
+});
+
 describe('TaskItem missing-labels marker', () => {
 	it('marks an open task that has no labels', () => {
 		render(TaskItem, { props: { task: task() } });
