@@ -335,10 +335,13 @@
 									<CardsIcon class="size-4" />
 									{$t('topbar.fromTemplate')}
 								</DropdownMenu.SubTrigger>
-								<DropdownMenu.SubContent class="max-h-72 w-56 overflow-y-auto">
+								<DropdownMenu.SubContent class="max-h-72 w-64 max-w-[calc(100vw-2rem)] overflow-y-auto">
 									{#each templatesStore.items as template (template.id)}
-										<DropdownMenu.Item onSelect={() => onPickTemplate?.(template.id)}>
-											<span class="truncate">{template.name}</span>
+										<DropdownMenu.Item
+											onSelect={() => onPickTemplate?.(template.id)}
+											class="whitespace-normal"
+										>
+											<span class="break-words">{template.name}</span>
 										</DropdownMenu.Item>
 									{/each}
 								</DropdownMenu.SubContent>
