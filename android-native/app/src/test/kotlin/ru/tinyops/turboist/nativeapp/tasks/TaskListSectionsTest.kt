@@ -1,6 +1,7 @@
 package ru.tinyops.turboist.nativeapp.tasks
 
 import ru.tinyops.turboist.core.model.DayPart
+import ru.tinyops.turboist.core.model.TaskStatus
 import ru.tinyops.turboist.core.model.view.RelativeDay
 import ru.tinyops.turboist.nativeapp.R
 import java.time.LocalDate
@@ -66,6 +67,19 @@ class TaskListSectionsTest {
         val section = overdueSection(listOf(task(1)), titles)
 
         assertEquals(SectionHeading.Overdue, section?.heading)
+        assertEquals(listOf(1L), section?.rows?.map { it.task.localId })
+    }
+
+    @Test
+    fun `a day with nothing finished has no finished block at all`() {
+        assertNull(completedTodaySection(emptyList(), titles))
+    }
+
+    @Test
+    fun `the finished block starts folded so it leaves the open day its room`() {
+        val section = completedTodaySection(listOf(task(1, status = TaskStatus.COMPLETED)), titles)
+
+        assertEquals(true, section?.foldedByDefault)
         assertEquals(listOf(1L), section?.rows?.map { it.task.localId })
     }
 

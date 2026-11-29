@@ -294,7 +294,10 @@ fun AppShell(
                                 selected = { currentDestination.isOn(it) },
                                 onSelect = { destination ->
                                     open(destination)
-                                    scope.launch { drawerState.close() }
+                                    // The screen is already on its way in; letting the
+                                    // drawer slide away over it reads as part of the
+                                    // screen change, so it is put away at once.
+                                    scope.launch { drawerState.snapTo(DrawerValue.Closed) }
                                 },
                                 onSignOut = onSignOut,
                                 dailyPlanEnabled = dailyPlanEnabled,
@@ -303,11 +306,11 @@ fun AppShell(
                                 selectedTask = openTask,
                                 onOpenProject = { localId ->
                                     openPinnedProject(localId)
-                                    scope.launch { drawerState.close() }
+                                    scope.launch { drawerState.snapTo(DrawerValue.Closed) }
                                 },
                                 onOpenTask = { localId ->
                                     openPinnedTask(localId)
-                                    scope.launch { drawerState.close() }
+                                    scope.launch { drawerState.snapTo(DrawerValue.Closed) }
                                 },
                             )
                         }

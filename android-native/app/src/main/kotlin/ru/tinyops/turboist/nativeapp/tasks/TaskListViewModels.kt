@@ -130,13 +130,14 @@ class TodayViewModel
                 combine(
                     repository.observeOverdue(moment.dayStart),
                     repository.observeToday(moment.dayStart),
+                    repository.observeCompletedToday(moment.dayStart),
                     repository.observeProjectTitles(),
                     calendar.observe(ViewWindows.day(moment.dayStart)),
-                ) { overdue, today, titles, events ->
-                    val blocks =
-                        listOfNotNull(overdueSection(overdue, titles)) +
-                            dayPartSections(today, titles, moment.activePart)
-                    withPhaseEvents(blocks, events, clock.zone, DayPartSchedule.Default, moment.activePart)
+                ) { overdue, today, completed, titles, events ->
+                    val day = dayPartSections(today, titles, moment.activePart)
+                    listOfNotNull(overdueSection(overdue, titles)) +
+                        withPhaseEvents(day, events, clock.zone, DayPartSchedule.Default, moment.activePart) +
+                        listOfNotNull(completedTodaySection(completed, titles))
                 }
             }.offMainThread()
 

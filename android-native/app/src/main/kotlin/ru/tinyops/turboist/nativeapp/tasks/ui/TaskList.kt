@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CopyAll
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.Inventory2
@@ -358,7 +357,7 @@ private fun rowActions(
     }
 
 /** Where a row rests after it has been swiped. */
-private enum class RowSwipe { COMPLETE, SETTLED, REVEALED }
+private enum class RowSwipe { SETTLED, REVEALED }
 
 /** One action a swiped row uncovers. */
 private data class RowAction(
@@ -368,18 +367,21 @@ private data class RowAction(
 )
 
 /**
- * A row with its two gestures.
+ * A row with its swipe gesture.
  *
- * Swiping towards the end finishes the task. Swiping towards the start only
- * uncovers the actions behind the row — tomorrow, unless the task is already
- * on it; the backlog, unless it is already parked — and the
- * row stays open until one of them is tapped or the row is swiped or tapped
- * shut. Taking the action on the
- * swipe itself made it far too easy to park a task by accident while scrolling.
+ * Swiping towards the start uncovers the actions behind the row — tomorrow,
+ * unless the task is already on it; the backlog, unless it is already parked —
+ * and the row stays open until one of them is tapped or the row is swiped or
+ * tapped shut. Taking the action on the swipe itself made it far too easy to
+ * park a task by accident while scrolling.
  *
- * Neither gesture dismisses the row: it leaves the list only if the change takes
- * it out of the query behind it, which is the honest outcome — a completed task
- * disappears from a day view and stays put on a project's.
+ * Ticking a task off is not a swipe: it belongs to the control on the left of
+ * the row and to the named actions an assistive reader is offered, so a scroll
+ * cannot complete work by accident.
+ *
+ * The swipe does not dismiss the row: it leaves the list only if the change
+ * takes it out of the query behind it, which is the honest outcome — a completed
+ * task disappears from a day view and stays put on a project's.
  */
 @Composable
 private fun SwipeableTaskRow(
@@ -409,17 +411,7 @@ private fun SwipeableTaskRow(
     val phaseMoves = if (carriable) DROP_DAY_PARTS.filter { it != part } else emptyList()
     val panelWidth = ACTION_WIDTH * actions.size
     val revealing by remember { derivedStateOf { swipe.offset.let { !it.isNaN() && it < 0f } } }
-    val completing by remember { derivedStateOf { swipe.offset.let { !it.isNaN() && it > 0f } } }
 
-    // Ticking the task off is the one swipe that acts on its own; the row springs
-    // back as soon as it has. Both effects enter only when they have something
-    // to do, so a row scrolled into view starts no coroutine of its own.
-    if (swipe.settledValue == RowSwipe.COMPLETE) {
-        LaunchedEffect(Unit) {
-            callbacks.onToggleComplete(task)
-            swipe.animateTo(RowSwipe.SETTLED)
-        }
-    }
     // Picking starts with every row shut: an open one would hold actions that
     // are not what a tap means any more.
     if (selectionMode) {
@@ -444,11 +436,10 @@ private fun SwipeableTaskRow(
                     onDrop = { carried, target -> onMoveToDayPart?.invoke(carried, target) },
                 ).dayPartDragFade(task, drag)
                 .clip(shape)
-                .onSizeChanged { size ->
+                .onSizeChanged {
                     val panel = with(density) { panelWidth.toPx() }
                     swipe.updateAnchors(
                         DraggableAnchors {
-                            RowSwipe.COMPLETE at size.width * COMPLETE_TRAVEL
                             RowSwipe.SETTLED at 0f
                             RowSwipe.REVEALED at -panel
                         },
@@ -480,7 +471,6 @@ private fun SwipeableTaskRow(
                         }
                 },
     ) {
-        if (completing) CompleteBackground(modifier = Modifier.matchParentSize())
         if (revealing) {
             RowActionPanel(
                 actions = actions,
@@ -513,30 +503,8 @@ private fun SwipeableTaskRow(
 }
 
 /**
- * What shows behind a row being swiped towards the end: the tick it stands for.
- *
- * The icon is described to no one: it is the feedback of a gesture and exists
- * only while that gesture is under way. A reader that cannot make the gesture is
- * offered the same action on the row itself instead.
+ * The actions a row uncovers when it is swiped towards the start, each named under its icon.
  */
-@Composable
-private fun CompleteBackground(modifier: Modifier = Modifier) {
-    Row(
-        modifier =
-            modifier
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.CheckCircle,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/** The actions a row uncovers when it is swiped towards the start, each named under its icon. */
 @Composable
 private fun RowActionPanel(
     actions: List<RowAction>,
@@ -776,9 +744,6 @@ private val FAB_CLEARANCE = 96.dp
 
 /** The width of one action a swiped row uncovers. */
 private val ACTION_WIDTH = 76.dp
-
-/** How far, as a share of its width, a row travels towards the end to be ticked off. */
-private const val COMPLETE_TRAVEL = 0.4f
 
 /** Room under the last row for the selection toolbar. */
 private val TOOLBAR_CLEARANCE = 112.dp

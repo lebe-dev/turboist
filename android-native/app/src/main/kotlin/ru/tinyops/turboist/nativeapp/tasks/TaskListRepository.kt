@@ -14,6 +14,7 @@ import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.core.model.UserSettings
 import ru.tinyops.turboist.core.model.view.TimeWindow
+import ru.tinyops.turboist.core.model.view.ViewWindows
 import ru.tinyops.turboist.core.network.TurboistJson
 import ru.tinyops.turboist.core.network.dto.UserSettingsDto
 import ru.tinyops.turboist.core.network.mapping.toUserSettings
@@ -98,6 +99,16 @@ class TaskListRepository
         /** How much finished work the replica holds inside [window], drawn or not. */
         fun observeCompletedCount(window: TimeWindow): Flow<Int> =
             views.observeCompletedCount(window.from, window.untilExclusive)
+
+        /**
+         * Work the user finished on the day beginning at [dayStart], most
+         * recently completed first, for the day view's own finished block.
+         *
+         * A day's finished work is bounded by what the user did in it, so the
+         * list is read in one page rather than paged like the history.
+         */
+        fun observeCompletedToday(dayStart: Long): Flow<List<Task>> =
+            observeCompleted(ViewWindows.day(dayStart), COMPLETED_TODAY_LIMIT)
 
         /**
          * Every task of one project, whatever its status.
@@ -210,4 +221,13 @@ class TaskListRepository
          * it being torn down and set up again.
          */
         private fun hydrated(rows: Flow<List<TaskRow>>): Flow<List<Task>> = hydratedTasks(rows, facts.current)
+
+        private companion object {
+            /**
+             * How much of one day's finished work the Today screen will draw.
+             * Far above what a person completes in a day, and a fixed floor
+             * under the query so a pathological day cannot make a list heavy.
+             */
+            const val COMPLETED_TODAY_LIMIT = 200
+        }
     }
