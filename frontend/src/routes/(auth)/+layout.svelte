@@ -1,8 +1,13 @@
 <script lang="ts">
+	import { windowChromeStore } from '$lib/stores/windowChrome.svelte';
+
 	let { children } = $props();
 </script>
 
-<div class="flex min-h-screen items-center justify-center bg-background p-6">
+<div
+	class="flex min-h-screen items-center justify-center bg-background p-6"
+	data-tauri-drag-region={windowChromeStore.titlebarVisible ? undefined : 'deep'}
+>
 	<div class="w-full max-w-sm">
 		<div class="mb-8 text-center">
 			<h1

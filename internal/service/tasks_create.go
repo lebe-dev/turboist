@@ -15,6 +15,41 @@ type TaskService struct {
 	projects   *repo.ProjectRepo
 	taskLabels *repo.TaskLabelsRepo
 	autoLabels *AutoLabelsService
+	created    TaskCreatedHook
+	todayLock  *TodayLockService
+}
+
+// WithTodayLock makes every create ask the Today focus lock first. Returns the
+// service for chaining.
+func (s *TaskService) WithTodayLock(l *TodayLockService) *TaskService {
+	s.todayLock = l
+	return s
+}
+
+// CheckTodayLock asks the Today focus lock whether a write may leave a task
+// where after says. For callers that change a task without going through Create
+// (the PATCH handler); nil when no lock is wired.
+func (s *TaskService) CheckTodayLock(ctx context.Context, before *model.Task, after TodayPlacement) error {
+	return s.todayLock.Check(ctx, before, after)
+}
+
+// TaskCreatedHook is told about every task TaskService.Create made. It must not
+// fail the create: implementations log their own errors.
+type TaskCreatedHook interface {
+	TaskCreated(ctx context.Context, t *model.Task)
+}
+
+// WithCreatedHook attaches a hook run after every successful create (the
+// link-title queue). Returns the service for chaining.
+func (s *TaskService) WithCreatedHook(h TaskCreatedHook) *TaskService {
+	s.created = h
+	return s
+}
+
+func (s *TaskService) notifyCreated(ctx context.Context, t *model.Task) {
+	if s.created != nil {
+		s.created.TaskCreated(ctx, t)
+	}
 }
 
 // NewTaskService constructs a TaskService.
@@ -30,6 +65,9 @@ func (s *TaskService) Create(ctx context.Context, in repo.CreateTask, explicitLa
 	const op = "service.TaskService.Create"
 	log := logging.FromContext(ctx)
 	log.DebugContext(ctx, op)
+	if err := s.todayLock.Check(ctx, nil, TodayPlacement{ProjectID: in.ProjectID, DueAt: in.DueAt, Status: model.TaskStatusOpen}); err != nil {
+		return nil, err
+	}
 	if in.ProjectID != nil && s.projects != nil {
 		p, err := s.projects.Get(ctx, *in.ProjectID)
 		if err != nil {
@@ -67,9 +105,11 @@ func (s *TaskService) Create(ctx context.Context, in repo.CreateTask, explicitLa
 			return nil, err
 		}
 		log.InfoContext(ctx, "task created", slog.String("op", op), slog.Int64("task_id", t.ID))
+		s.notifyCreated(ctx, out)
 		return out, nil
 	}
 	log.InfoContext(ctx, "task created", slog.String("op", op), slog.Int64("task_id", t.ID))
+	s.notifyCreated(ctx, t)
 	return t, nil
 }
 

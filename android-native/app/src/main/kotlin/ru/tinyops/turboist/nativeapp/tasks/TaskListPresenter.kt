@@ -17,6 +17,7 @@ import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.core.model.TaskStatus
+import ru.tinyops.turboist.core.model.diagnostics.Faults
 import ru.tinyops.turboist.core.model.view.WeekPlanStats
 import ru.tinyops.turboist.core.sync.write.TaskDestination
 import ru.tinyops.turboist.core.sync.write.TaskEdit
@@ -78,6 +79,15 @@ enum class TaskListMessage {
     /** The task cannot be completed while something still stands in its way. */
     BLOCKED,
 
+    /** The Today focus lock keeps the task out of the day: another day, or one of today's projects. */
+    TODAY_LOCKED,
+
+    /**
+     * The Today focus lock keeps the task out of the finished work: only the work
+     * of the projects already on Today may be ticked off.
+     */
+    TODAY_LOCKED_COMPLETE,
+
     /** The two tasks are already linked that way, so there is nothing to add. */
     RELATION_EXISTS,
 
@@ -93,9 +103,27 @@ enum class TaskListMessage {
     /** The task was not split — most often because there is already work under it. */
     DECOMPOSE_FAILED,
 
+    /** The week already holds as many top-level tasks as the installation allows. */
+    WEEK_LIMIT_REACHED,
+
+    /** The backlog already holds as many top-level tasks as the installation allows. */
+    BACKLOG_LIMIT_REACHED,
+
     /** The change did not happen, and the user is not expected to know why. */
     FAILED,
 }
+
+/**
+ * The sentence a spent planning budget gets, whichever screen asked for the plan.
+ *
+ * The week and the backlog are two different budgets, and "the week is full" is
+ * not what a person who tried to park something needs to read.
+ */
+internal fun WriteRefused.PlanLimitReached.planMessage(): TaskListMessage =
+    when (planState) {
+        PlanState.WEEK -> TaskListMessage.WEEK_LIMIT_REACHED
+        else -> TaskListMessage.BACKLOG_LIMIT_REACHED
+    }
 
 /**
  * What a change to a whole selection did, in the words a screen needs to report it.
@@ -110,6 +138,7 @@ data class BulkOutcome(
     val changed: Int,
     val leftBlocked: Int = 0,
     val leftLocked: Int = 0,
+    val leftCapped: Int = 0,
 )
 
 /**
@@ -145,6 +174,16 @@ interface TaskListActions {
 
     /** Commits a task to the current week. */
     suspend fun planForWeek(taskLocalId: Long)
+
+    /**
+     * Copies a task and gives the copy its own due date; the source keeps its
+     * own. Only a list that offers the swipe action calls it.
+     */
+    suspend fun duplicateTo(
+        taskLocalId: Long,
+        dueAt: Long,
+        dueHasTime: Boolean,
+    ) = Unit
 
     /** Applies a field edit. The edit carries only the fields that changed. */
     suspend fun edit(
@@ -252,13 +291,12 @@ class TaskListPresenter(
 
     /** Ticks a task off, or puts it back, depending on where it stands now. */
     fun toggleComplete(task: Task) {
+        val completing = task.status != TaskStatus.COMPLETED
         scope.launch {
-            report {
-                if (task.status == TaskStatus.COMPLETED) {
-                    actions.uncomplete(task.localId)
-                } else {
-                    actions.complete(task.localId)
-                }
+            report(
+                locked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
+            ) {
+                if (completing) actions.complete(task.localId) else actions.uncomplete(task.localId)
             }
         }
     }
@@ -287,19 +325,46 @@ class TaskListPresenter(
         scope.launch { report { actions.edit(task.localId, edit) } }
     }
 
-    /** Moves a task to another phase of the day — what a row carried onto another phase's block asks for. */
+    /**
+     * Copies a task onto the given day, keeping its time of day. The source stays
+     * where it is, so an undated task gets a dated copy.
+     */
+    fun duplicateToDay(
+        task: Task,
+        day: LocalDate,
+        zone: ZoneId,
+    ) {
+        val at = task.copyDueAt(day, zone)
+        scope.launch { report { actions.duplicateTo(task.localId, at, task.dueHasTime) } }
+    }
+
+    /**
+     * Moves a task to another phase of the day — what a row carried onto another phase's block asks for.
+     * The task's open subtasks go with it, so a piece of work is never split across phases.
+     */
     fun moveToDayPart(
         task: Task,
         part: DayPart,
     ) {
         val edit = dayPartEdit(task, part)
-        if (edit == TaskEdit()) return
-        scope.launch { report { actions.edit(task.localId, edit) } }
+        val followers = subtasksToRepart(state.value.sections, task, part)
+        if (edit == TaskEdit() && followers.isEmpty()) return
+        scope.launch {
+            report {
+                if (edit != TaskEdit()) actions.edit(task.localId, edit)
+                for (sub in followers) actions.edit(sub.localId, dayPartEdit(sub, part))
+            }
+        }
     }
 
     /** Starts picking tasks, with the one that was long-pressed already picked. */
     fun startSelection(taskLocalId: Long) {
         selection.value = Selection(active = true, ids = setOf(taskLocalId))
+    }
+
+    /** Enters selection mode with nothing picked yet — the top bar's "select" button. */
+    fun beginSelection() {
+        selection.value = Selection(active = true)
     }
 
     /**
@@ -397,7 +462,7 @@ class TaskListPresenter(
                 val change = write(port, ids)
                 clearSelection()
                 bulkOutgoing.emit(
-                    BulkOutcome(action, change.changed, change.leftBlocked, change.leftLocked),
+                    BulkOutcome(action, change.changed, change.leftBlocked, change.leftLocked, change.leftCapped),
                 )
             }
         }
@@ -408,20 +473,32 @@ class TaskListPresenter(
      * read. A refusal is expected traffic — the device repeats the server's rules
      * precisely so the user meets them here — so it is reported, not thrown.
      *
-     * Only the blocked-task refusal is told apart, because it is the only one a
-     * list can provoke that the user can act on: something else has to be
-     * finished first. Every other refusal, and every unexpected failure, says the
-     * same thing to the user — the change did not happen — and inventing a
-     * different sentence for each would be noise rather than help.
+     * Only the blocked-task and the Today-lock refusals are told apart, because
+     * they are the ones a list can provoke that the user can act on: something
+     * else has to be finished first, or the task belongs to another day. A
+     * completion says its own sentence for the lock, since "not today's work" and
+     * "not today's project" refuse two different gestures. Every other refusal,
+     * and every unexpected failure, says the same thing to the user — the change
+     * did not happen — and inventing a different sentence for each would be noise
+     * rather than help.
      */
-    private suspend fun report(write: suspend () -> Unit) {
+    private suspend fun report(
+        locked: TaskListMessage = TaskListMessage.TODAY_LOCKED,
+        write: suspend () -> Unit,
+    ) {
         try {
             write()
         } catch (refusal: WriteRefused) {
             outgoing.emit(
-                if (refusal is WriteRefused.TaskBlocked) TaskListMessage.BLOCKED else TaskListMessage.FAILED,
+                when (refusal) {
+                    is WriteRefused.TaskBlocked -> TaskListMessage.BLOCKED
+                    is WriteRefused.TodayLocked -> locked
+                    is WriteRefused.PlanLimitReached -> refusal.planMessage()
+                    else -> TaskListMessage.FAILED
+                },
             )
         } catch (failure: RuntimeException) {
+            Faults.report("tasks", "A change to a task list failed", failure)
             outgoing.emit(TaskListMessage.FAILED)
         }
     }

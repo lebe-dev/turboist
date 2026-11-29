@@ -11,7 +11,7 @@ RUN APP_VERSION=$(cat /build/VERSION) && \
     yarn --frozen-lockfile && \
     yarn build
 
-FROM golang:1.26-alpine3.24 AS app-build
+FROM golang:1.27-alpine3.24 AS app-build
 
 WORKDIR /build
 
@@ -52,7 +52,7 @@ RUN chown -R turboist: /app && chmod +x /app/turboist
 
 USER turboist
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD wget -q -O- http://localhost:8080/api/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD wget -q -O- http://127.0.0.1:8080/healthz || exit 1
 
 CMD ["/app/turboist"]

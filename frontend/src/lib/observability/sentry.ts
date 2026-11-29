@@ -1,6 +1,8 @@
 import * as Sentry from '@sentry/sveltekit';
-import { isNativePlatform } from '$lib/native/platform';
+import { getPlatform, isNativePlatform } from '$lib/native/platform';
 import { getServerUrl } from '$lib/native/serverUrl';
+import { platformFetch } from '$lib/native/fetch';
+import { tauriDesktopIpc, type DesktopSystemInfo } from '$lib/native/desktopIpc';
 import { ApiError } from '$lib/api/errors';
 
 interface RuntimeConfig {
@@ -47,7 +49,9 @@ export function initSentry(): Promise<void> {
 async function doInit(): Promise<void> {
 	let config: RuntimeConfig;
 	try {
-		const res = await fetch(`${getServerUrl()}/api/config`, { headers: { accept: 'application/json' } });
+		const res = await platformFetch()(`${getServerUrl()}/api/config`, {
+			headers: { accept: 'application/json' }
+		});
 		if (!res.ok) {
 			console.warn(`Sentry config unavailable: /api/config returned ${res.status}`);
 			return;
@@ -61,12 +65,26 @@ async function doInit(): Promise<void> {
 	const dsn = config.sentry?.dsn;
 	if (!dsn) return;
 
+	const desktop = getPlatform() === 'desktop';
+	const systemInfo = desktop ? await readDesktopSystemInfo() : null;
+
 	Sentry.init({
 		dsn,
 		environment: config.sentry?.environment || undefined,
 		release: __APP_VERSION__,
 		// Errors only — no performance tracing.
 		tracesSampleRate: 0,
+		// The desktop webview cannot post to Sentry directly: its content
+		// security policy allows network access only to the shell's local
+		// origin. The envelope goes through the same-origin tunnel instead,
+		// and a custom transport sends it over the native IPC link.
+		...(desktop
+			? {
+					tunnel: `${getServerUrl()}/api/sentry-tunnel`,
+					transport: createDesktopTransport
+				}
+			: {}),
+		...(desktop ? { initialScope: desktopScope(systemInfo) } : {}),
 		// Stale-chunk errors after a deploy: the client still references old
 		// hashed asset URLs that no longer exist on the server. Not actionable —
 		// the preloadError handler in +layout.svelte reloads the page to recover.
@@ -85,5 +103,59 @@ async function doInit(): Promise<void> {
 			if (err instanceof ApiError && err.code === 'network_error') return null;
 			return event;
 		}
+	});
+}
+
+async function readDesktopSystemInfo(): Promise<DesktopSystemInfo | null> {
+	try {
+		return await tauriDesktopIpc.systemInfo();
+	} catch (err) {
+		console.warn('desktop system info unavailable', err);
+		return null;
+	}
+}
+
+/** Tags every desktop event with the shell component and the host OS. */
+function desktopScope(info: DesktopSystemInfo | null) {
+	const tags: Record<string, string> = { component: 'desktop' };
+	if (info) {
+		tags['os.name'] = info.os;
+		if (info.version) tags['os.version'] = info.version;
+		if (info.arch) tags['os.arch'] = info.arch;
+	}
+	return {
+		tags,
+		...(info
+			? { contexts: { os: { name: info.os, version: info.version } } }
+			: {})
+	};
+}
+
+/**
+ * Sends envelopes over the desktop IPC link instead of the webview's fetch.
+ * The request goes to the pinned server origin, which forwards it to Sentry.
+ */
+function createDesktopTransport(
+	options: Parameters<
+		NonNullable<Parameters<typeof Sentry.init>[0]['transport']>
+	>[0]
+) {
+	return Sentry.createTransport(options, async (request) => {
+		const body =
+			typeof request.body === 'string'
+				? request.body
+				: new TextDecoder().decode(request.body);
+		const res = await platformFetch()(options.url, {
+			method: 'POST',
+			body,
+			headers: { 'content-type': 'application/x-sentry-envelope' }
+		});
+		return {
+			statusCode: res.status,
+			headers: {
+				'x-sentry-rate-limits': res.headers.get('x-sentry-rate-limits'),
+				'retry-after': res.headers.get('retry-after')
+			}
+		};
 	});
 }

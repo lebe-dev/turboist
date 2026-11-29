@@ -10,6 +10,18 @@ export interface MatchProjectSuggestionsOptions {
 	limit?: number;
 }
 
+export interface ResolveProjectSuggestionOptions extends MatchProjectSuggestionsOptions {
+	/** Explicit choice: a number is a project, null is Inbox, undefined is undecided. */
+	choice?: number | null;
+}
+
+export interface ResolvedProjectSuggestion {
+	/** Project to submit into; null is Inbox. */
+	projectId: number | null;
+	/** True when the id came from an explicit choice rather than from a rule. */
+	explicit: boolean;
+}
+
 /**
  * Collects the projects suggested for a task title.
  *
@@ -44,4 +56,23 @@ export function matchProjectSuggestions(
 		.filter((p) => matchedIds.has(p.id) && !excluded.has(p.id) && p.status !== 'completed')
 		.toSorted((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
 		.slice(0, limit);
+}
+
+/**
+ * Resolves the destination project for a draft.
+ *
+ * An explicit choice always wins, including Inbox (null). Only when the draft
+ * has no choice yet does the first matching rule decide; without a match the
+ * result is Inbox, so capture behaves the same offline or with no rules.
+ */
+export function resolveProjectSuggestion(
+	rules: ProjectSuggestionRule[],
+	text: string,
+	projects: Project[],
+	options: ResolveProjectSuggestionOptions = {}
+): ResolvedProjectSuggestion {
+	const { choice, ...matchOptions } = options;
+	if (choice !== undefined) return { projectId: choice, explicit: true };
+	const suggested = matchProjectSuggestions(rules, text, projects, matchOptions)[0];
+	return { projectId: suggested?.id ?? null, explicit: false };
 }

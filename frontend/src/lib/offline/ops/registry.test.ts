@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { matchOp, offlineOps } from './registry';
 
 describe('offlineOps registry', () => {
-	it('registers the three v1 ops', () => {
+	it('registers the four v1 ops', () => {
 		expect(offlineOps.map((o) => o.type)).toEqual([
 			'task.complete',
 			'task.uncomplete',
-			'task.createInbox'
+			'task.createInbox',
+			'task.createProject'
 		]);
 	});
 });
@@ -41,6 +42,26 @@ describe('matchOp routing', () => {
 		const r = matchOp('/api/v1/inbox/tasks', 'POST', { title: 'x' });
 		expect(r?.kind === 'op' && r.op.type).toBe('task.createInbox');
 		expect(r?.kind === 'op' && r.payload).toEqual({ input: { title: 'x' } });
+	});
+
+	it('routes POST /projects/:id/tasks to task.createProject with the destination', () => {
+		const r = matchOp('/api/v1/projects/5/tasks', 'POST', { title: 'x' });
+		expect(r?.kind === 'op' && r.op.type).toBe('task.createProject');
+		expect(r?.kind === 'op' && r.payload).toEqual({
+			input: { title: 'x' },
+			projectId: 5,
+			sectionId: null
+		});
+	});
+
+	it('routes POST /sections/:id/tasks to task.createProject with the section', () => {
+		const r = matchOp('/api/v1/sections/9/tasks', 'POST', { title: 'x' });
+		expect(r?.kind === 'op' && r.op.type).toBe('task.createProject');
+		expect(r?.kind === 'op' && r.payload).toEqual({
+			input: { title: 'x' },
+			projectId: null,
+			sectionId: 9
+		});
 	});
 
 	it('blocks operations targeting a tmp (id < 0) task', () => {

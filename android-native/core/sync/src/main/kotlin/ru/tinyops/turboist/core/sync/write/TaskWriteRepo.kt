@@ -103,43 +103,46 @@ class TaskWriteRepo(
      */
     suspend fun create(
         destination: TaskDestination,
-        task: NewTask,
+        newTask: NewTask,
     ): QueuedWrite =
         writer.transaction {
+            val task = newTask.copy(title = withoutTrailingDots(newTask.title))
             val at = writer.now()
             val placement = placementFor(destination)
             // A project standing in the daily plan fixes the priority of the work
             // inside it, and the server pins a task written into one the same way.
             // Matching that here means the chip is right from the first frame.
             val priority = rules.pinnedPriorityOf(placement.projectLocalId) ?: task.priority
-            val localId =
-                db.tasks().insert(
-                    TaskRow(
-                        title = task.title,
-                        description = task.description,
-                        inboxId = placement.inboxId,
-                        contextLocalId = placement.contextLocalId,
-                        projectLocalId = placement.projectLocalId,
-                        sectionLocalId = placement.sectionLocalId,
-                        parentLocalId = placement.parentLocalId,
-                        priority = priority,
-                        dueAt = task.dueAt,
-                        dueHasTime = task.dueHasTime,
-                        deadlineAt = task.deadlineAt,
-                        deadlineHasTime = task.deadlineHasTime,
-                        dayPart = task.dayPart,
-                        planState = task.planState,
-                        recurrenceRule = task.recurrenceRule,
-                        createdAt = at,
-                        updatedAt = at,
-                    ),
+            val newRow =
+                TaskRow(
+                    title = task.title,
+                    description = task.description,
+                    inboxId = placement.inboxId,
+                    contextLocalId = placement.contextLocalId,
+                    projectLocalId = placement.projectLocalId,
+                    sectionLocalId = placement.sectionLocalId,
+                    parentLocalId = placement.parentLocalId,
+                    priority = priority,
+                    dueAt = task.dueAt,
+                    dueHasTime = task.dueHasTime,
+                    deadlineAt = task.deadlineAt,
+                    deadlineHasTime = task.deadlineHasTime,
+                    dayPart = task.dayPart,
+                    planState = task.planState,
+                    recurrenceRule = task.recurrenceRule,
+                    createdAt = at,
+                    updatedAt = at,
                 )
-            val labelNames = task.labels ?: placement.inheritedLabelNames
-            db.tasks().setLabels(
-                localId,
-                rules.labelsForTitle(task.title, labelNames, task.removedAutoLabels),
-                at,
-            )
+            // Work for today may only go into a project already on Today while
+            // the focus lock runs; any other day, or no date, is always fine.
+            rules.assertTodayAllows(before = null, after = newRow, now = at)
+            val localId = db.tasks().insert(newRow)
+            // A project's labels are carried onto new work in it, as the web client
+            // does. The server does not do that itself, so they travel in the write;
+            // a subtask is different, its parent's labels are inherited on both sides.
+            val sentLabels = task.labels ?: placement.projectLabelNames
+            val labelNames = sentLabels ?: placement.inheritedLabelNames
+            db.tasks().setLabels(localId, rules.labelsForTitle(task.title, labelNames, task.removedAutoLabels), at)
             val opId =
                 writer.enqueue(
                     CreateTaskOp(
@@ -157,7 +160,7 @@ class TaskWriteRepo(
                                 dayPart = task.dayPart.wireOrNull(),
                                 planState = task.planState.wireOrNull(),
                                 recurrenceRule = task.recurrenceRule,
-                                labels = task.labels,
+                                labels = sentLabels,
                                 removedAutoLabels = task.removedAutoLabels.ifEmpty { null },
                             ),
                     ),
@@ -183,6 +186,11 @@ class TaskWriteRepo(
             // And the inverse, as the server does it: giving a parked task a day
             // takes it out of the backlog, unless the edit names a plan itself.
             val unparks = edit.dueAt is Clearable.Set && edit.planState == null && row.planState == PlanState.BACKLOG
+            // A plan named by an edit is not held to the budget: the server's
+            // plan endpoint is where that cap lives, and an edit that names a
+            // state is answered by the ordinary update path, which does not
+            // count. The app plans through [plan], exactly as the server
+            // expects, so refusing here would be stricter than the server.
             val edited =
                 row.copy(
                     title = edit.title ?: row.title,
@@ -199,6 +207,7 @@ class TaskWriteRepo(
                     isComplex = edit.isComplex ?: row.isComplex,
                     updatedAt = at,
                 )
+            rules.assertTodayAllows(before = row, after = edited, now = at)
             db.tasks().update(edited)
             // Unticking an automatic label has to be stated, not merely left out
             // of the set: the rules run again on both sides and would put it
@@ -228,9 +237,10 @@ class TaskWriteRepo(
             // A plan state set through an edit cascades exactly as one set
             // through the planning action does; the two are the same decision
             // made from two different screens.
-            when (edit.planState) {
+            when (edited.planState.takeIf { edit.planState != null || unparks }) {
                 PlanState.BACKLOG -> rules.cascadeBacklog(taskLocalId, at)
                 PlanState.WEEK -> rules.cascadeWeek(taskLocalId, at)
+                PlanState.NONE -> if (row.planState == PlanState.BACKLOG) rules.cascadeUnpark(taskLocalId, at)
                 else -> Unit
             }
             val opId =
@@ -281,7 +291,8 @@ class TaskWriteRepo(
         }
 
     /**
-     * Ticks a task off, refusing while anything still blocks it.
+     * Ticks a task off, refusing while anything still blocks it or while the Today
+     * focus lock keeps its project out of the day.
      *
      * The refusal is the point of doing this locally at all: without it the tick
      * would land on screen, sit in the queue, and be undone hours later by an
@@ -299,9 +310,10 @@ class TaskWriteRepo(
         writer.transaction {
             val at = writer.now()
             val moment = completedAt ?: at
-            requireTask(taskLocalId)
+            val row = requireTask(taskLocalId)
             val blockers = rules.openBlockerLocalIds(taskLocalId)
             if (blockers.isNotEmpty()) throw WriteRefused.TaskBlocked(blockers)
+            rules.assertTodayAllowsCompletion(row, at)
             applyCompletion(taskLocalId, moment, at)
             val opId =
                 writer.enqueue(
@@ -317,7 +329,11 @@ class TaskWriteRepo(
         writer.transaction {
             val at = writer.now()
             val row = requireTask(taskLocalId)
-            db.tasks().update(row.copy(status = TaskStatus.OPEN, completedAt = null, updatedAt = at))
+            val reopened = row.copy(status = TaskStatus.OPEN, completedAt = null, updatedAt = at)
+            // A task due today coming back open would take its project into a
+            // locked Today, exactly as scheduling it there would.
+            rules.assertTodayAllows(before = row, after = reopened, now = at)
+            db.tasks().update(reopened)
             val opId = writer.enqueue(UncompleteTaskOp(taskLocalId), ReplicaEntityKind.TASK, taskLocalId)
             QueuedWrite(opId, taskLocalId)
         }
@@ -352,7 +368,7 @@ class TaskWriteRepo(
             val at = writer.now()
             val row = requireTask(taskLocalId)
             val placement = placementFor(destination)
-            db.tasks().update(
+            val moved =
                 row.copy(
                     inboxId = placement.inboxId,
                     contextLocalId = placement.contextLocalId,
@@ -360,8 +376,12 @@ class TaskWriteRepo(
                     sectionLocalId = placement.sectionLocalId,
                     parentLocalId = placement.parentLocalId,
                     updatedAt = at,
-                ),
-            )
+                )
+            // A task standing on Today carries the day with it: moving it into a
+            // project with nothing else there would take that project into a
+            // locked Today.
+            rules.assertTodayAllows(before = row, after = moved, now = at)
+            db.tasks().update(moved)
             placement.projectLocalId?.let { projectLocalId ->
                 rules.pinnedPriorityOf(projectLocalId)?.let { rules.pinProjectPriority(projectLocalId, it, at) }
             }
@@ -385,6 +405,10 @@ class TaskWriteRepo(
         writer.transaction {
             val at = writer.now()
             val row = requireTask(taskLocalId)
+            // Only a change of plan is asked about: a task already committed to
+            // the week is not spending its budget twice, and the server returns
+            // early on the same state too.
+            if (row.planState != state) rules.assertRoomInPlanState(state)
             val parked = state == PlanState.BACKLOG
             db.tasks().update(
                 row.copy(
@@ -397,6 +421,7 @@ class TaskWriteRepo(
             when (state) {
                 PlanState.BACKLOG -> rules.cascadeBacklog(taskLocalId, at)
                 PlanState.WEEK -> rules.cascadeWeek(taskLocalId, at)
+                PlanState.NONE -> if (row.planState == PlanState.BACKLOG) rules.cascadeUnpark(taskLocalId, at)
                 else -> Unit
             }
             val opId =
@@ -429,12 +454,25 @@ class TaskWriteRepo(
      *
      * Nothing is added to the replica: the copy is the server's to make, and
      * inventing one here would leave a duplicate on screen when the real one
-     * arrived, since the two could never be recognised as the same row.
+     * arrived, since the two could never be recognised as the same row. A given
+     * [dueAt] is asked for as the copy's own due date; the source keeps its date.
      */
-    suspend fun duplicate(taskLocalId: Long): QueuedWrite =
+    suspend fun duplicate(
+        taskLocalId: Long,
+        dueAt: Long? = null,
+        dueHasTime: Boolean = false,
+    ): QueuedWrite =
         writer.transaction {
-            requireTask(taskLocalId)
-            val opId = writer.enqueue(DuplicateTaskOp(taskLocalId), ReplicaEntityKind.TASK, taskLocalId)
+            val source = requireTask(taskLocalId)
+            // The copy is a new open task where the source sits, due when asked
+            // or when the source is: refused the same way creating it would be.
+            rules.assertTodayAllows(
+                before = null,
+                after = source.copy(localId = 0, status = TaskStatus.OPEN, dueAt = dueAt ?: source.dueAt),
+                now = writer.now(),
+            )
+            val op = DuplicateTaskOp(taskLocalId, WireTime.formatOrNull(dueAt), dueHasTime)
+            val opId = writer.enqueue(op, ReplicaEntityKind.TASK, taskLocalId)
             QueuedWrite(opId, taskLocalId)
         }
 
@@ -591,7 +629,9 @@ class TaskWriteRepo(
      *
      * A blocked one is left out rather than failing the whole action, which is
      * how the server answers too: one task that cannot be finished must not undo
-     * the nine that can.
+     * the nine that can. The same goes for one the Today focus lock keeps out of
+     * the day: it is counted apart, because "blocked by something" and "not
+     * today's work" are different things to say.
      *
      * A batch names the tasks and nothing else, so the server times the
      * completion itself. Anything repeating in the batch is therefore left
@@ -605,19 +645,28 @@ class TaskWriteRepo(
             val at = writer.now()
             val accepted = mutableListOf<Long>()
             val refused = mutableMapOf<Long, List<Long>>()
+            val todayLocked = mutableListOf<Long>()
             for (localId in taskLocalIds.distinct()) {
-                if (db.tasks().byLocalId(localId) == null) continue
+                val row = db.tasks().byLocalId(localId) ?: continue
                 val blockers = rules.openBlockerLocalIds(localId)
                 if (blockers.isNotEmpty()) {
                     refused[localId] = blockers
                     continue
                 }
+                try {
+                    rules.assertTodayAllowsCompletion(row, at)
+                } catch (_: WriteRefused.TodayLocked) {
+                    todayLocked += localId
+                    continue
+                }
                 applyCompletion(localId, at, at, moveRepeatingOn = false)
                 accepted += localId
             }
-            if (accepted.isEmpty()) return@transaction BulkQueuedWrite(null, accepted, refused)
+            if (accepted.isEmpty()) {
+                return@transaction BulkQueuedWrite(null, accepted, refused, todayLocked = todayLocked)
+            }
             val opId = writer.enqueue(BulkCompleteTasksOp(accepted), ReplicaEntityKind.TASK)
-            BulkQueuedWrite(opId, accepted, refused)
+            BulkQueuedWrite(opId, accepted, refused, todayLocked = todayLocked)
         }
 
     /** Moves several tasks to the same place. */
@@ -629,9 +678,10 @@ class TaskWriteRepo(
             val at = writer.now()
             val placement = placementFor(destination)
             val moved = mutableListOf<Long>()
+            val todayLocked = mutableListOf<Long>()
             for (localId in taskLocalIds.distinct()) {
                 val row = db.tasks().byLocalId(localId) ?: continue
-                db.tasks().update(
+                val next =
                     row.copy(
                         inboxId = placement.inboxId,
                         contextLocalId = placement.contextLocalId,
@@ -639,13 +689,23 @@ class TaskWriteRepo(
                         sectionLocalId = placement.sectionLocalId,
                         parentLocalId = placement.parentLocalId,
                         updatedAt = at,
-                    ),
-                )
+                    )
+                // A task the Today lock keeps out of the destination is left out
+                // of the batch, as the server leaves it out, so the rest still move.
+                try {
+                    rules.assertTodayAllows(before = row, after = next, now = at)
+                } catch (_: WriteRefused.TodayLocked) {
+                    todayLocked += localId
+                    continue
+                }
+                db.tasks().update(next)
                 moved += localId
             }
-            if (moved.isEmpty()) return@transaction BulkQueuedWrite(null, moved, emptyMap())
+            if (moved.isEmpty()) {
+                return@transaction BulkQueuedWrite(null, moved, emptyMap(), todayLocked = todayLocked)
+            }
             val opId = writer.enqueue(BulkMoveTasksOp(moved, destination), ReplicaEntityKind.TASK)
-            BulkQueuedWrite(opId, moved, emptyMap())
+            BulkQueuedWrite(opId, moved, emptyMap(), todayLocked = todayLocked)
         }
 
     /**
@@ -963,7 +1023,11 @@ class TaskWriteRepo(
         when (destination) {
             TaskDestination.Inbox -> Placement(inboxId = INBOX_ID)
             is TaskDestination.InContext -> Placement(contextLocalId = destination.contextLocalId)
-            is TaskDestination.InProject -> Placement(projectLocalId = destination.projectLocalId)
+            is TaskDestination.InProject ->
+                Placement(
+                    projectLocalId = destination.projectLocalId,
+                    projectLabelNames = projectLabelNamesOf(destination.projectLocalId),
+                )
             is TaskDestination.InSection -> {
                 val section =
                     db.sections().byLocalId(destination.sectionLocalId)
@@ -971,6 +1035,7 @@ class TaskWriteRepo(
                 Placement(
                     projectLocalId = section.projectLocalId,
                     sectionLocalId = section.localId,
+                    projectLabelNames = projectLabelNamesOf(section.projectLocalId),
                 )
             }
             is TaskDestination.SubtaskOf -> {
@@ -987,6 +1052,13 @@ class TaskWriteRepo(
                 )
             }
         }
+
+    private suspend fun projectLabelNamesOf(projectLocalId: Long): List<String>? {
+        val names =
+            db.projects().labelLocalIds(projectLocalId)
+                .mapNotNull { db.labels().byLocalId(it)?.name }
+        return names.ifEmpty { null }
+    }
 
     private suspend fun labelNamesOf(taskLocalId: Long): List<String>? {
         val names =
@@ -1011,6 +1083,11 @@ data class BulkQueuedWrite(
     val accepted: List<Long>,
     val refused: Map<Long, List<Long>>,
     val locked: List<Long> = emptyList(),
+    /**
+     * Tasks left out because the Today focus lock keeps them out of where they
+     * were sent, or out of the day their work may be finished in.
+     */
+    val todayLocked: List<Long> = emptyList(),
 )
 
 /** Where a task sits, as columns rather than as a choice. */
@@ -1021,6 +1098,8 @@ private data class Placement(
     val sectionLocalId: Long? = null,
     val parentLocalId: Long? = null,
     val inheritedLabelNames: List<String>? = null,
+    /** The labels of the project the task goes into, sent with the write when it names none of its own. */
+    val projectLabelNames: List<String>? = null,
 )
 
 private fun Priority.wireOrNull(): String? = wire.takeIf { this != Priority.NONE }
@@ -1042,3 +1121,12 @@ private fun Clearable<String>?.applyTo(current: String?): String? =
         Clearable.Clear -> null
         is Clearable.Set -> value
     }
+
+/**
+ * Drops the full stops a title is typed with at its end. A title made only of
+ * them is kept as typed, since stripping it would leave an untitled task.
+ */
+internal fun withoutTrailingDots(title: String): String {
+    val stripped = title.trimEnd { it == '.' || it.isWhitespace() }
+    return stripped.ifEmpty { title }
+}

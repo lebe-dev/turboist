@@ -12,18 +12,40 @@ export function parseIso(value: string | null | undefined): Date | null {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * An Intl.DateTimeFormat for these arguments, built once and reused. Building
+ * one costs far more than formatting with it, and list rows format dates per
+ * task. Only formatters pinned to an explicit `timeZone` are kept: without one
+ * the formatter captures the browser's zone when it is built, and a kept one
+ * would go on using that zone after the device moved to another.
+ */
+export function dateTimeFormat(
+	locale: string | undefined,
+	options: Intl.DateTimeFormatOptions
+): Intl.DateTimeFormat {
+	if (!options.timeZone) return new Intl.DateTimeFormat(locale, options);
+	const key = `${locale ?? ''}|${JSON.stringify(options)}`;
+	let fmt = formatters.get(key);
+	if (!fmt) {
+		fmt = new Intl.DateTimeFormat(locale, options);
+		formatters.set(key, fmt);
+	}
+	return fmt;
+}
+
 /**
  * Format a Date as YYYY-MM-DD in the given IANA timezone.
  * Falls back to the browser's local timezone when `tz` is empty.
  */
 export function dayKeyInTz(date: Date, tz?: string | null): string {
-	const fmt = new Intl.DateTimeFormat('en-CA', {
+	return dateTimeFormat('en-CA', {
 		timeZone: tz || undefined,
 		year: 'numeric',
 		month: '2-digit',
 		day: '2-digit'
-	});
-	return fmt.format(date);
+	}).format(date);
 }
 
 /**
@@ -31,10 +53,7 @@ export function dayKeyInTz(date: Date, tz?: string | null): string {
  * Week starts on Monday; the range is half-open (Sun is inside, next Mon out).
  * Both keys are YYYY-MM-DD strings, suitable for lexicographic comparison.
  */
-export function weekRangeKeys(
-	now: Date,
-	tz?: string | null
-): { startKey: string; endKey: string } {
+export function weekRangeKeys(now: Date, tz?: string | null): { startKey: string; endKey: string } {
 	const todayKey = dayKeyInTz(now, tz);
 	const [y, m, d] = todayKey.split('-').map(Number);
 	const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
@@ -77,8 +96,7 @@ export function formatDayKeyRange(
 		day: 'numeric',
 		...(sameYear ? {} : { year: 'numeric' })
 	};
-	const fmt = new Intl.DateTimeFormat(lc, opts);
-	return fmt.formatRange(start, end);
+	return dateTimeFormat(lc, opts).formatRange(start, end);
 }
 
 /** Whole-day difference between two YYYY-MM-DD keys: `to - from`. */
@@ -103,7 +121,7 @@ export function shiftDayKey(key: string, days: number): string {
 
 /** Returns the offset (in minutes) of the given IANA timezone at the given instant. */
 function tzOffsetMinutes(date: Date, tz: string): number {
-	const dtf = new Intl.DateTimeFormat('en-US', {
+	const dtf = dateTimeFormat('en-US', {
 		timeZone: tz,
 		year: 'numeric',
 		month: '2-digit',
@@ -151,13 +169,12 @@ export function dayStartUtcInTz(dayKey: string, tz?: string | null): Date {
  * when `tz` is empty.
  */
 export function timeKeyInTz(date: Date, tz?: string | null): string {
-	const fmt = new Intl.DateTimeFormat('en-GB', {
+	return dateTimeFormat('en-GB', {
 		timeZone: tz || undefined,
 		hour: '2-digit',
 		minute: '2-digit',
 		hour12: false
-	});
-	return fmt.format(date);
+	}).format(date);
 }
 
 /**
@@ -188,23 +205,23 @@ export function formatDay(
 	else if (diffDays === 1) day = 'Tomorrow';
 	else if (diffDays === -1) day = 'Yesterday';
 	else if (diffDays > 1 && diffDays < 7)
-		day = date.toLocaleDateString('en-US', { ...localeOpts, weekday: 'short' });
+		day = dateTimeFormat('en-US', { ...localeOpts, weekday: 'short' }).format(date);
 	else if (targetKey.slice(0, 4) === todayKey.slice(0, 4))
-		day = date.toLocaleDateString('en-US', { ...localeOpts, month: 'short', day: 'numeric' });
+		day = dateTimeFormat('en-US', { ...localeOpts, month: 'short', day: 'numeric' }).format(date);
 	else
-		day = date.toLocaleDateString('en-US', {
+		day = dateTimeFormat('en-US', {
 			...localeOpts,
 			month: 'short',
 			day: 'numeric',
 			year: 'numeric'
-		});
+		}).format(date);
 
 	if (!withTime) return day;
-	const time = date.toLocaleTimeString([], {
+	const time = dateTimeFormat(undefined, {
 		...localeOpts,
 		hour: '2-digit',
 		minute: '2-digit'
-	});
+	}).format(date);
 	return `${day} ${time}`;
 }
 

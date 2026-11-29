@@ -40,6 +40,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +56,6 @@ import androidx.compose.ui.unit.dp
 import ru.tinyops.turboist.core.model.Label
 import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.nativeapp.R
-import ru.tinyops.turboist.nativeapp.labels.pickRecentLabels
 import ru.tinyops.turboist.nativeapp.labels.ui.LabelDot
 import ru.tinyops.turboist.nativeapp.labels.ui.labelTint
 import java.time.Instant
@@ -372,6 +372,9 @@ internal fun PlanSheet(
  * carries yet is offered as a new one, made and put on the task in one tap, so
  * a label that turns out to be missing does not send the user off to another
  * screen in the middle of filing a task.
+ *
+ * With label suggestions on, the few labels the on-device model ranks highest
+ * for the task lead the sheet, above the ones used lately.
  */
 @Composable
 internal fun LabelsSheet(
@@ -381,6 +384,7 @@ internal fun LabelsSheet(
     onDismiss: () -> Unit,
     recentOrder: List<Long> = emptyList(),
     onCreate: ((String) -> Unit)? = null,
+    suggested: List<Label> = emptyList(),
 ) {
     var query by remember { mutableStateOf("") }
     val matches = known.filter { it.name.contains(query.trim(), ignoreCase = true) }
@@ -391,10 +395,16 @@ internal fun LabelsSheet(
             query = ""
         }
     }
-    // The labels this device applied lately lead, lifted out of the list below
-    // so none is offered twice.
-    val recent = pickRecentLabels(recentOrder, matches)
-    val lifted = recent.mapTo(HashSet()) { it.localId }
+    // The suggestions as they first arrived, kept while the sheet is open: the
+    // screen stops suggesting a label once it is on the task, and a chip that
+    // vanished from under the finger could not be tapped off again.
+    var offered by remember { mutableStateOf(emptyList<Long>()) }
+    LaunchedEffect(suggested) {
+        if (offered.isEmpty()) offered = suggested.map { it.localId }
+    }
+    val rows = labelSheetRows(matches, searching = query.isNotBlank(), recentOrder, offered)
+    val leading = rows.suggested
+    val recent = rows.recent
     val chip: @Composable (Label) -> Unit = { label ->
         val on = label.name in selected
         FilterChip(
@@ -431,6 +441,22 @@ internal fun LabelsSheet(
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
             )
         }
+        if (leading.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.native_labelSuggest_suggested),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp),
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                for (label in leading) chip(label)
+            }
+            if (recent.isEmpty()) HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+        }
         if (recent.isNotEmpty()) {
             Text(
                 text = stringResource(R.string.label_picker_recent),
@@ -452,9 +478,7 @@ internal fun LabelsSheet(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            for (label in matches) {
-                if (label.localId !in lifted) chip(label)
-            }
+            for (label in rows.rest) chip(label)
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),

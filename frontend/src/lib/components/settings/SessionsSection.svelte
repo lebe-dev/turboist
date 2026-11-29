@@ -65,6 +65,8 @@
 				return $t('offline.unsentOpUncomplete');
 			case 'task.createInbox':
 				return $t('offline.unsentOpCreateInbox');
+			case 'task.createProject':
+				return $t('offline.unsentOpCreateProject');
 			default:
 				return type;
 		}
@@ -184,6 +186,8 @@
 				return $t('settings.sessions.clientAndroid');
 			case 'cli':
 				return $t('settings.sessions.clientCli');
+			case 'desktop':
+				return $t('settings.sessions.clientDesktop');
 			default:
 				return $t('settings.sessions.clientWeb');
 		}

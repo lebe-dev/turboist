@@ -1,6 +1,9 @@
 package ru.tinyops.turboist.nativeapp.projects.ui
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
@@ -25,6 +28,11 @@ import ru.tinyops.turboist.core.model.Project
 import ru.tinyops.turboist.core.model.ProjectStatus
 import ru.tinyops.turboist.core.model.ProjectType
 import ru.tinyops.turboist.core.model.Task
+import ru.tinyops.turboist.core.model.view.LabelUsagePeriod
+import ru.tinyops.turboist.core.model.view.ProjectActivity
+import ru.tinyops.turboist.core.model.view.ProjectPeriodActivity
+import ru.tinyops.turboist.core.model.view.ProjectRadar
+import ru.tinyops.turboist.core.model.view.projectRadar
 import ru.tinyops.turboist.core.sync.write.ProjectStatusAction
 import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.projects.BoardColumn
@@ -90,7 +98,7 @@ class ProjectScreensTest {
             onNarrowTo = { record("narrow ${it.name}") },
             onSearch = { record("search $it") },
             onRefresh = { record("refresh") },
-            onCreateProject = { contextLocalId, title -> record("create $contextLocalId $title") },
+            onCreateProject = { contextLocalId, title, _, _ -> record("create $contextLocalId $title") },
             onOpenProject = { record("openProject ${it.localId}") },
             onOpenContext = { record("openContext ${it.localId}") },
         )
@@ -112,6 +120,7 @@ class ProjectScreensTest {
             onTogglePin = { record("togglePin") },
             onSetTroiki = { record("troiki ${it?.wire}") },
             onSetPrivate = { record("private $it") },
+            onSetTodayLockExempt = {},
             onDelete = { record("delete") },
         )
 
@@ -138,6 +147,50 @@ class ProjectScreensTest {
 
         assertEquals(listOf("openProject 10"), done)
     }
+
+    @Test
+    fun `the activity radar is shut until asked for and then shows where the work went`() {
+        val done = mutableListOf<String>()
+        var state by mutableStateOf(
+            ProjectsUiState(loading = false, groups = listOf(ProjectGroup(context(1, "Work"), emptyList()))),
+        )
+        compose.setContent {
+            TurboistTheme {
+                ProjectsScreen(
+                    state = state,
+                    messages = emptyFlow(),
+                    callbacks =
+                        projectsCallbacks { done += it }.copy(
+                            onToggleRadar = {
+                                done += "toggleRadar"
+                                state = state.copy(radarExpanded = true, radar = radar())
+                            },
+                        ),
+                )
+            }
+        }
+
+        compose.onNodeWithText(text(R.string.page_projects_radar_title)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(text(R.string.page_projects_radar_aria)).assertDoesNotExist()
+
+        compose.onNodeWithText(text(R.string.page_projects_radar_title)).performClick()
+
+        assertEquals(listOf("toggleRadar"), done)
+        compose.onNodeWithContentDescription(text(R.string.page_projects_radar_aria)).assertIsDisplayed()
+    }
+
+    private fun radar(): ProjectRadar =
+        requireNotNull(
+            projectRadar(
+                listOf("alpha" to 5, "bravo" to 2, "charlie" to 1).mapIndexed { index, (title, completed) ->
+                    ProjectActivity(
+                        project(index + 1L, title),
+                        mapOf(LabelUsagePeriod.WEEK to ProjectPeriodActivity(completed = completed)),
+                    )
+                },
+                LabelUsagePeriod.WEEK,
+            ),
+        )
 
     @Test
     fun `a context heading leads to the context itself`() {
@@ -203,7 +256,7 @@ class ProjectScreensTest {
     }
 
     @Test
-    fun `the board draws the project's own column first and then its columns`() {
+    fun `the board draws its columns without a heading for the project's own column`() {
         compose.setContent {
             TurboistTheme {
                 ProjectScreen(
@@ -233,10 +286,9 @@ class ProjectScreensTest {
             }
         }
 
-        compose.onNodeWithText(text(R.string.dialog_moveSection_noSection)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.dialog_moveSection_noSection)).assertDoesNotExist()
         compose.onNodeWithText("Doing").assertIsDisplayed()
         compose.onNodeWithText("Ship it").assertIsDisplayed()
-        compose.onNodeWithText(text(R.string.section_noTasks)).assertIsDisplayed()
     }
 
     @Test
@@ -375,7 +427,7 @@ class ProjectScreensTest {
     }
 
     @Test
-    fun `dragging a subtask shows the detach zone, and dropping it there lifts the subtask`() {
+    fun `a carried subtask is lifted out through the action panel`() {
         val calls = mutableListOf<String>()
         val parent = task(5, "Ship it")
         val child = task(6, "Write notes").copy(parentLocalId = 5)
@@ -394,9 +446,8 @@ class ProjectScreensTest {
                 )
             }
         }
-        val hint = text(R.string.page_task_detachDrag_hint)
-        // Once the row is picked up the tooltip by the finger names it too, so the
-        // row is the first of the two from then on.
+        // Once the row is picked up the panel names the task too, so the row is
+        // the first of the two from then on.
         val row = compose.onAllNodesWithText("Write notes").onFirst()
         val rowTopLeft = row.fetchSemanticsNode().boundsInRoot.topLeft
 
@@ -406,10 +457,13 @@ class ProjectScreensTest {
             moveBy(Offset(0f, 10f))
         }
         compose.waitForIdle()
-        val zoneCentre = compose.onNodeWithText(hint).fetchSemanticsNode().boundsInRoot.center
-        // Gesture coordinates are the row's own, so the zone's centre is moved into them.
+        val actionCentre =
+            compose.onNodeWithText(text(R.string.native_task_dragAction_detach))
+                .fetchSemanticsNode()
+                .boundsInRoot.center
+        // Gesture coordinates are the row's own, so the action's centre is moved into them.
         row.performTouchInput {
-            moveTo(zoneCentre - rowTopLeft)
+            moveTo(actionCentre - rowTopLeft)
             up()
         }
         compose.waitForIdle()

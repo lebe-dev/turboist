@@ -164,6 +164,88 @@ android_native_bundle:
       # report from a tester is unreadable, and it is only valid for this bundle.
       - android-native/app/build/outputs/mapping/release/mapping.txt
 
+# --- Desktop shell (macOS arm64) ---
+#
+# The desktop app is arm64 macOS only: Tauri compiles Rust, the Share extension
+# compiles with Xcode, and the whole bundle is signed. These jobs need a macOS
+# arm64 runner tagged macos-arm64 with a Rust toolchain, Xcode, Node with yarn,
+# just, and one Apple Development identity in its login keychain. That identity
+# signs the App Group shared by the app and the extension; ad-hoc signing cannot.
+# No Developer ID, provisioning profile, notarization or publication credential
+# is used, and the build job publishes nothing.
+#
+# Until a runner is registered under that tag these jobs stay pending. Change the
+# tag below when the runner is named differently; `just test` and `just lint`
+# stay platform-independent and cover the shared code meanwhile.
+.desktop-macos:
+  stage: test
+  tags:
+    - macos-arm64
+  needs: []
+  cache:
+    key: "desktop-$CI_COMMIT_REF_SLUG"
+    paths:
+      - frontend/src-tauri/target/
+  before_script:
+    - cd frontend && yarn && cd ..
+
+desktop_lints:
+  extends: .desktop-macos
+  script:
+    - just desktop-lint
+
+desktop_tests:
+  extends: .desktop-macos
+  script:
+    - just desktop-test
+
+desktop_build:
+  extends: .desktop-macos
+  script:
+    - just desktop-build
+
+# A signed and notarized disk image for distribution outside the App Store.
+#
+# Every input is a protected variable, so the job runs only on a protected ref
+# and only as an explicit manual action: no merge request, schedule or ordinary
+# branch can reach it. Nothing here publishes, tags or pushes; the disk image and
+# its checksum are the artifacts.
+#
+# Credentials on the runner (all protected and masked where they carry a value):
+#   DESKTOP_SIGN_IDENTITY       Developer ID Application identity in the keychain
+#   DESKTOP_TEAM_ID             Apple team id
+#   DESKTOP_APP_PROFILE         file variable, profile for ru.tinyops.turboist.desktop
+#   DESKTOP_EXTENSION_PROFILE   file variable, profile for ru.tinyops.turboist.desktop.share
+#   DESKTOP_NOTARY_PROFILE      notarytool keychain profile, or the three below
+#   DESKTOP_NOTARY_APPLE_ID     Apple ID
+#   DESKTOP_NOTARY_PASSWORD     app-specific password
+#   DESKTOP_NOTARY_TEAM_ID      team id of that Apple ID
+desktop_release:
+  extends: .desktop-macos
+  stage: build
+  rules:
+    - if: $CI_COMMIT_REF_PROTECTED == "true"
+      when: manual
+      allow_failure: true
+  needs:
+    - desktop_lints
+    - desktop_tests
+  variables:
+    TURBOIST_DESKTOP_SIGN_IDENTITY: $DESKTOP_SIGN_IDENTITY
+    TURBOIST_DESKTOP_TEAM_ID: $DESKTOP_TEAM_ID
+    TURBOIST_DESKTOP_APP_PROFILE: $DESKTOP_APP_PROFILE
+    TURBOIST_DESKTOP_EXTENSION_PROFILE: $DESKTOP_EXTENSION_PROFILE
+    TURBOIST_DESKTOP_NOTARY_PROFILE: $DESKTOP_NOTARY_PROFILE
+    TURBOIST_DESKTOP_NOTARY_APPLE_ID: $DESKTOP_NOTARY_APPLE_ID
+    TURBOIST_DESKTOP_NOTARY_PASSWORD: $DESKTOP_NOTARY_PASSWORD
+    TURBOIST_DESKTOP_NOTARY_TEAM_ID: $DESKTOP_NOTARY_TEAM_ID
+  script:
+    - just desktop-release
+  artifacts:
+    expire_in: 1 month
+    paths:
+      - dist/desktop/
+
 deploy:
   stage: deploy
   script:

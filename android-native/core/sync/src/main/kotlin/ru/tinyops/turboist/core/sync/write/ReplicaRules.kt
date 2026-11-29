@@ -6,14 +6,18 @@ import ru.tinyops.turboist.core.model.AppSettings
 import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.TaskStatus
+import ru.tinyops.turboist.core.model.TodayLock
 import ru.tinyops.turboist.core.model.TroikiCategory
 import ru.tinyops.turboist.core.model.UserSettings
+import ru.tinyops.turboist.core.model.view.ViewWindows
 import ru.tinyops.turboist.core.model.view.openBlockerLocalIds
 import ru.tinyops.turboist.core.network.TurboistJson
 import ru.tinyops.turboist.core.network.dto.AppSettingsDto
 import ru.tinyops.turboist.core.network.dto.UserSettingsDto
 import ru.tinyops.turboist.core.network.mapping.toAppSettings
 import ru.tinyops.turboist.core.network.mapping.toUserSettings
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * The handful of the server's rules the device repeats for itself.
@@ -37,7 +41,10 @@ import ru.tinyops.turboist.core.network.mapping.toUserSettings
  *
  * Everything else the server decides alone.
  */
-class ReplicaRules(private val db: TurboistDatabase) {
+class ReplicaRules(
+    private val db: TurboistDatabase,
+    private val zone: ZoneId = ZoneId.systemDefault(),
+) {
     /** The user's own preferences as last replicated, or the product's defaults before a first sync. */
     suspend fun userSettings(): UserSettings {
         val row = db.settings().userSettings() ?: return UserSettings()
@@ -55,6 +62,68 @@ class ReplicaRules(private val db: TurboistDatabase) {
                 .getOrElse { return AppSettings() }
         return dto.toAppSettings()
     }
+
+    // --- the Today focus lock -------------------------------------------------
+
+    /**
+     * Refuses a write that would take a task into a locked Today.
+     *
+     * [before] is the row as it stands (`null` for a task being created) and
+     * [after] the row as the write leaves it; [now] is the write's own clock. The
+     * rule is [TodayLock]'s, shared with nothing else here, so the answer is the
+     * one the server will give: the projects already on Today are read live from
+     * the replica, leaving this task out of the count.
+     */
+    suspend fun assertTodayAllows(
+        before: TaskRow?,
+        after: TaskRow,
+        now: Long,
+    ) {
+        val until = userSettings().todayLockUntil ?: return
+        if (!TodayLock.isActive(until, now)) return
+        val from = before?.lockPlacement()
+        val to = after.lockPlacement()
+        val weekEnd = ViewWindows.week(Instant.ofEpochMilli(now), zone).untilExclusive
+        // Asked first against no projects at all: a write that passes even then
+        // passes whatever is on Today, and the replica is never read for it.
+        if (!TodayLock.refuses(until, now, from, to, weekEnd) { emptySet() }) return
+        val onToday = db.tasks().todayProjectLocalIds(until, after.localId).toSet()
+        if (TodayLock.refuses(until, now, from, to, weekEnd) { onToday }) throw WriteRefused.TodayLocked(until)
+    }
+
+    /**
+     * Refuses finishing a task the lock keeps out of the day.
+     *
+     * While the lock runs the day belongs to the projects already part of it, so
+     * only their work may be ticked off: finishing another project's task would be
+     * doing the very work the day was meant to exclude. The task being finished is
+     * part of the count — an open task due today is itself a project's place on
+     * Today — so the last task of a project can still be completed, and the project
+     * closes afterwards. The inbox never qualifies.
+     *
+     * A task that is already closed is not asked about at all: a repeated
+     * completion is a no-op rather than something to refuse.
+     */
+    suspend fun assertTodayAllowsCompletion(
+        row: TaskRow,
+        now: Long,
+    ) {
+        if (row.status != TaskStatus.OPEN) return
+        val until = userSettings().todayLockUntil ?: return
+        if (!TodayLock.isActive(until, now)) return
+        val todayProjects =
+            if (row.projectLocalId == null) {
+                emptySet()
+            } else {
+                db.tasks().todayProjectLocalIds(until, exceptLocalId = null).toSet()
+            }
+        if (TodayLock.refusesCompletion(until, now, row.projectLocalId) { todayProjects }) {
+            throw WriteRefused.TodayLocked(until)
+        }
+    }
+
+    private fun TaskRow.lockPlacement() =
+        TodayLock.Placement(projectLocalId, dueAt, status == TaskStatus.OPEN, planState == PlanState.WEEK)
 
     // --- blockers ------------------------------------------------------------
 
@@ -127,7 +196,7 @@ class ReplicaRules(private val db: TurboistDatabase) {
         return out
     }
 
-    // --- the two planning cascades ------------------------------------------
+    // --- the planning cascades ------------------------------------------
 
     /**
      * Parks every open subtask alongside the task being parked, at any depth, and
@@ -171,6 +240,25 @@ class ReplicaRules(private val db: TurboistDatabase) {
         for (child in descendants(taskLocalId)) {
             if (!cascades(child) || child.planState == PlanState.WEEK) continue
             db.tasks().update(child.copy(planState = PlanState.WEEK, updatedAt = at))
+        }
+    }
+
+    /**
+     * Takes every open subtask out of the backlog when the task above it leaves
+     * the backlog for the unplanned state.
+     *
+     * A subtask left parked would keep showing up in the backlog as a separate
+     * row, detached from work that is no longer put off. Only parked subtasks are
+     * touched — one already committed to the week stays there — and no day is
+     * restored, since parking cleared it.
+     */
+    suspend fun cascadeUnpark(
+        taskLocalId: Long,
+        at: Long,
+    ) {
+        for (child in descendants(taskLocalId)) {
+            if (!cascades(child) || child.planState != PlanState.BACKLOG) continue
+            db.tasks().update(child.copy(planState = PlanState.NONE, updatedAt = at))
         }
     }
 
@@ -317,6 +405,33 @@ class ReplicaRules(private val db: TurboistDatabase) {
     suspend fun assertRoomToPinProject() {
         val limit = userSettings().maxPinnedProjects
         if (db.projects().countPinned() >= limit) throw WriteRefused.PinLimitReached(limit)
+    }
+
+    /**
+     * Refuses committing another top-level task to the week, or parking one in
+     * the backlog, once the installation's budget for it is spent.
+     *
+     * The numbers are the server's, carried in the replicated settings; a server
+     * that says nothing (0) is trusted to answer for itself. The count mirrors
+     * the server's: open, top-level tasks only, since a parent's subtasks travel
+     * with it and never use up a slot. Without this the park would be applied to
+     * the replica, refused a sync later, and the task would reappear on the day
+     * it came from with nothing said about why.
+     */
+    suspend fun assertRoomInPlanState(state: PlanState) {
+        val settings = appSettings()
+        val limit =
+            when (state) {
+                PlanState.WEEK -> settings.weeklyLimit
+                PlanState.BACKLOG -> settings.backlogLimit
+                // Unplanned — and a spelling this build does not know, which is
+                // no budget to spend either.
+                PlanState.NONE, PlanState.UNKNOWN -> return
+            }
+        if (limit <= 0) return
+        if (db.tasks().countOpenTopLevelPlanned(state) >= limit) {
+            throw WriteRefused.PlanLimitReached(state, limit)
+        }
     }
 
     /**

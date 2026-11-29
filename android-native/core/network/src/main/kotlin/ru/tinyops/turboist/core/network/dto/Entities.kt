@@ -48,6 +48,7 @@ data class ProjectDto(
     val isPinned: Boolean = false,
     val pinnedAt: String? = null,
     val isPrivate: Boolean = false,
+    val todayLockExempt: Boolean = false,
     val troikiCategory: String? = null,
     val labels: List<LabelDto> = emptyList(),
     val createdAt: String? = null,
@@ -183,6 +184,7 @@ data class UserSettingsDto(
     val troikiEnabled: Boolean = false,
     val maxPinnedTasks: Int = 0,
     val maxPinnedProjects: Int = 0,
+    val todayLockUntil: String? = null,
 )
 
 @Serializable
@@ -199,11 +201,30 @@ data class ProjectSuggestionRuleDto(
     val ignoreCase: Boolean = false,
 )
 
+@Serializable
+data class LinkTitleRuleDto(
+    val domain: String = "",
+    val template: String = "",
+)
+
+/** Absent from a server older than the feature, which reads as "off". */
+@Serializable
+data class LinkTitlesSettingsDto(
+    val enabled: Boolean = false,
+    val template: String = "",
+    val rules: List<LinkTitleRuleDto> = emptyList(),
+)
+
 /** Installation-wide rules, distinct from the per-user preferences above. */
 @Serializable
 data class AppSettingsDto(
     val autoLabels: List<AutoLabelRuleDto> = emptyList(),
     val projectSuggestions: List<ProjectSuggestionRuleDto> = emptyList(),
+    val linkTitles: LinkTitlesSettingsDto = LinkTitlesSettingsDto(),
+    /** How many top-level tasks may be planned for the week, or 0 when the build cannot tell. */
+    val weeklyLimit: Int = 0,
+    /** How many top-level tasks may be parked in the backlog, or 0 when the build cannot tell. */
+    val backlogLimit: Int = 0,
 )
 
 /** One entity of the two-slot jump pair, hydrated with the title for display. */

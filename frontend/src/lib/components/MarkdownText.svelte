@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { handleExternalLinkClick } from '$lib/native/externalLinks';
 	import { parseMarkdownLinks } from '$lib/utils/markdown';
 
 	let {
@@ -14,10 +15,15 @@
 	{#if seg.type === 'link'}
 		<a
 			href={seg.href}
+			draggable={false}
 			target="_blank"
 			rel="noopener noreferrer"
 			class={linkClass}
-			onclick={(e) => e.stopPropagation()}>{seg.text}</a
+			onclick={(e) => {
+				e.stopPropagation();
+				handleExternalLinkClick(e);
+			}}
+			onauxclick={handleExternalLinkClick}>{seg.text}</a
 		>
 	{:else}
 		{seg.value}

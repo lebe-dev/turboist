@@ -14,6 +14,7 @@
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
 		"test": "vitest run",
+		"test:desktop": "vitest run src/lib/desktop src/lib/native src/lib/auth/store.desktop.test.ts src/lib/realtime/desktopEvents.test.ts",
 		"test:watch": "vitest"
 	},
 	"devDependencies": {
@@ -26,6 +27,7 @@
 		"@sveltejs/kit": "^2.57.0",
 		"@sveltejs/vite-plugin-svelte": "^7.0.0",
 		"@tailwindcss/vite": "^4.2.2",
+		"@tauri-apps/cli": "^2",
 		"@testing-library/jest-dom": "^6.6.3",
 		"@testing-library/svelte": "^5.2.6",
 		"@types/node": "^25.6.1",
@@ -57,7 +59,6 @@
 	},
 	"dependencies": {
 		"@aparajita/capacitor-secure-storage": "^8",
-		"@capacitor/android": "^8",
 		"@capacitor/app": "^8",
 		"@capacitor/core": "^8",
 		"@capacitor/ios": "^8",
@@ -68,6 +69,7 @@
 		"@capgo/capacitor-passkey": "^8.4.0",
 		"@fontsource-variable/outfit": "^5.2.8",
 		"@sentry/sveltekit": "^10.56.0",
+		"@tauri-apps/api": "^2.12.5",
 		"idb": "^8.0.3",
 		"svelte-intl-precompile": "^0.12.3"
 	},

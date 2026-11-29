@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { handleExternalLinkClick } from '$lib/native/externalLinks';
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import TrashIcon from 'phosphor-svelte/lib/Trash';
@@ -212,6 +213,8 @@
 		</div>
 		<a
 			href="https://github.com/lebe-dev/turboist/blob/main/API.md"
+			onclick={handleExternalLinkClick}
+			onauxclick={handleExternalLinkClick}
 			target="_blank"
 			rel="noopener noreferrer"
 			class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground"

@@ -222,6 +222,7 @@ func Operations() []openapi.Operation {
 		{Method: get, Path: "/healthz", Tag: tagSystem, Auth: none, Summary: "Liveness probe", Response: httpapi.HealthResponse{}},
 		{Method: get, Path: "/version", Tag: tagSystem, Auth: none, Summary: "Server version", Response: httpapi.VersionResponse{}},
 		{Method: get, Path: "/api/config", Tag: tagSystem, Auth: none, Summary: "Public client bootstrap config", Response: httpapi.PublicConfigResponse{}},
+		{Method: post, Path: "/api/sentry-tunnel", Tag: tagSystem, Auth: none, Summary: "Relay a Sentry error envelope"},
 		{Method: get, Path: OpenAPIPath, Tag: tagSystem, Auth: api, Summary: "This OpenAPI document", Response: map[string]any{}},
 		{Method: get, Path: "/api/v1/config", Tag: tagSystem, Auth: api, Summary: "Everything the client shell needs at start",
 			Description: "Answers 304 when If-None-Match carries the current ETag.",
@@ -277,7 +278,7 @@ func Operations() []openapi.Operation {
 		{Method: get, Path: "/api/v1/tasks/:id/subtasks", Tag: tagTasks, Auth: api, Scopes: scopes(tr), Summary: "List direct subtasks", Response: pagedTasks{}},
 		{Method: post, Path: "/api/v1/tasks/:id/subtasks", Tag: tagTasks, Auth: api, Scopes: scopes(tw), Summary: "Create a subtask", Request: dto.CreateTaskRequest{}, Response: dto.TaskDTO{}, Status: http.StatusCreated},
 		{Method: get, Path: "/api/v1/tasks/:id/template-draft", Tag: tagTasks, Auth: api, Scopes: scopes(tr), Summary: "Draft a template from a task subtree", Response: dto.TaskTemplateDTO{}},
-		{Method: post, Path: "/api/v1/tasks/:id/duplicate", Tag: tagTasks, Auth: api, Scopes: scopes(tw), Summary: "Duplicate a task", Response: dto.TaskDTO{}, Status: http.StatusCreated},
+		{Method: post, Path: "/api/v1/tasks/:id/duplicate", Tag: tagTasks, Auth: api, Scopes: scopes(tw), Summary: "Duplicate a task", Request: dto.DuplicateTaskRequest{}, Response: dto.TaskDTO{}, Status: http.StatusCreated},
 		{Method: post, Path: "/api/v1/tasks/:id/decompose", Tag: tagTasks, Auth: api, Scopes: scopes(tw), Summary: "Split a task into several", Request: dto.DecomposeTaskRequest{}, Response: dto.DecomposeTaskResponse{}, Status: http.StatusCreated},
 		{Method: post, Path: "/api/v1/tasks/:id/complete", Tag: tagTasks, Auth: api, Scopes: scopes(tw), Summary: "Complete a task",
 			Description: "A recurring task advances to its next occurrence instead.", Request: CompleteRequest{}, Response: dto.TaskDTO{}},
@@ -294,7 +295,16 @@ func Operations() []openapi.Operation {
 		{Method: post, Path: "/api/v1/tasks/bulk/move", Tag: tagTasks, Auth: api, Scopes: scopes(tw), Summary: "Move several tasks", Request: BulkMoveRequest{}, Response: bulkResponse{}},
 		{Method: post, Path: "/api/v1/tasks/bulk/priority", Tag: tagTasks, Auth: api, Scopes: scopes(tw), Summary: "Set the priority of several tasks", Request: BulkPriorityRequest{}, Response: bulkResponse{}},
 		{Method: post, Path: "/api/v1/tasks/group", Tag: tagTasks, Auth: api, Scopes: scopes(tw), Summary: "Group tasks under a new parent", Request: dto.GroupTasksRequest{}, Response: GroupTasksResponse{}, Status: http.StatusCreated},
-		{Method: get, Path: "/api/v1/search", Tag: tagTasks, Auth: api, Scopes: scopes(auth.ScopeSearchRead), Summary: "Search tasks and projects", Query: searchQuery{}, Response: searchResponse{}},
+		{Method: post, Path: "/api/v1/link-preview", Tag: tagTasks, Auth: api, Scopes: scopes(tw), Summary: "Preview a link before creating a task",
+			Description: "Reads the linked page's own text metadata and applies the configured link-title template. Creates no task " +
+				"and never uses the external renderer. Answers 400 validation_failed for a URL outside the public https policy, " +
+				"503 link_preview_unavailable when link titles are disabled or the page cannot be read, and 504 " +
+				"link_preview_timeout when the page misses the preview deadline.",
+			Request: linkPreviewReq{}, Response: linkPreviewResp{}},
+		{Method: get, Path: "/api/v1/search", Tag: tagTasks, Auth: api, Scopes: scopes(auth.ScopeSearchRead), Summary: "Search tasks and projects", Query: searchQuery{}, Response: searchResponse{},
+			Description: "Case-insensitive substring match (every script, not just ASCII) on the title, a label name " +
+				"or the description. Results are ranked title hits first, then label hits, then description hits; " +
+				"open before finished within a rank."},
 
 		// --- views
 		{Method: get, Path: "/api/v1/tasks/today", Tag: tagViews, Auth: api, Scopes: scopes(tr), Summary: "Today", Query: pagedViewQuery{}, Response: todayBundleResponse{}},
@@ -318,6 +328,7 @@ func Operations() []openapi.Operation {
 
 		// --- projects
 		{Method: get, Path: "/api/v1/projects", Tag: tagProjects, Auth: api, Scopes: scopes(pr), Summary: "List projects", Query: projectListQuery{}, Response: pagedProjects{}},
+		{Method: get, Path: "/api/v1/projects/stats", Tag: tagProjects, Auth: api, Scopes: scopes(pr), Summary: "Project activity statistics", Response: projectStatsResponse{}},
 		{Method: get, Path: "/api/v1/projects/:id", Tag: tagProjects, Auth: api, Scopes: scopes(pr), Summary: "Get a project", Response: dto.ProjectDTO{}},
 		{Method: patch, Path: "/api/v1/projects/:id", Tag: tagProjects, Auth: api, Scopes: scopes(pw), Summary: "Update a project", Request: dto.PatchProjectRequest{}, Response: dto.ProjectDTO{}},
 		{Method: del, Path: "/api/v1/projects/:id", Tag: tagProjects, Auth: api, Scopes: scopes(pw), Summary: "Delete a project"},
@@ -385,9 +396,16 @@ func Operations() []openapi.Operation {
 		{Method: get, Path: "/api/v1/harpoon", Tag: tagSettings, Auth: api, Scopes: scopes(setr), Summary: "Jump pair", Response: harpoonResp{}},
 		{Method: post, Path: "/api/v1/harpoon/attach", Tag: tagSettings, Auth: api, Scopes: scopes(setw), Summary: "Put an item into the jump pair", Request: harpoonRefReq{}, Response: harpoonResp{}},
 		{Method: post, Path: "/api/v1/harpoon/detach", Tag: tagSettings, Auth: api, Scopes: scopes(setw), Summary: "Remove an item from the jump pair", Request: harpoonRefReq{}, Response: harpoonResp{}},
+		{Method: post, Path: "/api/v1/today/lock", Tag: tagSettings, Auth: api, Scopes: scopes(setw), Summary: "Lock Today to its planned projects",
+			Description: "Until the next midnight in the server timezone, no task may be put on Today (due today or earlier) in a project that has no open task there, nor in the inbox, and only the work of those projects may be completed; such writes answer 409 today_locked. Locking again while a lock runs keeps it. The lock cannot be lifted early.",
+			Response:    todayLockResp{}},
+		{Method: get, Path: "/api/v1/today/lock", Tag: tagSettings, Auth: api, Scopes: scopes(setr), Summary: "Today focus lock state",
+			Description: "Whether the lock runs, when it ends, and the project ids that may still take work for today while it runs (projects with open work on Today plus the always-allowed ones). Clients use it to refuse a draft before sending it.",
+			Response:    todayLockStateResp{}},
 		{Method: get, Path: "/api/v1/app-settings", Tag: tagSettings, Auth: api, Scopes: scopes(setr), Summary: "Installation settings", Response: appSettingsResp{}},
 		{Method: put, Path: "/api/v1/app-settings/auto-labels", Tag: tagSettings, Auth: api, Scopes: scopes(setw), Summary: "Replace auto-label rules", Request: autoLabelsPutReq{}, Response: appSettingsResp{}},
 		{Method: put, Path: "/api/v1/app-settings/project-suggestions", Tag: tagSettings, Auth: api, Scopes: scopes(setw), Summary: "Replace project suggestion rules", Request: projectSuggestionsPutReq{}, Response: appSettingsResp{}},
+		{Method: put, Path: "/api/v1/app-settings/link-titles", Tag: tagSettings, Auth: api, Scopes: scopes(setw), Summary: "Update link title settings", Request: linkTitlesPutReq{}, Response: appSettingsResp{}},
 		{Method: put, Path: "/api/v1/app-settings/inbox-processing", Tag: tagSettings, Auth: api, Scopes: scopes(setw), Summary: "Update inbox processing settings", Request: inboxSettingsPutReq{}, Response: appSettingsResp{}},
 
 		// --- calendars

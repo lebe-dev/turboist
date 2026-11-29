@@ -3,7 +3,6 @@ package ru.tinyops.turboist.nativeapp.tasks.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -79,6 +79,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -97,6 +98,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import ru.tinyops.turboist.core.model.DayPart
 import ru.tinyops.turboist.core.model.Label
+import ru.tinyops.turboist.core.model.LinkCleanup
 import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.Task
@@ -123,6 +125,7 @@ import ru.tinyops.turboist.nativeapp.tasks.deadlineTime
 import ru.tinyops.turboist.nativeapp.tasks.dueDate
 import ru.tinyops.turboist.nativeapp.tasks.dueTime
 import ru.tinyops.turboist.nativeapp.tasks.recurrenceWording
+import ru.tinyops.turboist.nativeapp.todaylock.ui.ProvideTodayLockActive
 import ru.tinyops.turboist.nativeapp.ui.markdown.Markdown
 import ru.tinyops.turboist.nativeapp.ui.markdown.MarkdownText
 import ru.tinyops.turboist.nativeapp.ui.theme.TurboistTheme
@@ -228,29 +231,7 @@ fun TaskDetailScreen(
     val snackbars = remember { SnackbarHostState() }
     val context = LocalContext.current
     val undo = stringResource(R.string.view_undo)
-    val blocked = stringResource(R.string.task_toast_blockedCannotComplete)
-    val linkExists = stringResource(R.string.native_task_relationExists)
-    val linkCycle = stringResource(R.string.native_task_relationCycle)
-    val failed = stringResource(R.string.task_toast_failedUpdate)
-    val templateCreated = stringResource(R.string.task_actions_createTemplateSuccess)
-    val templateFailed = stringResource(R.string.task_actions_createTemplateFailed)
-    val splitFailed = stringResource(R.string.task_toast_failedDecompose)
-
-    LaunchedEffect(messages, blocked, linkExists, linkCycle, failed) {
-        messages.collect { message ->
-            snackbars.showSnackbar(
-                when (message) {
-                    TaskListMessage.BLOCKED -> blocked
-                    TaskListMessage.RELATION_EXISTS -> linkExists
-                    TaskListMessage.RELATION_CYCLE -> linkCycle
-                    TaskListMessage.TEMPLATE_CREATED -> templateCreated
-                    TaskListMessage.TEMPLATE_FAILED -> templateFailed
-                    TaskListMessage.DECOMPOSE_FAILED -> splitFailed
-                    TaskListMessage.FAILED -> failed
-                },
-            )
-        }
-    }
+    TaskMessageSnackbars(messages, snackbars)
 
     // A drop is a gesture with no other trace on screen than a padlock appearing,
     // so it is confirmed in words, and it is the one confirmation that can be taken
@@ -303,6 +284,65 @@ fun TaskDetailScreen(
     )
 }
 
+/**
+ * The sentences a task screen says back, resolved once per composition.
+ *
+ * A refusal is expected traffic rather than an error — the device repeats a few
+ * of the server's rules so the user meets them while still looking at the thing
+ * they changed — so each one that can be acted on gets its own sentence, and
+ * everything else says only that the change did not happen.
+ */
+@Composable
+private fun TaskMessageSnackbars(
+    messages: Flow<TaskListMessage>,
+    snackbars: SnackbarHostState,
+) {
+    val blocked = stringResource(R.string.task_toast_blockedCannotComplete)
+    val todayLocked = stringResource(R.string.task_toast_todayLocked)
+    val todayLockedComplete = stringResource(R.string.task_toast_todayLockedComplete)
+    val linkExists = stringResource(R.string.native_task_relationExists)
+    val linkCycle = stringResource(R.string.native_task_relationCycle)
+    val failed = stringResource(R.string.task_toast_failedUpdate)
+    val templateCreated = stringResource(R.string.task_actions_createTemplateSuccess)
+    val templateFailed = stringResource(R.string.task_actions_createTemplateFailed)
+    val splitFailed = stringResource(R.string.task_toast_failedDecompose)
+    val weekFull = stringResource(R.string.native_task_weekFull)
+    val backlogFull = stringResource(R.string.native_task_backlogFull)
+
+    LaunchedEffect(
+        messages,
+        blocked,
+        todayLocked,
+        todayLockedComplete,
+        linkExists,
+        linkCycle,
+        failed,
+        templateCreated,
+        templateFailed,
+        splitFailed,
+        weekFull,
+        backlogFull,
+    ) {
+        messages.collect { message ->
+            snackbars.showSnackbar(
+                when (message) {
+                    TaskListMessage.BLOCKED -> blocked
+                    TaskListMessage.TODAY_LOCKED -> todayLocked
+                    TaskListMessage.TODAY_LOCKED_COMPLETE -> todayLockedComplete
+                    TaskListMessage.RELATION_EXISTS -> linkExists
+                    TaskListMessage.RELATION_CYCLE -> linkCycle
+                    TaskListMessage.TEMPLATE_CREATED -> templateCreated
+                    TaskListMessage.TEMPLATE_FAILED -> templateFailed
+                    TaskListMessage.DECOMPOSE_FAILED -> splitFailed
+                    TaskListMessage.WEEK_LIMIT_REACHED -> weekFull
+                    TaskListMessage.BACKLOG_LIMIT_REACHED -> backlogFull
+                    TaskListMessage.FAILED -> failed
+                },
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TaskDetailBody(
@@ -318,6 +358,10 @@ private fun TaskDetailBody(
     var field by remember { mutableStateOf<TaskField?>(null) }
     val scroll = rememberScrollState()
     val subtaskDrag = remember { SubtaskDragState() }
+    // Where the page sits on screen, so the drag panel can open beside the row
+    // being carried. Kept as a layout handle and measured only while a drag runs.
+    val placement = remember { ListPlacement() }
+    val dependencies = subtaskDependencies(state, callbacks)
     // The title moves into the bar once the one on the page has gone: a detail
     // screen with no heading anywhere says nothing about what is being edited.
     // The distance is in dp, since the same number of pixels is a different
@@ -363,6 +407,8 @@ private fun TaskDetailBody(
                 modifier =
                     Modifier
                         .fillMaxSize()
+                        .imePadding()
+                        .onPlaced { placement.coordinates = it }
                         .verticalScroll(scroll)
                         .padding(bottom = 28.dp),
             ) {
@@ -415,17 +461,7 @@ private fun TaskDetailBody(
                     onToggleComplete = callbacks.onToggleSubtask,
                     onOpen = { callbacks.onOpenTask(it.localId) },
                     onAdd = callbacks.onAddSubtask,
-                    dependencies =
-                        SubtaskDependencies(
-                            enabled = task.status == TaskStatus.OPEN,
-                            dependencyRefusal = state::dependencyRefusal,
-                            nestRefusal = state::nestRefusal,
-                            nestNoop = state::nestNoop,
-                            onDependencyDrop = callbacks.onMakeDependent,
-                            onNestDrop = callbacks.onNestUnder,
-                            // An inbox task has no subtasks to lift, and no top level to lift them to.
-                            onDetachDrop = callbacks.onDetachSubtask.takeUnless { state.placement.inInbox },
-                        ),
+                    dependencies = dependencies,
                     drag = subtaskDrag,
                 )
 
@@ -458,16 +494,15 @@ private fun TaskDetailBody(
                     RecordOfTheTask(task = task, zone = zone)
                 }
             }
-            // An inbox task has no subtasks to lift, and no top level to lift them to.
-            if (subtaskDrag.draggedLocalId != null && !state.placement.inInbox) {
-                Surface(
-                    tonalElevation = 3.dp,
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                ) {
-                    SubtaskDetachZone(subtaskDrag, modifier = Modifier.padding(bottom = 8.dp))
-                }
-            }
+            // The one thing a drag opens: an action panel beside the carried row.
+            // It replaces nothing here, and the page keeps its scroll position.
+            SubtaskDragPanel(
+                drag = subtaskDrag,
+                dependencies = dependencies,
+                rows = state.openSubtasks + state.doneSubtasks,
+                placement = placement,
+                modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 12.dp),
+            )
         }
     }
 
@@ -482,6 +517,22 @@ private fun TaskDetailBody(
         onField = { field = it },
     )
 }
+
+/** The drag rules for the subtasks card, wired to this task and its screen. */
+private fun subtaskDependencies(
+    state: TaskDetailUiState,
+    callbacks: TaskDetailCallbacks,
+): SubtaskDependencies =
+    SubtaskDependencies(
+        enabled = state.task?.status == TaskStatus.OPEN,
+        dependencyRefusal = state::dependencyRefusal,
+        nestRefusal = state::nestRefusal,
+        nestNoop = state::nestNoop,
+        onDependencyDrop = callbacks.onMakeDependent,
+        onNestDrop = callbacks.onNestUnder,
+        // An inbox task has no subtasks to lift, and no top level to lift them to.
+        onDetachDrop = callbacks.onDetachSubtask.takeUnless { state.placement.inInbox },
+    )
 
 /**
  * The sheets every field on the screen opens, in one place.
@@ -551,6 +602,7 @@ private fun TaskFieldSheets(
                 onChange = callbacks.onLabels,
                 onDismiss = onClose,
                 onCreate = callbacks.onCreateLabel,
+                suggested = state.suggestedLabels,
             )
 
         TaskField.ACTIONS ->
@@ -809,7 +861,7 @@ private fun TitleField(
 
     BasicTextField(
         value = text,
-        onValueChange = { text = it },
+        onValueChange = { text = LinkCleanup.afterEdit(text, it) },
         textStyle = style,
         maxLines = TITLE_MAX_LINES,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -959,7 +1011,7 @@ private fun DescriptionBlock(
         LaunchedEffect(Unit) { focusRequester.requestFocus() }
         OutlinedTextField(
             value = text,
-            onValueChange = { text = it },
+            onValueChange = { text = LinkCleanup.afterEdit(text, it) },
             label = { Text(stringResource(R.string.page_task_descriptionPlaceholder)) },
             textStyle = MaterialTheme.typography.bodyMedium,
             modifier =
@@ -1082,6 +1134,9 @@ private fun WhenCard(
             else -> null
         }
 
+    val clearDateLabel = stringResource(R.string.task_actions_clearDate)
+    val clearDate = { onDueDate(null) }.takeIf { due != null }
+
     SectionHeading(stringResource(R.string.native_task_sectionWhen), top = headingTop) {
         IconButton(onClick = { expanded = !expanded }) {
             Icon(
@@ -1115,6 +1170,8 @@ private fun WhenCard(
                 leadingTint = dateTint.takeIf { overdue } ?: repeatTint.takeIf { repeating },
                 supporting = facts.joinToString(WHEN_FACT_SEPARATOR).ifEmpty { null },
                 trailing = Icons.Filled.ExpandMore,
+                clearLabel = clearDateLabel,
+                onClear = clearDate,
                 onClick = { expanded = true },
             )
             QuickDueDays(
@@ -1134,6 +1191,8 @@ private fun WhenCard(
             value = dateValue,
             leading = Icons.Outlined.CalendarMonth,
             valueTint = dateTint,
+            clearLabel = clearDateLabel,
+            onClear = clearDate,
             onClick = { onOpen(TaskField.DATE) },
         )
         DayPartIconRow(task.dayPart, onDayPart)
@@ -1150,12 +1209,16 @@ private fun WhenCard(
             leading = Icons.Outlined.Repeat,
             leadingTint = repeatTint.takeIf { repeating },
             supporting =
-                nextOccurrenceLabel(
-                    rule = rule,
-                    dueAt = task.dueAt,
-                    from = today.atStartOfDay(zone).toInstant().toEpochMilli(),
-                    zone = zone,
-                ).takeIf { repeating },
+                if (repeating) {
+                    nextOccurrenceLabel(
+                        rule = rule,
+                        dueAt = task.dueAt,
+                        from = today.atStartOfDay(zone).toInstant().toEpochMilli(),
+                        zone = zone,
+                    )
+                } else {
+                    null
+                },
             valueTint = repeatTint.takeIf { repeating },
             onClick = { onOpen(TaskField.REPEAT) },
         )
@@ -1277,7 +1340,7 @@ private fun RecordOfTheTask(
             trailing = if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
             onClick = { open = !open },
         )
-        AnimatedVisibility(visible = open) {
+        if (open) {
             Column {
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 DetailRow(
@@ -1332,19 +1395,21 @@ fun TaskDetailScreen(
     // sitting on an empty frame the user has to back out of themselves.
     LaunchedEffect(presenter) { presenter.deleted.collect { onBack() } }
 
-    TaskDetailScreen(
-        state = state,
-        zone = zone,
-        today = today,
-        moveOptions = moveOptions,
-        messages = presenter.messages,
-        callbacks = detailCallbacks(presenter, zone, onOpenTask, onBack, onOpenProject, onOpenContext),
-        modifier = modifier,
-        harpoon = harpoon,
-        dependencyAdded = presenter.dependencyAdded,
-        nestAdded = presenter.nestAdded,
-        subtaskDetached = presenter.subtaskDetached,
-    )
+    ProvideTodayLockActive {
+        TaskDetailScreen(
+            state = state,
+            zone = zone,
+            today = today,
+            moveOptions = moveOptions,
+            messages = presenter.messages,
+            callbacks = detailCallbacks(presenter, zone, onOpenTask, onBack, onOpenProject, onOpenContext),
+            modifier = modifier,
+            harpoon = harpoon,
+            dependencyAdded = presenter.dependencyAdded,
+            nestAdded = presenter.nestAdded,
+            subtaskDetached = presenter.subtaskDetached,
+        )
+    }
 }
 
 /** Wires the screen's gestures onto the presenter behind it. */
@@ -1377,7 +1442,7 @@ private fun detailCallbacks(
             onPrivate = presenter::setPrivate,
             onTogglePin = presenter::togglePin,
             onCancelTask = presenter::cancel,
-            onDuplicate = presenter::duplicate,
+            onDuplicate = { presenter.duplicate(LocalDate.now(zone), zone) },
             onMove = presenter::move,
             onDelete = presenter::delete,
             onAddSubtask = presenter::addSubtask,

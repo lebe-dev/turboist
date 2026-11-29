@@ -3,6 +3,7 @@ package ru.tinyops.turboist.nativeapp.tasks
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -10,19 +11,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import ru.tinyops.turboist.core.model.DayPart
-import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.core.model.view.TimeWindow
 import ru.tinyops.turboist.core.model.view.ViewWindows
+import ru.tinyops.turboist.core.model.view.countsTowardWeekPlan
 import ru.tinyops.turboist.core.model.view.weekPlanStats
 import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.calendar.CalendarRepository
 import ru.tinyops.turboist.nativeapp.quickadd.RecentProjects
 import ru.tinyops.turboist.nativeapp.sync.SyncScheduler
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -57,6 +60,9 @@ abstract class TaskListViewModel(
      */
     open val offersDayPartDrops: Boolean = false
 
+    /** Whether a swiped row offers a copy of the task dated tomorrow. */
+    open val offersDuplicateToTomorrow: Boolean = false
+
     protected companion object {
         /** Matches the presenter's own grace period, so both stop watching together. */
         const val STOP_TIMEOUT_MILLIS = 5_000L
@@ -87,6 +93,19 @@ private data class WeekMoment(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
+/**
+ * Builds a screen's blocks away from the main thread, and passes on only blocks
+ * that differ from the last.
+ *
+ * Cutting a list into phases or days, nesting subtasks and folding the calendar
+ * in is real work on a long list, and it reruns on every commit the replica
+ * takes — during a sync, many times a second. Done in the view model's own scope
+ * it would run on the thread that draws, in the middle of whatever the user is
+ * scrolling. An answer equal to the last one, which is what most of those
+ * commits produce for any one screen, goes no further than the comparison.
+ */
+private fun <T> Flow<T>.offMainThread(): Flow<T> = distinctUntilChanged().flowOn(Dispatchers.Default)
+
 private fun DayClock.moments(schedule: DayPartSchedule): Flow<DayMoment> =
     ticks()
         .map { DayMoment(ViewWindows.dayStart(it, zone), schedule.activeAt(it, zone)) }
@@ -111,15 +130,16 @@ class TodayViewModel
                 combine(
                     repository.observeOverdue(moment.dayStart),
                     repository.observeToday(moment.dayStart),
+                    repository.observeCompletedToday(moment.dayStart),
                     repository.observeProjectTitles(),
                     calendar.observe(ViewWindows.day(moment.dayStart)),
-                ) { overdue, today, titles, events ->
-                    val blocks =
-                        listOfNotNull(overdueSection(overdue, titles)) +
-                            dayPartSections(today, titles, moment.activePart)
-                    withPhaseEvents(blocks, events, clock.zone, DayPartSchedule.Default, moment.activePart)
+                ) { overdue, today, completed, titles, events ->
+                    val day = dayPartSections(today, titles, moment.activePart)
+                    listOfNotNull(overdueSection(overdue, titles)) +
+                        withPhaseEvents(day, events, clock.zone, DayPartSchedule.Default, moment.activePart) +
+                        listOfNotNull(completedTodaySection(completed, titles))
                 }
-            }
+            }.offMainThread()
 
         @OptIn(ExperimentalCoroutinesApi::class)
         private val announcement =
@@ -142,6 +162,7 @@ class TodayViewModel
             )
 
         override val offersDayPartDrops: Boolean = true
+        override val offersDuplicateToTomorrow: Boolean = true
     }
 
 /** Tomorrow: the next day, phase by phase. Nothing is overdue in the future. */
@@ -171,7 +192,7 @@ class TomorrowViewModel
                     val blocks = dayPartSections(tasks, titles, activePart = null)
                     withPhaseEvents(blocks, events, clock.zone, DayPartSchedule.Default, activePart = null)
                 }
-            }
+            }.offMainThread()
 
         override val presenter =
             TaskListPresenter(
@@ -207,7 +228,12 @@ class WeekViewModel
     ) : TaskListViewModel(clock) {
         private val moments =
             clock.ticks()
-                .map { WeekMoment(ViewWindows.dayStart(it, clock.zone), ViewWindows.week(it, clock.zone)) }
+                .map {
+                    WeekMoment(
+                        ViewWindows.dayStart(it, clock.zone),
+                        ViewWindows.weekWithSundayLookahead(it, clock.zone),
+                    )
+                }
                 .distinctUntilChanged()
 
         @OptIn(ExperimentalCoroutinesApi::class)
@@ -227,16 +253,27 @@ class WeekViewModel
                         calendar.observe(moment.window),
                     ) { tasks, titles, events ->
                         val today = dayOf(moment.dayStart)
-                        withTodayFolded(
-                            withDayEvents(dueDaySections(tasks, titles, clock.zone, today), events, clock.zone, today),
+                        // On Sunday the window reaches into the following week; mark where it starts.
+                        val nextMonday = today.plusDays(1).takeIf { today.dayOfWeek == DayOfWeek.SUNDAY }
+                        withNextWeekDivider(
+                            withTodayFolded(
+                                withDayEvents(
+                                    dueDaySections(tasks, titles, clock.zone, today),
+                                    events,
+                                    clock.zone,
+                                    today,
+                                ),
+                            ),
+                            nextMonday,
                         )
                     }
-                }
+                }.offMainThread()
 
         /**
-         * Which labels the planned week is made of. Only what was planned for the
-         * week counts: a task that is here merely because it falls due inside it
-         * says nothing about what the week was planned around.
+         * Which labels the planned week is made of. What was planned for the week
+         * counts, and so do repeating tasks; a task that is here merely because a
+         * single due date falls inside it says nothing about what the week was
+         * planned around.
          */
         private val planStats =
             combine(
@@ -245,10 +282,10 @@ class WeekViewModel
                 repository.observeUserSettings(),
             ) { tasks, troikiProjects, settings ->
                 PlanStatsHeader(
-                    weekPlanStats(tasks.filter { it.planState == PlanState.WEEK }, troikiProjects),
+                    weekPlanStats(tasks.filter { it.countsTowardWeekPlan() }, troikiProjects),
                     showTroiki = settings.troikiEnabled,
                 )
-            }
+            }.offMainThread()
 
         /** The calendar day the week view calls "today" when it names a heading. */
         private fun dayOf(dayStart: Long) = Instant.ofEpochMilli(dayStart).atZone(clock.zone).toLocalDate()
@@ -316,7 +353,7 @@ class NextWeekViewModel
                         emptyRes = R.string.page_nextWeek_weekEmptyDesc,
                     ),
                 )
-            }
+            }.offMainThread()
 
         /** The planned block only: what is parked in the backlog is not part of the week. */
         private val planStats =
@@ -326,7 +363,7 @@ class NextWeekViewModel
                 repository.observeUserSettings(),
             ) { tasks, troikiProjects, settings ->
                 PlanStatsHeader(weekPlanStats(tasks, troikiProjects), showTroiki = settings.troikiEnabled)
-            }
+            }.offMainThread()
 
         override val presenter =
             TaskListPresenter(

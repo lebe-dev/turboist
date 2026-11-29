@@ -26,10 +26,16 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.node.LayoutAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -37,11 +43,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.window.Popup
 import ru.tinyops.turboist.core.model.DayPart
 import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.core.model.TaskStatus
 import ru.tinyops.turboist.nativeapp.R
+import kotlin.math.roundToInt
 
 /** The phases a row can be carried to, in the order the day reads. */
 internal val DROP_DAY_PARTS = listOf(DayPart.MORNING, DayPart.AFTERNOON, DayPart.EVENING, DayPart.NONE)
@@ -51,9 +57,12 @@ internal val DROP_DAY_PARTS = listOf(DayPart.MORNING, DayPart.AFTERNOON, DayPart
  *
  * Positions are in root coordinates, like the subtask drag's: the finger is
  * reported relative to the row it started on, and the root is the only frame
- * the rows, the phase blocks and the drop bar share. The bounds are
- * bookkeeping, not state — they change on every scroll frame and nothing is
- * drawn from them directly.
+ * the rows, the phase blocks and the drop bar share. The rows and blocks are
+ * held as their layout handles rather than as rectangles, and measured only
+ * while something is being carried: they move on every scroll frame, and
+ * working out where each one is on every frame of every scroll — which is what
+ * keeping rectangles current costs — would be paid by every gesture on the
+ * screen for the sake of the rare one that carries a row.
  *
  * Two kinds of target are tracked. The blocks of the list say which phase
  * whatever sits at that height belongs to; the drop bar floats over the list
@@ -73,6 +82,10 @@ class DayPartDragState {
     var pointer by mutableStateOf(Offset.Zero)
         private set
 
+    /** Where the carried row sat when it was picked up; the island opens next to it. */
+    var anchor by mutableStateOf<Rect?>(null)
+        private set
+
     /** The phase under the finger, or `null` over nothing that takes a drop. */
     var hover by mutableStateOf<DayPart?>(null)
         private set
@@ -81,38 +94,47 @@ class DayPartDragState {
     var overBar by mutableStateOf(false)
         private set
 
-    private val rows = HashMap<Long, Rect>()
-    private val blocks = HashMap<String, Pair<DayPart, Rect>>()
+    private val rows = HashMap<Long, LayoutCoordinates>()
+    private val blocks = HashMap<String, Pair<DayPart, LayoutCoordinates>>()
     private val bar = HashMap<DayPart, Rect>()
 
-    /** Where a row is on screen, so a drag starting on it knows where the finger is. */
-    fun placeRow(
+    /** Where a row is laid out, so a drag starting on it knows where the finger is. */
+    internal fun placeRow(
         localId: Long,
-        rect: Rect,
+        coordinates: LayoutCoordinates,
     ) {
-        rows[localId] = rect
+        rows[localId] = coordinates
     }
 
     /**
      * A row has left the screen. If it was being carried the drag is over: its
      * gesture went with it, and nothing else would ever end it.
+     *
+     * Only the handle the row registered is dropped, so a row that has already
+     * been laid out again under the same id keeps its place.
      */
-    fun forgetRow(localId: Long) {
-        rows.remove(localId)
+    internal fun forgetRow(
+        localId: Long,
+        coordinates: LayoutCoordinates?,
+    ) {
+        if (coordinates != null && rows[localId] === coordinates) rows.remove(localId)
         abandon(localId)
     }
 
-    /** Where one item of a phase's block is on screen; [key] names the item. */
-    fun placeBlock(
+    /** Where one item of a phase's block is laid out; [key] names the item. */
+    internal fun placeBlock(
         key: String,
         part: DayPart,
-        rect: Rect,
+        coordinates: LayoutCoordinates,
     ) {
-        blocks[key] = part to rect
+        blocks[key] = part to coordinates
     }
 
-    fun forgetBlock(key: String) {
-        blocks.remove(key)
+    internal fun forgetBlock(
+        key: String,
+        coordinates: LayoutCoordinates?,
+    ) {
+        if (coordinates != null && blocks[key]?.second === coordinates) blocks.remove(key)
     }
 
     /** Where one phase of the drop bar is on screen, or `null` once the bar is gone. */
@@ -128,9 +150,10 @@ class DayPartDragState {
         part: DayPart,
         offsetInRow: Offset,
     ) {
-        val row = rows[task.localId] ?: return
+        val row = rows[task.localId]?.rootBounds() ?: return
         dragged = task
         origin = part
+        anchor = row
         pointer = row.topLeft + offsetInRow
         hover = null
         overBar = false
@@ -141,7 +164,7 @@ class DayPartDragState {
         if (dragged == null) return false
         pointer += by
         val onBar = bar.entries.firstOrNull { it.value.contains(pointer) }?.key
-        val next = onBar ?: blocks.values.firstOrNull { it.second.contains(pointer) }?.first
+        val next = onBar ?: blocks.values.firstOrNull { it.second.rootBounds()?.contains(pointer) == true }?.first
         overBar = onBar != null
         if (next == hover) return false
         hover = next
@@ -170,9 +193,149 @@ class DayPartDragState {
     fun reset() {
         dragged = null
         origin = null
+        anchor = null
         hover = null
         overBar = false
     }
+}
+
+/** Where a laid-out element is in root coordinates, or `null` once it has left the screen. */
+internal fun LayoutCoordinates.rootBounds(): Rect? = if (isAttached) Rect(positionInRoot(), size.toSize()) else null
+
+/**
+ * Keeps a drag state told where one row or block is laid out.
+ *
+ * It hands over the layout handle once, when the element is first placed, and
+ * takes it back when the element leaves the screen. Nothing runs on the frames
+ * in between, which on a scrolling list is nearly all of them.
+ */
+internal abstract class DragPlacementNode :
+    Modifier.Node(),
+    LayoutAwareModifierNode {
+    private var placed: LayoutCoordinates? = null
+
+    override val shouldAutoInvalidate: Boolean = false
+
+    protected abstract fun register(coordinates: LayoutCoordinates)
+
+    protected abstract fun unregister(coordinates: LayoutCoordinates?)
+
+    override fun onPlaced(coordinates: LayoutCoordinates) {
+        if (placed === coordinates) return
+        placed = coordinates
+        register(coordinates)
+    }
+
+    /** Re-registers under a changed name, keeping the handle already in hand. */
+    protected fun moved(change: () -> Unit) {
+        unregister(placed)
+        change()
+        placed?.let(::register)
+    }
+
+    override fun onDetach() {
+        unregister(placed)
+        placed = null
+    }
+}
+
+private class DragRowNode(
+    var localId: Long,
+    var drag: DayPartDragState,
+) : DragPlacementNode() {
+    override fun register(coordinates: LayoutCoordinates) = drag.placeRow(localId, coordinates)
+
+    override fun unregister(coordinates: LayoutCoordinates?) = drag.forgetRow(localId, coordinates)
+
+    fun update(
+        localId: Long,
+        drag: DayPartDragState,
+    ) {
+        if (localId == this.localId && drag === this.drag) return
+        moved {
+            this.localId = localId
+            this.drag = drag
+        }
+    }
+}
+
+private data class DragRowElement(
+    val localId: Long,
+    val drag: DayPartDragState,
+) : ModifierNodeElement<DragRowNode>() {
+    override fun create() = DragRowNode(localId, drag)
+
+    override fun update(node: DragRowNode) = node.update(localId, drag)
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "dayPartDragRow"
+    }
+}
+
+private class DragBlockNode(
+    var key: String,
+    var part: DayPart,
+    var drag: DayPartDragState,
+) : DragPlacementNode() {
+    override fun register(coordinates: LayoutCoordinates) = drag.placeBlock(key, part, coordinates)
+
+    override fun unregister(coordinates: LayoutCoordinates?) = drag.forgetBlock(key, coordinates)
+
+    fun update(
+        key: String,
+        part: DayPart,
+        drag: DayPartDragState,
+    ) {
+        if (key == this.key && part == this.part && drag === this.drag) return
+        moved {
+            this.key = key
+            this.part = part
+            this.drag = drag
+        }
+    }
+}
+
+private data class DragBlockElement(
+    val key: String,
+    val part: DayPart,
+    val drag: DayPartDragState,
+) : ModifierNodeElement<DragBlockNode>() {
+    override fun create() = DragBlockNode(key, part, drag)
+
+    override fun update(node: DragBlockNode) = node.update(key, part, drag)
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "dayPartDropTarget"
+    }
+}
+
+/** Where the drop island goes: the top edge in root coordinates, and which side of the row it took. */
+internal data class IslandPlacement(
+    val top: Float,
+    val above: Boolean,
+)
+
+/**
+ * Puts the island of phases right next to the carried row: over it when the list
+ * has room there, under it otherwise. When neither side fits it is pinned to the
+ * top of the list, which covers the row but keeps every phase reachable.
+ *
+ * Over rather than under, because the finger is what has to reach it: a panel
+ * opened below the row sits in the way of the finger and of the rows further
+ * down, while one opened above leaves the held pose — thumb below, screen above
+ * — working in the panel's favour.
+ */
+internal fun islandPlacement(
+    anchor: Rect,
+    container: Rect,
+    islandHeight: Float,
+    gap: Float,
+): IslandPlacement {
+    val over = anchor.top - gap - islandHeight
+    if (over >= container.top) return IslandPlacement(over, above = true)
+    val below = anchor.bottom + gap
+    if (below + islandHeight <= container.bottom) return IslandPlacement(below, above = false)
+    return IslandPlacement(container.top + gap, above = false)
 }
 
 /**
@@ -201,8 +364,7 @@ internal fun Modifier.dayPartDragSource(
     val pressed by rememberUpdatedState(onPressWithoutDrag)
     val dropped by rememberUpdatedState(onDrop)
     val current by rememberUpdatedState(task)
-    DisposableEffect(drag, localId) { onDispose { drag.forgetRow(localId) } }
-    val placed = onGloballyPositioned { drag.placeRow(localId, Rect(it.positionInRoot(), it.size.toSize())) }
+    val placed = then(DragRowElement(localId, drag))
     if (!enabled || task.status != TaskStatus.OPEN) return placed
     return placed.pointerInput(localId, part) {
         var travelled = 0f
@@ -234,48 +396,74 @@ internal fun Modifier.dayPartDragSource(
     }
 }
 
-/** Registers one item of a phase's block as somewhere a carried row can be dropped. */
-@Composable
+/**
+ * Registers one item of a phase's block as somewhere a carried row can be dropped.
+ *
+ * Not a composable, and equal to itself from one composition to the next, so a
+ * row handed it as a parameter can still be skipped when nothing about it changed.
+ */
 internal fun Modifier.dayPartDropTarget(
     key: String,
     part: DayPart?,
     drag: DayPartDragState?,
 ): Modifier {
     if (drag == null || part == null) return this
-    DisposableEffect(drag, key) { onDispose { drag.forgetBlock(key) } }
-    return onGloballyPositioned { drag.placeBlock(key, part, Rect(it.positionInRoot(), it.size.toSize())) }
+    return then(DragBlockElement(key, part, drag))
 }
 
-/** Fades the row that is being carried. */
+/**
+ * Fades the row that is being carried.
+ *
+ * Read while drawing rather than while composing, so picking a row up redraws
+ * the rows instead of recomposing every one of them.
+ */
 internal fun Modifier.dayPartDragFade(
     task: Task,
     drag: DayPartDragState?,
-): Modifier = if (drag?.dragged?.localId == task.localId) alpha(DRAGGED_ALPHA) else this
+): Modifier {
+    if (drag == null) return this
+    val localId = task.localId
+    return graphicsLayer { alpha = if (drag.dragged?.localId == localId) DRAGGED_ALPHA else 1f }
+}
 
 /** True when [part] is where the carried row would land, and landing there would change something. */
 internal fun DayPartDragState?.wouldLandIn(part: DayPart?): Boolean =
     this != null && part != null && dragged != null && hover == part && origin != part
 
 /**
- * Every phase of the day, laid over the top of the list while a row is carried.
+ * Every phase of the day, opened as an island right over the row being carried.
  *
- * The list leaves out a phase nothing falls into, so without the bar an empty
+ * The list leaves out a phase nothing falls into, so without the island an empty
  * evening could not be dropped onto at all; and a long day pushes most of its
- * phases off screen. It floats over the list rather than being laid out in it,
- * so appearing never pushes the rows out from under the finger, and it sits at
- * the top because the bottom edge belongs to the capture button.
+ * phases off screen, so the island travels with the row instead of waiting at
+ * the top of the list. It floats over the list rather than being laid out in it,
+ * so appearing never pushes the rows out from under the finger.
  */
 @Composable
 internal fun DayPartDropBar(
     drag: DayPartDragState,
+    placement: ListPlacement,
     modifier: Modifier = Modifier,
 ) {
+    // Read here, in a scope of its own, so picking a row up or letting it go
+    // recomposes the bar alone rather than the list it floats over.
+    if (drag.dragged == null) return
     DisposableEffect(drag) { onDispose { DROP_DAY_PARTS.forEach { drag.placeBar(it, null) } } }
+    val anchor = drag.anchor ?: return
+    val container = placement.bounds()
+    val gap = with(LocalDensity.current) { ISLAND_GAP.roundToPx() }.toFloat()
     Surface(
         shape = RoundedCornerShape(16.dp),
         tonalElevation = 3.dp,
         shadowElevation = 6.dp,
-        modifier = modifier.fillMaxWidth(),
+        modifier =
+            modifier.fillMaxWidth().layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints.copy(minHeight = 0))
+                val placed = islandPlacement(anchor, container, placeable.height.toFloat(), gap)
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    placeable.place(0, (placed.top - container.top).roundToInt())
+                }
+            },
     ) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
             Text(
@@ -291,6 +479,19 @@ internal fun DayPartDropBar(
             }
         }
     }
+}
+
+/**
+ * True when the island would open above the carried row — the usual side, and the
+ * one the tooltip has to stay away from.
+ */
+@Composable
+internal fun DayPartDragState.islandIsAbove(container: Rect): Boolean {
+    val anchor = anchor ?: return false
+    val density = LocalDensity.current
+    val height = with(density) { ISLAND_HEIGHT_ESTIMATE.toPx() }
+    val gap = with(density) { ISLAND_GAP.toPx() }
+    return islandPlacement(anchor, container, height, gap).above
 }
 
 @Composable
@@ -336,54 +537,65 @@ private fun DropBarPhase(
 }
 
 /**
- * What the drop would do, said above the finger while it is still down: the
+ * What the drop would do, said beside the finger while it is still down: the
  * phase the row would move to, or — away from any — what is being carried, so
- * the drag is visibly alive. Over the bar it says nothing: the bar lights the
- * phase itself, and a tooltip pushed against the top edge would cover it.
+ * the drag is visibly alive. It takes the side of the finger the island is not
+ * on: the island opens above the carried row, so the line reads under the finger
+ * and never covers the phases. Over the island it says nothing, since the island
+ * lights the phase itself.
  */
 @Composable
-internal fun DayPartDragTooltip(drag: DayPartDragState) {
+internal fun DayPartDragTooltip(
+    drag: DayPartDragState,
+    placement: ListPlacement,
+) {
     val task = drag.dragged ?: return
     if (drag.overBar) return
+    val islandAbove = drag.islandIsAbove(placement.bounds())
     val target = drag.hover?.takeIf { drag.wouldLandIn(it) }
     val lift = with(LocalDensity.current) { TOOLTIP_LIFT.roundToPx() }
     val edge = with(LocalDensity.current) { TOOLTIP_EDGE.roundToPx() }
-    Popup(popupPositionProvider = AboveFinger(drag.pointer, lift, edge)) {
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.inverseSurface,
-            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-            shadowElevation = 6.dp,
+    // Drawn in the screen's own window and moved while placing, never while
+    // composing: the finger moves on every frame of the gesture, and a popup
+    // window repositioned that often costs a round trip to the window manager
+    // per frame, which shows as stutter under the finger.
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.inverseSurface,
+        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        shadowElevation = 6.dp,
+        modifier = Modifier.fingerSide({ drag.pointer }, lift, edge, above = !islandAbove),
+    ) {
+        Row(
+            modifier = Modifier.widthIn(max = 320.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.widthIn(max = 320.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (target != null) {
-                    Icon(
-                        imageVector = dayPartIcon(target),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.inversePrimary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Text(
-                    text =
-                        if (target != null) {
-                            stringResource(R.string.native_dayPartDrag_willMove, stringResource(dayPartLabel(target)))
-                        } else {
-                            task.title
-                        },
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+            if (target != null) {
+                Icon(
+                    imageVector = dayPartIcon(target),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.inversePrimary,
+                    modifier = Modifier.size(16.dp),
                 )
             }
+            Text(
+                text =
+                    if (target != null) {
+                        stringResource(R.string.native_dayPartDrag_willMove, stringResource(dayPartLabel(target)))
+                    } else {
+                        task.title
+                    },
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
 
+private val ISLAND_GAP = 8.dp
+private val ISLAND_HEIGHT_ESTIMATE = 104.dp
 private const val DRAGGED_ALPHA = 0.4f
 private const val HOME_ALPHA = 0.45f
 private val TOOLTIP_LIFT = 24.dp

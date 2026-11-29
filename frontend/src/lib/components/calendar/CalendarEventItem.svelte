@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { openExternalLink } from '$lib/native/externalLinks';
 	import CalendarIcon from 'phosphor-svelte/lib/Calendar';
 	import CalendarCheckIcon from 'phosphor-svelte/lib/CalendarCheck';
 	import type { CalendarEvent, DayPart } from '$lib/api/types';
@@ -27,8 +28,7 @@
 	let descriptionExpanded = $state(false);
 
 	function openInGoogle(): void {
-		if (!event.htmlLink || typeof window === 'undefined') return;
-		window.open(event.htmlLink, '_blank', 'noopener,noreferrer');
+		if (event.htmlLink) openExternalLink(event.htmlLink);
 	}
 
 	function onRowClick(e: MouseEvent): void {

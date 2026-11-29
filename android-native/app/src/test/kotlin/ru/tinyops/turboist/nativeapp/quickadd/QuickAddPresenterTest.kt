@@ -16,6 +16,7 @@ import ru.tinyops.turboist.core.model.DayPart
 import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.ProjectSuggestionRule
 import ru.tinyops.turboist.core.sync.write.TaskDestination
+import ru.tinyops.turboist.core.sync.write.WriteRefused
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -39,6 +40,7 @@ class QuickAddPresenterTest {
     private val actions = RecordingQuickAddActions()
     private val recent = FakeRecentProjects()
     private val recentLabels = FakeRecentLabels()
+    private val activity = FakeProjectActivity()
     private val zone: ZoneId = ZoneId.of("Europe/Berlin")
 
     private val workspace =
@@ -77,6 +79,7 @@ class QuickAddPresenterTest {
             zone = zone,
             recentLabels = recentLabels,
             now = { now },
+            activity = activity,
         )
 
     /**
@@ -104,6 +107,45 @@ class QuickAddPresenterTest {
             presenter.submit()
             runCurrent()
             assertEquals(emptyList(), actions.calls)
+        }
+
+    @Test
+    fun `the bug shortcut labels the draft with the highest priority and restores it when switched off`() =
+        runTest {
+            workspace.value = workspace.value.copy(bugLabelNames = listOf("errand", "urgent"))
+            val presenter = presenter()
+            watch(presenter)
+
+            presenter.open()
+            presenter.setPriority(Priority.LOW)
+            presenter.setLabels(listOf("other"))
+            presenter.toggleBug()
+            runCurrent()
+
+            assertEquals(Priority.HIGH, presenter.state.value.draft.priority)
+            assertEquals(listOf("other", "errand", "urgent"), presenter.state.value.draft.labelNames)
+            assertTrue(presenter.state.value.bugActive)
+
+            presenter.toggleBug()
+            runCurrent()
+
+            assertEquals(Priority.LOW, presenter.state.value.draft.priority)
+            assertEquals(listOf("other"), presenter.state.value.draft.labelNames)
+            assertFalse(presenter.state.value.bugActive)
+        }
+
+    @Test
+    fun `the bug shortcut does nothing while no bug labels are configured`() =
+        runTest {
+            val presenter = presenter()
+            watch(presenter)
+
+            presenter.open()
+            presenter.toggleBug()
+            runCurrent()
+
+            assertEquals(Priority.NONE, presenter.state.value.draft.priority)
+            assertEquals(emptyList(), presenter.state.value.draft.labelNames)
         }
 
     @Test
@@ -142,6 +184,92 @@ class QuickAddPresenterTest {
             )
             assertTrue(actions.calls.all { it.destination == TaskDestination.InProject(2) })
             assertTrue(actions.calls.all { it.task.priority == Priority.HIGH })
+        }
+
+    @Test
+    fun `the swap button exchanges the title and the description`() =
+        runTest {
+            val presenter = presenter()
+            watch(presenter)
+
+            presenter.open()
+            presenter.setTitles("Fix the fence")
+            presenter.setDescription("Two boards are loose.")
+            presenter.swapFields()
+            runCurrent()
+
+            assertEquals("Two boards are loose.", presenter.state.value.draft.titles)
+            assertEquals("Fix the fence", presenter.state.value.draft.description)
+
+            presenter.swapFields()
+            runCurrent()
+
+            assertEquals("Fix the fence", presenter.state.value.draft.titles)
+            assertEquals("Two boards are loose.", presenter.state.value.draft.description)
+        }
+
+    @Test
+    fun `a paragraph written as a title becomes the description of the task named after it`() =
+        runTest {
+            val presenter = presenter()
+            watch(presenter)
+
+            presenter.open()
+            presenter.setTitles("Two boards are loose. The gate no longer latches.")
+            presenter.setDescription("Fix the fence")
+            presenter.swapFields()
+            presenter.submit()
+            runCurrent()
+
+            assertEquals(1, actions.calls.size)
+            assertEquals("Fix the fence", actions.calls.single().task.title)
+            assertEquals(
+                "Two boards are loose. The gate no longer latches.",
+                actions.calls.single().task.description,
+            )
+        }
+
+    @Test
+    fun `a sheet opened on a project starts with that project's labels`() =
+        runTest {
+            workspace.value = workspace.value.copy(projectLabelNames = mapOf(1L to listOf("errand")))
+            val presenter = presenter()
+            watch(presenter)
+
+            presenter.open(QuickAddRequest(projectLocalId = 1))
+            runCurrent()
+
+            assertEquals(listOf("errand"), presenter.state.value.draft.labelNames)
+            assertFalse(presenter.state.value.holdsInput, "labels the project brought are not the user's input")
+
+            presenter.setTitles("Buy milk")
+            presenter.submit()
+            runCurrent()
+
+            assertEquals(listOf("errand"), actions.calls.single().task.labels)
+        }
+
+    @Test
+    fun `choosing another project swaps its labels in and keeps the ones picked by hand`() =
+        runTest {
+            workspace.value =
+                workspace.value.copy(projectLabelNames = mapOf(1L to listOf("errand"), 2L to listOf("work")))
+            val presenter = presenter()
+            watch(presenter)
+
+            presenter.open()
+            presenter.setLabels(listOf("urgent"))
+            presenter.chooseProject(1)
+            runCurrent()
+            assertEquals(listOf("urgent", "errand"), presenter.state.value.draft.labelNames)
+
+            presenter.chooseProject(2)
+            runCurrent()
+            assertEquals(listOf("urgent", "work"), presenter.state.value.draft.labelNames)
+
+            presenter.chooseProject(null)
+            runCurrent()
+            assertEquals(listOf("urgent"), presenter.state.value.draft.labelNames)
         }
 
     @Test
@@ -405,6 +533,172 @@ class QuickAddPresenterTest {
         }
 
     @Test
+    fun `projects worked on today are offered only when the sheet was opened from today`() =
+        runTest {
+            workspace.value = workspace.value.copy(todayProjectLocalIds = listOf(3L, 99L, 2L))
+            val presenter = presenter()
+            watch(presenter)
+
+            presenter.open()
+            runCurrent()
+            assertEquals(emptyList<String>(), presenter.state.value.todayProjects.map { it.title })
+
+            presenter.open(QuickAddRequest(todayProjects = true))
+            runCurrent()
+            assertEquals(listOf("Garden", "Work"), presenter.state.value.todayProjects.map { it.title })
+
+            presenter.chooseProject(3L)
+            runCurrent()
+            assertEquals(listOf("Garden", "Work"), presenter.state.value.todayProjects.map { it.title })
+            assertEquals(3L, presenter.state.value.draft.projectLocalId)
+        }
+
+    @Test
+    fun `an active today lock is flagged for a draft dated today outside today's projects`() =
+        runTest {
+            val midnight = LocalDate.of(2026, 5, 21).atStartOfDay(zone).toInstant().toEpochMilli()
+            val today = LocalDate.of(2026, 5, 20)
+            workspace.value = workspace.value.copy(todayProjectLocalIds = listOf(3L), todayLockUntil = midnight)
+            val presenter = presenter()
+            watch(presenter)
+            presenter.open()
+            presenter.chooseProject(2L)
+            presenter.setDueDate(today)
+            runCurrent()
+            assertTrue(presenter.state.value.todayLockConflict)
+
+            presenter.chooseProject(3L)
+            runCurrent()
+            assertFalse(presenter.state.value.todayLockConflict)
+
+            presenter.chooseProject(2L)
+            presenter.setDueDate(LocalDate.of(2026, 5, 22))
+            runCurrent()
+            assertFalse(presenter.state.value.todayLockConflict)
+
+            workspace.value = workspace.value.copy(todayLockUntil = null)
+            presenter.setDueDate(today)
+            runCurrent()
+            assertFalse(presenter.state.value.todayLockConflict)
+        }
+
+    @Test
+    fun `under the focus lock a project outside today's plan moves a draft for today on to tomorrow`() =
+        runTest {
+            val today = NOW.atZone(zone).toLocalDate()
+            val midnight = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            workspace.value = workspace.value.copy(todayProjectLocalIds = listOf(3L), todayLockUntil = midnight)
+            val presenter = presenter()
+            watch(presenter)
+            presenter.open()
+            presenter.chooseProject(3L)
+            presenter.setDueDate(today)
+            runCurrent()
+            assertTrue(presenter.state.value.todayLockActive)
+            assertEquals(setOf(3L), presenter.state.value.todayPlanIds)
+            assertEquals(listOf("Garden"), presenter.state.value.todayProjects.map { it.title })
+
+            presenter.chooseProject(2L)
+            runCurrent()
+            assertEquals(today.plusDays(1), presenter.state.value.draft.dueDate)
+            assertTrue(presenter.state.value.dueShiftedByLock)
+            assertFalse(presenter.state.value.todayLockConflict)
+
+            presenter.setDueDate(today)
+            runCurrent()
+            assertFalse(presenter.state.value.dueShiftedByLock)
+            assertTrue(presenter.state.value.todayLockConflict)
+        }
+
+    @Test
+    fun `today's projects lead with the one worked with most recently`() =
+        runTest {
+            workspace.value = workspace.value.copy(todayProjectLocalIds = listOf(3L, 2L, 4L))
+            activity.touch(4L, at = 100L)
+            activity.touch(2L, at = 200L)
+            val presenter = presenter()
+            watch(presenter)
+
+            presenter.open(QuickAddRequest(todayProjects = true))
+            runCurrent()
+            // Work, then Music, both touched; Garden never was and keeps its place after them.
+            assertEquals(listOf("Work", "Music", "Garden"), presenter.state.value.todayProjects.map { it.title })
+
+            activity.touch(3L, at = 300L)
+            runCurrent()
+            assertEquals(listOf("Garden", "Work", "Music"), presenter.state.value.todayProjects.map { it.title })
+        }
+
+    @Test
+    fun `adding a task to a project marks it as worked with`() =
+        runTest {
+            val presenter = presenter()
+            watch(presenter)
+            presenter.open()
+            presenter.chooseProject(4L)
+            presenter.setTitles("Tune the guitar")
+            presenter.submit()
+            runCurrent()
+
+            assertEquals(setOf(4L), activity.touched.keys)
+        }
+
+    @Test
+    fun `without the focus lock choosing a project leaves the date alone`() =
+        runTest {
+            val today = NOW.atZone(zone).toLocalDate()
+            workspace.value = workspace.value.copy(todayProjectLocalIds = listOf(3L))
+            val presenter = presenter()
+            watch(presenter)
+            presenter.open()
+            presenter.chooseProject(3L)
+            presenter.setDueDate(today)
+            presenter.chooseProject(2L)
+            runCurrent()
+            assertEquals(today, presenter.state.value.draft.dueDate)
+            assertFalse(presenter.state.value.dueShiftedByLock)
+        }
+
+    @Test
+    fun `the project filed into last time is offered next to the destination`() =
+        runTest {
+            val presenter = presenter(recent = FakeRecentProjects(listOf(4L, 2L)))
+            watch(presenter)
+
+            presenter.open()
+            runCurrent()
+
+            assertEquals("Music", presenter.state.value.lastProject?.title)
+        }
+
+    @Test
+    fun `the last project is not offered while it is already the destination`() =
+        runTest {
+            val presenter = presenter(recent = FakeRecentProjects(listOf(4L, 2L)))
+            watch(presenter)
+
+            presenter.open(QuickAddRequest(projectLocalId = 4L))
+            runCurrent()
+            assertNull(presenter.state.value.lastProject)
+
+            presenter.chooseProject(null)
+            runCurrent()
+            assertEquals("Music", presenter.state.value.lastProject?.title)
+        }
+
+    @Test
+    fun `nothing is offered when no project was filed into before`() =
+        runTest {
+            val presenter = presenter()
+            watch(presenter)
+
+            presenter.open()
+            runCurrent()
+
+            assertNull(presenter.state.value.lastProject)
+        }
+
+    @Test
     fun `searching narrows both the recent row and the list behind it`() =
         runTest {
             val presenter = presenter(recent = FakeRecentProjects(listOf(4L, 2L)))
@@ -458,6 +752,43 @@ class QuickAddPresenterTest {
             assertTrue(state.visible)
             assertEquals("Third\nFourth", state.draft.titles)
             assertFalse(state.submitting)
+        }
+
+    @Test
+    fun `a task the Today lock keeps out says so and keeps what was typed`() =
+        runTest {
+            actions.failFrom = 1
+            actions.failure = WriteRefused.TodayLocked(untilMillis = 0L)
+            val presenter = presenter()
+            watch(presenter)
+            val heard = mutableListOf<QuickAddMessage>()
+            backgroundScope.launch { presenter.messages.collect { heard += it } }
+
+            presenter.open()
+            presenter.setTitles("Sneak it in")
+            presenter.submit()
+            runCurrent()
+
+            assertEquals(listOf(QuickAddMessage.TODAY_LOCKED), heard)
+            assertEquals("Sneak it in", presenter.state.value.draft.titles)
+            assertTrue(presenter.state.value.visible)
+        }
+
+    @Test
+    fun `a broken write path still says only that nothing was added`() =
+        runTest {
+            actions.failFrom = 1
+            val presenter = presenter()
+            watch(presenter)
+            val heard = mutableListOf<QuickAddMessage>()
+            backgroundScope.launch { presenter.messages.collect { heard += it } }
+
+            presenter.open()
+            presenter.setTitles("Anything")
+            presenter.submit()
+            runCurrent()
+
+            assertEquals(listOf(QuickAddMessage.FAILED), heard)
         }
 
     @Test

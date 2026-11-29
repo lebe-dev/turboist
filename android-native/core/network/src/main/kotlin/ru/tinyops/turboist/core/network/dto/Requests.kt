@@ -71,6 +71,13 @@ data class MoveTaskRequest(
     val parentId: Long? = null,
 )
 
+/** Optional body of a duplicate: the copy, not its subtasks, is due at this moment instead of the source's. */
+@Serializable
+data class DuplicateTaskRequest(
+    val dueAt: String,
+    val dueHasTime: Boolean,
+)
+
 /** Commits a task to the current week or parks it in the backlog; the server cascades to open subtasks. */
 @Serializable
 data class PlanTaskRequest(
@@ -189,6 +196,7 @@ data class PatchProjectRequest(
     val contextId: Long? = null,
     val labels: List<String>? = null,
     val isPrivate: Boolean? = null,
+    val todayLockExempt: Boolean? = null,
     val projectType: String? = null,
 )
 
@@ -311,6 +319,17 @@ data class AutoLabelsRequest(
 @Serializable
 data class ProjectSuggestionsRequest(
     val projectSuggestions: List<ProjectSuggestionRuleDto> = emptyList(),
+)
+
+/**
+ * A change to the link-title settings. Only the keys that changed are sent (a
+ * null is left out of the body), and [rules], when present, replaces the list.
+ */
+@Serializable
+data class LinkTitlesRequest(
+    val enabled: Boolean? = null,
+    val template: String? = null,
+    val rules: List<LinkTitleRuleDto>? = null,
 )
 
 @Serializable

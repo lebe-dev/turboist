@@ -12,6 +12,7 @@
 	import FolderIcon from 'phosphor-svelte/lib/Folder';
 	import TagIcon from 'phosphor-svelte/lib/Tag';
 	import SidebarSimpleIcon from 'phosphor-svelte/lib/SidebarSimple';
+	import AppWindowIcon from 'phosphor-svelte/lib/AppWindow';
 	import SignOutIcon from 'phosphor-svelte/lib/SignOut';
 	import GearIcon from 'phosphor-svelte/lib/Gear';
 	import UserIcon from 'phosphor-svelte/lib/User';
@@ -31,9 +32,11 @@
 	import { pinnedTasksStore } from '$lib/stores/pinnedTasks.svelte';
 	import { userStateStore } from '$lib/stores/userState.svelte';
 	import { sidebarStore } from '$lib/stores/sidebar.svelte';
+	import { windowChromeStore } from '$lib/stores/windowChrome.svelte';
 	import { settingsStore } from '$lib/stores/settings.svelte';
 	import { isLabelVisible, isProjectVisible } from '$lib/utils/visibility';
 	import { modShortcut } from '$lib/utils/platform';
+	import { isDesktopPlatform } from '$lib/native/platform';
 	import LockSimpleIcon from 'phosphor-svelte/lib/LockSimple';
 	import { getAuthStore } from '$lib/auth/store.svelte';
 	import { runLogout } from '$lib/auth/logoutFlow';
@@ -53,6 +56,7 @@
 	let projectDialogContextId = $state<number | null>(null);
 
 	const auth = getAuthStore();
+	const desktop = isDesktopPlatform();
 
 	const weekLimit = $derived(configStore.value?.weekly.limit);
 	const toggleShortcut = modShortcut('j');
@@ -316,7 +320,10 @@
 <aside
 	class="flex h-full w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground"
 >
-	<div class="flex items-center justify-between gap-2 px-4 pb-3 pt-[calc(1rem+env(safe-area-inset-top))]">
+	<div
+		class="flex items-center justify-between gap-2 px-4 pb-3 pt-[calc(1rem+env(safe-area-inset-top))]"
+		data-tauri-drag-region={windowChromeStore.titlebarVisible ? undefined : 'deep'}
+	>
 		<a
 			href={resolve('/today')}
 			class="flex min-w-0 items-center gap-2 rounded-md text-foreground transition-colors hover:opacity-80"
@@ -329,15 +336,32 @@
 			</span>
 			<span class="text-[13px] font-semibold uppercase tracking-[0.18em]">Turboist</span>
 		</a>
-		<button
-			type="button"
-			class="rounded-md p-1 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
-			onclick={() => sidebarStore.toggle()}
-			aria-label={$t('sidebar.collapse')}
-			title={`${$t('sidebar.collapse')} (${toggleShortcut})`}
-		>
-			<SidebarSimpleIcon class="size-4" />
-		</button>
+		<div class="flex items-center gap-1">
+			{#if desktop}
+				<button
+					type="button"
+					class="rounded-md p-1 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+					onclick={() => void windowChromeStore.toggle()}
+					aria-label={windowChromeStore.titlebarVisible
+						? $t('sidebar.hideTitlebar')
+						: $t('sidebar.showTitlebar')}
+					title={windowChromeStore.titlebarVisible
+						? $t('sidebar.hideTitlebar')
+						: $t('sidebar.showTitlebar')}
+				>
+					<AppWindowIcon class="size-4" />
+				</button>
+			{/if}
+			<button
+				type="button"
+				class="rounded-md p-1 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+				onclick={() => sidebarStore.toggle()}
+				aria-label={$t('sidebar.collapse')}
+				title={`${$t('sidebar.collapse')} (${toggleShortcut})`}
+			>
+				<SidebarSimpleIcon class="size-4" />
+			</button>
+		</div>
 	</div>
 
 	<div class="flex min-h-0 flex-1 flex-col overflow-y-auto">

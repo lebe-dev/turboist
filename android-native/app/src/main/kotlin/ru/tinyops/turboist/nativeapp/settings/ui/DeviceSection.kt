@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Dns
@@ -39,10 +40,13 @@ import ru.tinyops.turboist.nativeapp.settings.SettingsUiState
 /**
  * The choices that stay on this phone, and the server it talks to.
  *
- * None of it is sent anywhere, and that is the point of drawing it apart from
+ * None of it reaches the server, and that is the point of drawing it apart from
  * the account's settings: whether a radio may spend a data allowance is a fact
  * about a device, and a tablet on wi-fi wants a different answer from a phone on
  * a metered plan.
+ *
+ * Label and project suggestions are switched on here as well: the model they run on is a
+ * download onto this phone, and what it learns never leaves it.
  *
  * The two destructive actions live here too, under a heading of their own,
  * because both are about this device rather than about the workspace: one throws
@@ -54,6 +58,7 @@ internal fun DeviceSection(
     state: SettingsUiState,
     callbacks: SettingsCallbacks,
     destinations: SettingsDestinations,
+    suggestions: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -81,6 +86,24 @@ internal fun DeviceSection(
             )
         }
         row { UnsentChangesRow(state.refusedChangeCount, destinations.openUnsentChanges) }
+    }
+
+    // A device choice like the two around it: the model and what it learns stay on this phone.
+    suggestions()
+
+    if (state.device.errorReportingAvailable) {
+        SettingsGroupLabel(stringResource(R.string.native_settings_diagnosticsHeading))
+        SettingsGroup {
+            row {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.native_settings_sendErrorReports),
+                    checked = state.device.sendErrorReports,
+                    onCheckedChange = callbacks.onSetSendErrorReports,
+                    description = stringResource(R.string.native_settings_sendErrorReportsDescription),
+                    icon = Icons.Outlined.BugReport,
+                )
+            }
+        }
     }
 
     SettingsGroupLabel(stringResource(R.string.native_settings_serverHeading))

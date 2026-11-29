@@ -72,7 +72,8 @@
     <string name="native_selection_plan">План</string>
     <string name="native_selection_more">Ещё</string>
     <string name="native_swipe_backlog">В бэклог</string>
-    <string name="native_swipe_select">Выбрать</string>
+    <string name="native_swipe_duplicateTomorrow">Дублировать на завтра</string>
+    <string name="native_selection_begin">Выбрать задачи</string>
     <string name="native_labels_showAll">Ещё %1$d</string>
     <string name="native_labels_showFewer">Свернуть</string>
     <string name="native_labels_create">Создать метку «%1$s»</string>
@@ -83,6 +84,8 @@
     <string name="native_dest_project">Проект</string>
     <string name="native_dest_label">Метка</string>
     <string name="native_dest_context">Контекст</string>
+    <string name="native_todayLock_moveHint">Включён фокус до полуночи: задача со сроком «сегодня» перейдёт только в проект, где уже есть задачи на сегодня или который всегда разрешён. В другие её не пустят.</string>
+    <string name="native_today_completed">Завершено сегодня</string>
     <string name="native_project_finished">Выполненные</string>
 
     <!-- Everything else the native client says: sign-in, search, sync, settings. -->
@@ -112,6 +115,7 @@
     <string name="native_search_contextsTab">Контексты</string>
     <string name="native_search_openOnly">Только открытые</string>
     <string name="native_search_emptyDescription">Введите хотя бы 2 символа, чтобы искать по задачам, проектам, меткам и контекстам на этом устройстве.</string>
+    <string name="native_task_relationRecent">Недавно открытые</string>
     <string name="native_search_noMatches">Ничего не найдено</string>
     <string name="native_search_clearQuery">Очистить поиск</string>
     <string name="native_search_recent">Недавние запросы</string>
@@ -122,6 +126,29 @@
     <string name="native_quickAdd_discardBody">Всё, что вы заполнили, будет потеряно.</string>
     <string name="native_quickAdd_discardConfirm">Не сохранять</string>
     <string name="native_quickAdd_discardKeep">Продолжить</string>
+    <string name="native_quickAdd_project">Проект</string>
+    <string name="native_quickAdd_changeProject">Проект: %1$s. Сменить</string>
+    <string name="native_quickAdd_due">Срок</string>
+    <string name="native_quickAdd_noDue">Без срока</string>
+    <string name="native_quickAdd_pickDate">Дата</string>
+    <string name="native_quickAdd_inboxNoDue">Во «Входящих» срок не ставится — сначала выберите проект.</string>
+    <string name="native_quickAdd_todayPlan">В плане на сегодня</string>
+    <string name="native_quickAdd_focusTitle">Фокус до полуночи</string>
+    <string name="native_quickAdd_focusBody">сегодня только проекты из плана</string>
+    <string name="native_quickAdd_conflictTitle">«%1$s» нет в плане на сегодня</string>
+    <string name="native_quickAdd_conflictBody">До полуночи на сегодня — только проекты из плана.</string>
+    <string name="native_quickAdd_conflictTomorrow">На завтра</string>
+    <string name="native_quickAdd_conflictPickProject">Проект из плана</string>
+    <string name="native_quickAdd_dueShifted">Срок сдвинут на завтра: «%1$s» нет в плане на сегодня.</string>
+    <string name="native_quickAdd_pickerFocus">Фокус до полуночи. На сегодня подходят проекты из плана; с другим проектом срок станет «Завтра».</string>
+    <string name="native_quickAdd_otherProjects">Другие проекты</string>
+    <string name="native_quickAdd_notToday">→ завтра</string>
+    <string name="native_quickAdd_backToTask">Назад к задаче</string>
+    <string name="native_quickAdd_noDayPart">Время</string>
+    <string name="native_quickAdd_noLabels">Метки</string>
+    <string name="native_quickAdd_bug">Завести как баг: метки бага и высший приоритет</string>
+    <string name="native_project_todayLockExemptOn">Всегда разрешать на сегодня</string>
+    <string name="native_project_todayLockExemptOff">Больше не разрешать на сегодня</string>
     <string name="native_project_statusUnknown">Неизвестный статус</string>
     <string name="native_project_pinLimit">Можно закрепить не больше %1$d проектов. Сначала открепите один.</string>
     <string name="native_project_troikiFull">В этой части плана на день уже %1$d проектов.</string>
@@ -198,8 +225,20 @@
     <string name="native_unsent_op_settingsPatch">Изменение настроек</string>
     <string name="native_unsent_op_autoLabelRules">Правила автометок</string>
     <string name="native_unsent_op_projectSuggestionRules">Правила подсказки проектов</string>
+    <string name="native_unsent_op_linkTitles">Настройки заголовков ссылок</string>
     <string name="native_unsent_op_statePatch">Изменение состояния интерфейса</string>
     <string name="native_unsent_op_troikiStart">Запуск плана на день</string>
+    <string name="native_unsent_op_todayLock">Блокировка дня за его проектами</string>
+    <string name="native_task_bulkMovedTodayLocked">Перенесено: %1$s; %2$s не взято на сегодня из-за фокус-блокировки</string>
+    <string name="native_task_bulkCompletedTodayLocked">Выполнено: %1$s; %2$s осталось открытым — до полуночи завершать можно только задачи сегодняшних проектов</string>
+    <string name="native_task_weekFull">Неделя заполнена. Сначала освободите в ней место.</string>
+    <string name="native_task_backlogFull">Бэклог заполнен. Сначала освободите в нём место.</string>
+    <string name="native_task_bulkParkedCapped">В бэклог перенесено: %1$s; %2$s не влезло — бэклог заполнен</string>
+    <string name="native_task_bulkPlannedCapped">На неделю запланировано: %1$s; %2$s не влезло — неделя заполнена</string>
+    <string name="native_task_dragPanel_hint">Перетащите на задачу и отпустите на действии</string>
+    <string name="native_task_dragAction_nest">Подзадача</string>
+    <string name="native_task_dragAction_depend">Зависимость</string>
+    <string name="native_task_dragAction_detach">Вынести</string>
     <string name="native_unsent_op_troikiReset">Сброс плана на день</string>
     <string name="native_unsent_op_harpoonAttach">Добавление в пару прыжков</string>
     <string name="native_unsent_op_harpoonDetach">Удаление из пары прыжков</string>
@@ -208,6 +247,9 @@
     <string name="native_settings_languageDeviceNote">Приложение использует язык телефона. На Android 13 и новее язык приложения можно выбрать отдельно в системных настройках. Выбор выше относится к веб-версии.</string>
     <string name="native_settings_syncOnMetered">Синхронизация по мобильной сети</string>
     <string name="native_settings_syncOnMeteredDescription">Когда выключено, фоновая синхронизация ждёт Wi-Fi. Обновление вручную работает при любом подключении.</string>
+    <string name="native_settings_diagnosticsHeading">Диагностика</string>
+    <string name="native_settings_sendErrorReports">Отправлять отчёты об ошибках разработчику</string>
+    <string name="native_settings_sendErrorReportsDescription">Сбои и ошибки отправляются разработчику через Sentry вместе с моделью устройства, версиями Android и приложения и местом в коде, где это произошло. Названия и описания задач и адрес вашего сервера не передаются.</string>
     <string name="native_settings_serverHeading">Сервер</string>
     <string name="native_settings_serverUnset">Сервер ещё не задан</string>
     <string name="native_settings_changeServer">Другой сервер</string>
@@ -288,4 +330,35 @@
     <string name="native_dayPartDrag_hint">Перетащите в часть дня</string>
     <!-- Beside the finger while a carried task is over another part of the day; the value is that part's name. -->
     <string name="native_dayPartDrag_willMove">Перенести: %1$s</string>
+    <!-- On-device suggestions (labels and projects): the group in device settings. -->
+    <string name="native_labelSuggest_heading">Подсказки</string>
+    <string name="native_labelSuggest_toggle">Подсказывать метки</string>
+    <!-- The value is the model's download size, such as "165 MB". -->
+    <string name="native_labelSuggest_toggleDescription">Подбирает метки для задачи по прежним задачам и описаниям меток, прямо на телефоне. Один раз скачивает модель на %1$s.</string>
+    <!-- Words a settings search should find the switch by. -->
+    <string name="native_labelSuggest_searchKeywords">метки теги подсказки модель ИИ</string>
+    <!-- The values are sizes, such as "40 MB" and "165 MB". -->
+    <string name="native_labelSuggest_downloading">Скачивается модель: %1$s из %2$s</string>
+    <string name="native_labelSuggest_waiting">Загрузка приостановлена</string>
+    <string name="native_labelSuggest_failedNetwork">Загрузка прервалась. Она продолжится с того же места.</string>
+    <!-- The value is the model's size. -->
+    <string name="native_labelSuggest_failedStorage">Не хватает места для модели (%1$s)</string>
+    <string name="native_labelSuggest_failedCorrupt">Скачанный файл повреждён и удалён</string>
+    <string name="native_labelSuggest_retry">Повторить</string>
+    <string name="native_labelSuggest_ready">Готово</string>
+    <!-- How much of the device's history suggestions have taken in so far. -->
+    <string name="native_labelSuggest_learned">Изучено задач: %1$d из %2$d</string>
+    <string name="native_labelSuggest_delete">Удалить модель</string>
+    <!-- The value is the model's size. -->
+    <string name="native_labelSuggest_deleteDescription">Освободит %1$s и выключит оба вида подсказок</string>
+    <!-- Over the suggested labels in the capture sheet and in the label picker. -->
+    <string name="native_labelSuggest_suggested">Подходящие метки</string>
+    <!-- Spoken for a suggested label chip; the value is the label's name. -->
+    <string name="native_labelSuggest_add">Добавить метку %1$s</string>
+    <!-- Project suggestions: the second switch of the suggestions group in device settings. -->
+    <string name="native_projectSuggest_toggle">Подсказывать проекты</string>
+    <!-- The value is the model's download size, such as "165 MB". -->
+    <string name="native_projectSuggest_toggleDescription">Предлагает проект для задачи, которая идёт во Входящие, по тому, куда попадали прежние задачи, прямо на телефоне. Использует ту же модель на %1$s, что и подсказки меток.</string>
+    <!-- Words a settings search should find the switch by. -->
+    <string name="native_projectSuggest_searchKeywords">проекты подсказки входящие модель ИИ</string>
 </resources>

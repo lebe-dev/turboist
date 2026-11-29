@@ -20,6 +20,8 @@ import ru.tinyops.turboist.core.sync.write.TaskEdit
 import ru.tinyops.turboist.core.sync.write.WriteRefused
 import ru.tinyops.turboist.nativeapp.labels.RecentLabels
 import ru.tinyops.turboist.nativeapp.labels.withRecentLabel
+import ru.tinyops.turboist.nativeapp.labelsuggest.FakeLabelSuggestions
+import ru.tinyops.turboist.nativeapp.labelsuggest.SuggestionSurface
 import ru.tinyops.turboist.nativeapp.sync.SyncScheduler
 import ru.tinyops.turboist.nativeapp.templates.TemplateCapture
 import java.time.LocalDate
@@ -76,6 +78,12 @@ class TaskDetailPresenterTest {
 
         override suspend fun duplicate(taskLocalId: Long) = record("duplicate $taskLocalId")
 
+        override suspend fun duplicateTo(
+            taskLocalId: Long,
+            dueAt: Long,
+            dueHasTime: Boolean,
+        ) = record("duplicateTo $taskLocalId $dueAt $dueHasTime")
+
         override suspend fun decompose(
             taskLocalId: Long,
             titles: List<String>,
@@ -127,10 +135,20 @@ class TaskDetailPresenterTest {
     private class StubRelationSearch : TaskRelationSearch {
         var answer: List<TaskRelationCandidate> = emptyList()
         val asked = mutableListOf<String>()
+        var recents: List<TaskRelationCandidate> = emptyList()
+        val recentAsks = mutableListOf<Pair<Set<Long>, Int>>()
 
         override suspend fun candidates(typed: String): List<TaskRelationCandidate> {
             asked += typed
             return answer
+        }
+
+        override suspend fun recent(
+            excluding: Set<Long>,
+            limit: Int,
+        ): List<TaskRelationCandidate> {
+            recentAsks += excluding to limit
+            return recents
         }
     }
 
@@ -188,6 +206,53 @@ class TaskDetailPresenterTest {
         status = TaskStatus.OPEN,
         projectTitle = null,
     )
+
+    @Test
+    fun `the label picker is led by what the model suggests for the task, minus what it already has`() =
+        runTest {
+            val money = Label(localId = 1, name = "money", createdAt = 0, updatedAt = 0)
+            val health = Label(localId = 2, name = "health", createdAt = 0, updatedAt = 0)
+            val work = Label(localId = 3, name = "work", createdAt = 0, updatedAt = 0)
+            val suggestions = FakeLabelSuggestions().apply { answer = listOf(1L, 2L, 3L) }
+            val presenter =
+                TaskDetailPresenter(
+                    backgroundScope,
+                    content,
+                    actions,
+                    sync,
+                    labelSuggestions = suggestions,
+                )
+            backgroundScope.launch { presenter.state.collect {} }
+            content.value =
+                detail(
+                    task(7, title = "Pay the rent", projectLocalId = 4, labels = listOf(health)),
+                    knownLabels = listOf(money, health, work),
+                )
+            runCurrent()
+
+            assertEquals(listOf("money", "work"), presenter.state.value.suggestedLabels.map { it.name })
+            val asked = suggestions.asked.single()
+            assertEquals("Pay the rent", asked.title)
+            assertEquals(4L, asked.projectLocalId)
+            assertEquals(7L, asked.taskLocalId, "the task must not vote for itself")
+            assertEquals(SuggestionSurface.PICKER, asked.surface)
+        }
+
+    @Test
+    fun `labels coming and going do not ask the model again`() =
+        runTest {
+            val money = Label(localId = 1, name = "money", createdAt = 0, updatedAt = 0)
+            val suggestions = FakeLabelSuggestions().apply { answer = listOf(1L) }
+            val presenter = TaskDetailPresenter(backgroundScope, content, actions, sync, labelSuggestions = suggestions)
+            backgroundScope.launch { presenter.state.collect {} }
+            content.value = detail(task(7, title = "Pay the rent"), knownLabels = listOf(money))
+            runCurrent()
+            content.value = detail(task(7, title = "Pay the rent", labels = listOf(money)), knownLabels = listOf(money))
+            runCurrent()
+
+            assertEquals(1, suggestions.asked.size)
+            assertTrue(presenter.state.value.suggestedLabels.isEmpty())
+        }
 
     @Test
     fun `the state carries the task it was given, and is no longer loading`() =
@@ -368,6 +433,34 @@ class TaskDetailPresenterTest {
         }
 
     @Test
+    fun `an edit the Today lock refuses says so rather than failing silently`() =
+        runTest {
+            val presenter = open(task(1))
+            val said = mutableListOf<TaskListMessage>()
+            backgroundScope.launch { presenter.messages.collect { said += it } }
+            actions.refuseWith = WriteRefused.TodayLocked(untilMillis = 0L)
+
+            presenter.setDueDate(LocalDate.of(2026, 3, 12), zone)
+            runCurrent()
+
+            assertEquals(listOf(TaskListMessage.TODAY_LOCKED), said)
+        }
+
+    @Test
+    fun `a completion the Today lock refuses is explained as finished work, not as scheduling`() =
+        runTest {
+            val presenter = open(task(1))
+            val said = mutableListOf<TaskListMessage>()
+            backgroundScope.launch { presenter.messages.collect { said += it } }
+            actions.refuseWith = WriteRefused.TodayLocked(untilMillis = 0L)
+
+            presenter.toggleComplete()
+            runCurrent()
+
+            assertEquals(listOf(TaskListMessage.TODAY_LOCKED_COMPLETE), said)
+        }
+
+    @Test
     fun `any other refusal says only that the change did not happen`() =
         runTest {
             val presenter = open(task(1))
@@ -406,6 +499,44 @@ class TaskDetailPresenterTest {
             runCurrent()
 
             assertEquals(listOf("unpin 1"), actions.calls)
+        }
+
+    @Test
+    fun `a task without a counter in its title is copied as it is`() =
+        runTest {
+            val presenter = open(task(1, title = "Read a chapter"))
+
+            presenter.duplicate(LocalDate.of(2026, 3, 11), zone)
+            runCurrent()
+
+            assertEquals(listOf("duplicate 1"), actions.calls)
+        }
+
+    @Test
+    fun `a task with a counter in its title is copied onto tomorrow at the same time`() =
+        runTest {
+            val today = LocalDate.of(2026, 3, 11)
+            val dueToday = today.atTime(18, 30).atZone(zone).toInstant().toEpochMilli()
+            val presenter = open(task(1, title = "Read a chapter (3)", dueAt = dueToday, dueHasTime = true))
+
+            presenter.duplicate(today, zone)
+            runCurrent()
+
+            val evening = today.plusDays(1).atTime(18, 30).atZone(zone).toInstant().toEpochMilli()
+            assertEquals(listOf("duplicateTo 1 $evening true"), actions.calls)
+        }
+
+    @Test
+    fun `a counted task with no time is copied onto the start of tomorrow`() =
+        runTest {
+            val today = LocalDate.of(2026, 3, 11)
+            val presenter = open(task(1, title = "Run (12)"))
+
+            presenter.duplicate(today, zone)
+            runCurrent()
+
+            val midnight = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            assertEquals(listOf("duplicateTo 1 $midnight false"), actions.calls)
         }
 
     @Test
@@ -449,6 +580,30 @@ class TaskDetailPresenterTest {
         }
 
     @Test
+    fun `a new subtask loses the spaces and dots its title ends with`() =
+        runTest {
+            val presenter = open(task(1))
+
+            presenter.addSubtask("Buy milk.")
+            presenter.addSubtask("Wait... ")
+            presenter.addSubtask("Read v1.2 notes . .")
+            runCurrent()
+
+            assertEquals(listOf("subtask 1 Buy milk", "subtask 1 Wait", "subtask 1 Read v1.2 notes"), actions.calls)
+        }
+
+    @Test
+    fun `a subtask title made only of dots is not written down`() =
+        runTest {
+            val presenter = open(task(1))
+
+            presenter.addSubtask(" ... ")
+            runCurrent()
+
+            assertEquals(emptyList(), actions.calls)
+        }
+
+    @Test
     fun `finished subtasks are kept apart from the open ones`() =
         runTest {
             val presenter =
@@ -484,7 +639,7 @@ class TaskDetailPresenterTest {
             presenter.rename("changed")
             presenter.setPriority(Priority.HIGH)
             presenter.toggleComplete()
-            presenter.duplicate()
+            presenter.duplicate(LocalDate.of(2026, 3, 11), zone)
             runCurrent()
 
             assertEquals(0, sync.requests, "the screen must work with no network at all")
@@ -551,7 +706,21 @@ class TaskDetailPresenterTest {
         }
 
     @Test
-    fun `an empty search offers nothing and asks the device nothing`() =
+    fun `an empty search offers the recently opened tasks, minus the task and its links`() =
+        runTest {
+            val presenter = open(task(1), relations = listOf(link(2)))
+            relationSearch.recents = listOf(candidate(3), candidate(4))
+
+            presenter.searchRelationCandidates("")
+            runCurrent()
+
+            assertEquals(listOf(3L, 4L), presenter.state.value.relationCandidates.map { it.taskLocalId })
+            assertEquals(setOf(1L, 2L), relationSearch.recentAsks.single().first)
+            assertEquals(5, relationSearch.recentAsks.single().second)
+        }
+
+    @Test
+    fun `an empty search asks the device nothing`() =
         runTest {
             val presenter = open(task(1))
             relationSearch.answer = listOf(candidate(3))

@@ -17,6 +17,7 @@ const (
 	CodeRecurrenceInvalid      = "recurrence_invalid"
 	CodeTroikiSlotFull         = "troiki_slot_full"
 	CodeTaskBlocked            = "task_blocked"
+	CodeTodayLocked            = "today_locked"
 	CodeTOTPInvalidCode        = "totp_invalid_code"
 	CodeTOTPAlreadyEnabled     = "totp_already_enabled"
 	CodeTOTPNotEnabled         = "totp_not_enabled"
@@ -30,6 +31,8 @@ const (
 	CodeSyncCursorExpired      = "sync_cursor_expired"
 	CodeInboxProcessingOff     = "inbox_processing_disabled"
 	CodeInboxNothingPending    = "inbox_processing_nothing_pending"
+	CodeLinkPreviewTimeout     = "link_preview_timeout"
+	CodeLinkPreviewUnavailable = "link_preview_unavailable"
 )
 
 // AppError is a structured API error carrying an HTTP status, code, message, and optional details.
@@ -44,13 +47,23 @@ type AppError struct {
 }
 
 func (e *AppError) Error() string {
+	if e == nil {
+		return ""
+	}
 	if e.Internal != nil {
 		return fmt.Sprintf("%s: %s: %v", e.Code, e.Message, e.Internal)
 	}
 	return fmt.Sprintf("%s: %s", e.Code, e.Message)
 }
 
-func (e *AppError) Unwrap() error { return e.Internal }
+// Unwrap is nil-safe because a typed nil *AppError can still sit in an error
+// interface, and errors.As / errors.Is walk the chain through it.
+func (e *AppError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Internal
+}
 
 // WithCause attaches the underlying error so the central handler can log it.
 // The cause is intentionally not added to Details — it stays server-side only.
@@ -130,6 +143,16 @@ func ErrTaskBlocked(msg string, blockerIDs []int64) *AppError {
 	return newErr(409, CodeTaskBlocked, msg, map[string]any{"blockerIds": blockerIDs})
 }
 
+// ErrTodayLocked signals a write the Today focus lock refused: it would have put
+// a task on Today in a project that has no open task there, or finished work of a
+// project that is not part of the day. lockedUntil says when the lock ends;
+// projectId is the project the task belongs to or would have landed in, null for
+// the inbox or a bare context.
+func ErrTodayLocked(lockedUntil string, projectID *int64) *AppError {
+	return newErr(409, CodeTodayLocked, "today is locked to the projects already planned for it",
+		map[string]any{"lockedUntil": lockedUntil, "projectId": projectID})
+}
+
 // ErrIdempotencyInFlight signals that a request carrying an Idempotency-Key
 // arrived while an earlier request with the same key is still executing (its
 // reservation has status 0). The client should retry after a short delay rather
@@ -149,6 +172,18 @@ func ErrInboxProcessingDisabled() *AppError {
 // kept or could not place.
 func ErrInboxNothingPending() *AppError {
 	return newErr(409, CodeInboxNothingPending, "nothing in the inbox to process")
+}
+
+// ErrLinkPreviewTimeout signals that the linked page did not answer before the
+// preview deadline. The client should save the draft without metadata.
+func ErrLinkPreviewTimeout() *AppError {
+	return newErr(504, CodeLinkPreviewTimeout, "link preview timed out")
+}
+
+// ErrLinkPreviewUnavailable signals that link previews are disabled or that the
+// page could not be read. The client should save the draft without metadata.
+func ErrLinkPreviewUnavailable() *AppError {
+	return newErr(503, CodeLinkPreviewUnavailable, "link preview is unavailable")
 }
 
 func ErrInternal(msg string) *AppError {

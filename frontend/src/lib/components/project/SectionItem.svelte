@@ -6,6 +6,7 @@
 	import { splitByRootCompletion } from '$lib/utils/taskTree';
 	import type { ListMutator } from '$lib/utils/taskActions';
 	import {
+		clearSectionDrag,
 		hasDragKind,
 		isUpperHalf,
 		readDraggedSection,
@@ -19,6 +20,7 @@
 	import TrashIcon from 'phosphor-svelte/lib/Trash';
 	import PlusIcon from 'phosphor-svelte/lib/Plus';
 	import { t } from '$lib/i18n';
+	import { isDesktopPlatform } from '$lib/native/platform';
 
 	let {
 		section,
@@ -64,8 +66,95 @@
 	}
 
 	function onHeaderDragEnd() {
+		clearSectionDrag();
 		dragging = false;
 		dragIndicator = 'none';
+	}
+
+	// Desktop shell: WKWebView swallows the HTML5 drag events, so the header
+	// is moved with pointer events instead.
+	const desktop = isDesktopPlatform();
+	const POINTER_DRAG_THRESHOLD = 5;
+	let pointerId: number | null = null;
+	let pointerStartX = 0;
+	let pointerStartY = 0;
+	let pointerDragging = false;
+	let pointerTarget: HTMLElement | null = null;
+	let suppressClickTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function onHeaderPointerDown(e: PointerEvent) {
+		if (e.button !== 0 || e.pointerType === 'touch' || pointerId !== null) return;
+		pointerId = e.pointerId;
+		pointerStartX = e.clientX;
+		pointerStartY = e.clientY;
+		pointerDragging = false;
+		window.addEventListener('pointermove', onHeaderPointerMove, { passive: false });
+		window.addEventListener('pointerup', onHeaderPointerUp);
+		window.addEventListener('pointercancel', onHeaderPointerCancel);
+	}
+
+	function onHeaderPointerMove(e: PointerEvent) {
+		if (e.pointerId !== pointerId) return;
+		if (!pointerDragging) {
+			const dx = e.clientX - pointerStartX;
+			const dy = e.clientY - pointerStartY;
+			if (Math.sqrt(dx * dx + dy * dy) < POINTER_DRAG_THRESHOLD) return;
+			pointerDragging = true;
+		}
+		e.preventDefault();
+		const target = document
+			.elementFromPoint(e.clientX, e.clientY)
+			?.closest('[data-section-id]') as HTMLElement | null;
+		const next = target && target !== sectionEl ? target : null;
+		if (next !== pointerTarget) {
+			pointerTarget?.classList.remove('touch-drag-over');
+			pointerTarget = next;
+			pointerTarget?.classList.add('touch-drag-over');
+		}
+	}
+
+	function onHeaderPointerUp(e: PointerEvent) {
+		if (e.pointerId !== pointerId) return;
+		const moved = pointerDragging;
+		pointerCleanup();
+		if (!moved) return;
+		suppressNextClick();
+		const target = document
+			.elementFromPoint(e.clientX, e.clientY)
+			?.closest('[data-section-id]');
+		if (!target) return;
+		const targetId = Number(target.getAttribute('data-section-id'));
+		if (!Number.isFinite(targetId) || targetId === section.id) return;
+		const rect = target.getBoundingClientRect();
+		onSectionDrop?.(section.id, targetId, e.clientY < rect.top + rect.height / 2);
+	}
+
+	function onHeaderPointerCancel(e: PointerEvent) {
+		if (e.pointerId !== pointerId) return;
+		pointerCleanup();
+	}
+
+	function pointerCleanup() {
+		pointerId = null;
+		pointerDragging = false;
+		pointerTarget?.classList.remove('touch-drag-over');
+		pointerTarget = null;
+		window.removeEventListener('pointermove', onHeaderPointerMove);
+		window.removeEventListener('pointerup', onHeaderPointerUp);
+		window.removeEventListener('pointercancel', onHeaderPointerCancel);
+	}
+
+	function suppressNextClick() {
+		const handler = (ev: MouseEvent) => {
+			ev.preventDefault();
+			ev.stopPropagation();
+		};
+		window.addEventListener('click', handler, { capture: true, once: true });
+		if (suppressClickTimer !== null) clearTimeout(suppressClickTimer);
+		suppressClickTimer = setTimeout(() => {
+			window.removeEventListener('click', handler, true);
+			suppressClickTimer = null;
+		}, 350);
 	}
 
 	function onDragOver(e: DragEvent) {
@@ -129,9 +218,10 @@
 	{/if}
 	<header
 		class="flex items-center justify-between gap-2 px-3 py-2"
-		draggable="true"
+		draggable={!desktop}
 		ondragstart={onHeaderDragStart}
 		ondragend={onHeaderDragEnd}
+		onpointerdown={desktop ? onHeaderPointerDown : undefined}
 		role="group"
 		aria-roledescription="Draggable section"
 	>

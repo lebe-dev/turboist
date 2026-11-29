@@ -8,9 +8,13 @@ import type { User, ClientKind, AuthLoginSuccessResponse } from '../api/types';
 import { addApiLogEntry } from '../stores/apiLog.svelte';
 import { clientOrigin } from '../realtime/origin';
 import { onSelfMutation } from '../realtime/selfRefresh';
-import { isNativePlatform, resolveClientKind } from '../native/platform';
+import { getPlatform, resolveClientKind } from '../native/platform';
 import { nativeRefreshTokenStore, type RefreshTokenStore } from '../native/secureToken';
 import { getServerUrl } from '../native/serverUrl';
+import { createDesktopSessionDriver } from '../native/desktopSession';
+import { createDesktopFetch } from '../native/desktopFetch';
+import { tauriDesktopIpc } from '../native/desktopIpc';
+import { hasConfirmedDesktopSupport } from '../native/connection';
 
 export type AuthStatus = 'loading' | 'guest' | 'authenticated';
 
@@ -31,10 +35,24 @@ export interface AuthStoreOptions {
 	// refresh token stays in the HttpOnly cookie (no tokenStore).
 	clientKind?: ClientKind;
 	tokenStore?: RefreshTokenStore | null;
-	// Offline read/queue bridge (§4.10). Undefined → purely-online ApiClient
-	// (unchanged behaviour). The `createAuthStore` factory assembles the real
-	// bridge; `new AuthStore(...)` in unit tests leaves it unset and hermetic.
+	/**
+	 * Desktop only. The shell owns the tokens and rotation; the store forwards
+	 * login answers and reads status back. Undefined on web and iOS.
+	 */
+	session?: AuthSessionDriver;
+	// Optional offline layer. Undefined -> the factory assembles one; `new
+	// AuthStore(...)` in unit tests leaves it unset and hermetic.
 	offline?: OfflineBridge;
+}
+
+/** Token ownership implemented by the desktop shell. */
+export interface AuthSessionDriver {
+	restore(): Promise<'authenticated' | 'offline' | 'anonymous'>;
+	establish(result: AuthLoginSuccessResponse): Promise<void>;
+	logout(all: boolean): Promise<void>;
+	user(): User | null;
+	userId(): number | null;
+	subscribe(handler: (event: { state: string }) => void): () => void;
 }
 
 interface BootstrapResult {
@@ -65,10 +83,12 @@ export class AuthStore {
 	readonly client: ApiClient;
 	private readonly clientKind: ClientKind;
 	private readonly tokenStore: RefreshTokenStore | null;
+	private readonly session: AuthSessionDriver | null;
 
 	constructor(options: AuthStoreOptions = {}) {
 		this.clientKind = options.clientKind ?? 'web';
 		this.tokenStore = options.tokenStore ?? null;
+		this.session = options.session ?? null;
 		this.client = new ApiClient({
 			baseUrl: options.baseUrl,
 			fetchImpl: options.fetchImpl,
@@ -77,18 +97,21 @@ export class AuthStore {
 				this.accessToken = token;
 			},
 			onRefreshFailure: () => {
-				this.user = null;
-				this.accessToken = null;
-				this.status = 'guest';
-				// A hard rejection ends any offline session: fall through to /login.
-				this.offlineSession = false;
+				this.resetLocal();
 			},
 			onLog: (entry) => addApiLogEntry(entry),
 			clientOrigin,
 			onMutation: (path) => onSelfMutation(path),
 			getRefreshToken: this.tokenStore ? () => this.tokenStore!.get() : undefined,
 			setRefreshToken: this.tokenStore ? (t) => this.tokenStore!.set(t) : undefined,
+			// Desktop: the shell refreshes and retries on its own. A 401 that
+			// reaches the webview is final, so the client must not start a second
+			// rotation with a cookie or a token it does not have.
+			refreshHandledExternally: this.session !== null,
 			offline: options.offline
+		});
+		this.session?.subscribe((event) => {
+			if (event.state === 'expired') this.resetLocal();
 		});
 		setApiClient(this.client);
 	}
@@ -96,6 +119,8 @@ export class AuthStore {
 	async bootstrap(): Promise<BootstrapResult> {
 		this.status = 'loading';
 		this.offlineSession = false;
+
+		if (this.session) return this.bootstrapDesktop();
 
 		const outcome = await this.tryRefresh();
 
@@ -142,6 +167,28 @@ export class AuthStore {
 			this.status = 'guest';
 			return { setupRequired: false, authenticated: false };
 		}
+	}
+
+	// Desktop boot: the shell restores (and rotates) the stored session. A
+	// transient failure is the same offline session the web gets; an anonymous
+	// answer still probes an un-set-up instance.
+	private async bootstrapDesktop(): Promise<BootstrapResult> {
+		const outcome = await this.session!.restore();
+		if (outcome === 'offline') {
+			this.offlineSession = true;
+			this.user = this.session!.user();
+			this.status = 'authenticated';
+			return { setupRequired: false, authenticated: false };
+		}
+		if (outcome === 'authenticated') {
+			this.user = this.session!.user();
+			this.status = 'authenticated';
+			return { setupRequired: false, authenticated: true };
+		}
+		const setupNeeded = await this.probeSetupRequired();
+		this.setupRequired = setupNeeded;
+		this.status = 'guest';
+		return { setupRequired: setupNeeded, authenticated: false };
 	}
 
 	// probeSetupRequired hits /api/v1/config without auth to learn whether the
@@ -196,13 +243,14 @@ export class AuthStore {
 		}
 	}
 
-	// finaliseAuth applies a successful login/setup/otp response. On native it
-	// also persists the returned refresh token (there is no Set-Cookie for
-	// non-web clients); on web tokenStore is null and the cookie was already set.
+	// finaliseAuth applies a successful login/setup/otp response. The desktop
+	// shell stores the refresh token (the webview keeps neither token); native
+	// iOS writes its Keychain item; web relies on the cookie.
 	private async finaliseAuth(res: AuthLoginSuccessResponse): Promise<void> {
+		if (this.session) await this.session.establish(res);
 		this.otpTicket = null;
 		this.awaitingOtp = false;
-		this.accessToken = res.access;
+		this.accessToken = this.session ? null : res.access;
 		this.user = res.user;
 		this.status = 'authenticated';
 		this.setupRequired = false;
@@ -210,7 +258,18 @@ export class AuthStore {
 		if (this.tokenStore && res.refresh) await this.tokenStore.set(res.refresh);
 	}
 
+	private assertDesktopSupported(): void {
+		if (this.session && !hasConfirmedDesktopSupport()) {
+			throw new ApiError(
+				'desktop_server_outdated',
+				'This server must be updated before the desktop app can sign in.',
+				426
+			);
+		}
+	}
+
 	async login(credentials: Omit<AuthCredentials, 'clientKind'>): Promise<{ otpRequired: boolean }> {
+		this.assertDesktopSupported();
 		const res = await auth.login(this.client, { ...credentials, clientKind: this.clientKind });
 		if ('otpRequired' in res) {
 			this.otpTicket = res.ticket;
@@ -268,11 +327,17 @@ export class AuthStore {
 	}
 
 	async setup(credentials: Omit<AuthCredentials, 'clientKind'>): Promise<void> {
+		this.assertDesktopSupported();
 		const res = await auth.setup(this.client, { ...credentials, clientKind: this.clientKind });
 		await this.finaliseAuth(res);
 	}
 
 	async logout(): Promise<void> {
+		if (this.session) {
+			await this.session.logout(false);
+			this.resetLocal();
+			return;
+		}
 		try {
 			await auth.logout(this.client);
 		} catch {
@@ -282,6 +347,11 @@ export class AuthStore {
 	}
 
 	async logoutAll(): Promise<void> {
+		if (this.session) {
+			await this.session.logout(true);
+			this.resetLocal();
+			return;
+		}
 		try {
 			await auth.logoutAll(this.client);
 		} catch {
@@ -290,16 +360,21 @@ export class AuthStore {
 		await this.clear();
 	}
 
-	// clear wipes in-memory auth state and, on native, the stored refresh token
-	// (so a relaunch requires login). The server URL is left intact — it is
-	// configuration, not a credential.
-	private async clear(): Promise<void> {
+	private resetLocal(): void {
 		this.user = null;
 		this.accessToken = null;
 		this.status = 'guest';
 		this.otpTicket = null;
 		this.awaitingOtp = false;
+		// A hard rejection ends any offline session: fall through to /login.
 		this.offlineSession = false;
+	}
+
+	// clear wipes in-memory auth state and, on native, the stored refresh token
+	// (so a relaunch requires login). The server URL is left intact - it is
+	// configuration, not a credential.
+	private async clear(): Promise<void> {
+		this.resetLocal();
 		if (this.tokenStore) await this.tokenStore.set(null);
 	}
 }
@@ -308,18 +383,40 @@ let storeInstance: AuthStore | null = null;
 
 export function createAuthStore(options: AuthStoreOptions = {}): AuthStore {
 	// The factory is the ONLY place the platform is resolved, so unit tests that
-	// construct `new AuthStore({...})` directly stay hermetic — web defaults,
-	// never touching the Capacitor bridge.
-	const baseUrl = options.baseUrl ?? (isNativePlatform() ? getServerUrl() : undefined);
+	// construct `new AuthStore({...})` directly stay hermetic - web defaults,
+	// never touching the Capacitor or Tauri bridges.
+	const platform = getPlatform();
+	const desktop = platform === 'desktop';
+	const baseUrl =
+		options.baseUrl ?? (platform === 'web' ? undefined : getServerUrl());
+	const session =
+		options.session ?? (desktop ? createDesktopSessionDriver(tauriDesktopIpc) : undefined);
 	const resolved: AuthStoreOptions = {
 		...options,
 		clientKind: options.clientKind ?? resolveClientKind(),
-		tokenStore: options.tokenStore ?? (isNativePlatform() ? nativeRefreshTokenStore : null),
+		// The desktop transport is the only way out of the tauri:// webview.
+		fetchImpl: options.fetchImpl ?? (desktop ? createDesktopFetch(tauriDesktopIpc) : undefined),
+		// The iOS Keychain token is a Capacitor path. Desktop uses the shell-owned
+		// session instead, and web uses its HttpOnly cookie.
+		tokenStore:
+			options.tokenStore ??
+			(platform === 'ios' ? nativeRefreshTokenStore : null),
+		session,
 		baseUrl,
 		// Assemble the offline bridge here (the one place the platform is resolved)
-		// so it is namespaced to the resolved server and `new AuthStore(...)` in
-		// tests stays purely online (§4.10). Degrades to a no-op without IndexedDB.
-		offline: options.offline ?? createOfflineBridge({ serverUrl: baseUrl ?? '' })
+		// so it is namespaced to the resolved server/account and `new
+		// AuthStore(...)` in tests stays purely online (4.10). Degrades to a no-op
+		// without IndexedDB.
+		offline:
+			options.offline ??
+			(desktop
+				? createOfflineBridge({
+						getContext: () => ({
+							instance: baseUrl ?? '',
+							userId: session?.userId() ?? null
+						})
+					})
+				: createOfflineBridge({ serverUrl: baseUrl ?? '' }))
 	};
 	storeInstance = new AuthStore(resolved);
 	return storeInstance;

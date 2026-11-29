@@ -11,10 +11,12 @@
 	import PencilIcon from 'phosphor-svelte/lib/Pencil';
 	import TrashIcon from 'phosphor-svelte/lib/Trash';
 	import CardsIcon from 'phosphor-svelte/lib/Cards';
+	import CommandIcon from 'phosphor-svelte/lib/Command';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { sidebarStore } from '$lib/stores/sidebar.svelte';
+	import { windowChromeStore } from '$lib/stores/windowChrome.svelte';
 	import { contextsStore } from '$lib/stores/contexts.svelte';
 	import { projectsStore } from '$lib/stores/projects.svelte';
 	import { userStateStore } from '$lib/stores/userState.svelte';
@@ -30,6 +32,7 @@
 	import ContextDialog from '$lib/components/dialog/ContextDialog.svelte';
 	import ConfirmDestructiveDialog from '$lib/components/dialog/ConfirmDestructiveDialog.svelte';
 	import TroikiTriggerIcon from './TroikiTriggerIcon.svelte';
+	import TodayLockButton from './TodayLockButton.svelte';
 	import { t } from '$lib/i18n';
 
 	const TITLE_KEYS: Record<string, string> = {
@@ -41,13 +44,16 @@
 	};
 
 	const toggleShortcut = modShortcut('j');
+	const switcherShortcut = modShortcut('p');
 
 	let {
 		onQuickAdd,
+		onQuickSwitcher,
 		onPickTemplate,
 		onMenuClick
 	}: {
 		onQuickAdd?: () => void;
+		onQuickSwitcher?: () => void;
 		onPickTemplate?: (templateId: number) => void;
 		onMenuClick?: () => void;
 	} = $props();
@@ -65,6 +71,7 @@
 		return key ? $t(key) : viewFilterStore.title;
 	});
 	const contextsLocked = $derived(page.url.pathname === '/inbox');
+	const isTodayPage = $derived(page.url.pathname === '/today');
 	const troikiActive = $derived(page.url.pathname === '/troiki');
 
 	function handleSearch(): void {
@@ -115,6 +122,7 @@
 
 <header
 	class="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-background/80 px-3 pt-[env(safe-area-inset-top)] backdrop-blur-sm sm:gap-3 sm:px-4"
+	data-tauri-drag-region={windowChromeStore.titlebarVisible ? undefined : 'deep'}
 >
 	<div class="flex min-w-0 flex-1 items-center gap-2">
 		{#if mobileSearchOpen}
@@ -122,7 +130,7 @@
 			<button
 				type="button"
 				onclick={handleSearch}
-				class="group/search inline-flex h-9 w-full items-center gap-2 rounded-md border border-border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:hidden"
+				class="group/search inline-flex h-9 w-full items-center gap-2 rounded-md border border-border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:hidden"
 				aria-label={$t('topbar.search')}
 			>
 				<MagnifyingGlassIcon class="size-4 shrink-0" />
@@ -196,6 +204,9 @@
 				{#if pageTitle}
 					<span class="mr-1 shrink-0 text-[13px] font-semibold text-foreground">{pageTitle}</span>
 				{/if}
+				{#if isTodayPage}
+					<TodayLockButton />
+				{/if}
 				{@render chip(null, $t('topbar.all'))}
 				{#each contextsStore.items as ctx (ctx.id)}
 					{@const active = userStateStore.activeContextId === ctx.id}
@@ -220,14 +231,13 @@
 							</DropdownMenu.Trigger>
 							<DropdownMenu.Content align="start" class="min-w-[10rem] rounded-md">
 								<DropdownMenu.Item onclick={() => openEditContext(ctx)}>
-									<PencilIcon class="size-4" /> {$t('common.edit')}
+									<PencilIcon class="size-4" />
+									{$t('common.edit')}
 								</DropdownMenu.Item>
 								<DropdownMenu.Separator />
-								<DropdownMenu.Item
-									variant="destructive"
-									onclick={() => requestDeleteContext(ctx)}
-								>
-									<TrashIcon class="size-4" /> {$t('common.delete')}
+								<DropdownMenu.Item variant="destructive" onclick={() => requestDeleteContext(ctx)}>
+									<TrashIcon class="size-4" />
+									{$t('common.delete')}
 								</DropdownMenu.Item>
 							</DropdownMenu.Content>
 						</DropdownMenu.Root>
@@ -253,7 +263,7 @@
 			<button
 				type="button"
 				onclick={handleSearch}
-				class="group/search hidden h-9 w-full max-w-xs items-center gap-2 rounded-md border border-border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:inline-flex"
+				class="group/search hidden h-9 w-full max-w-xs items-center gap-2 rounded-md border border-border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:inline-flex"
 				aria-label={$t('topbar.search')}
 			>
 				<MagnifyingGlassIcon class="size-4 shrink-0" />
@@ -263,6 +273,17 @@
 		</div>
 	</div>
 	<div class="flex shrink-0 items-center gap-1 sm:gap-1.5">
+		{#if onQuickSwitcher && !mobileSearchOpen}
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				onclick={() => onQuickSwitcher?.()}
+				aria-label={$t('quickSwitcher.open', { values: { shortcut: switcherShortcut } })}
+				title={$t('quickSwitcher.open', { values: { shortcut: switcherShortcut } })}
+			>
+				<CommandIcon class="size-4" />
+			</Button>
+		{/if}
 		<!-- Mobile search icon -->
 		{#if !mobileSearchOpen}
 			<Button
@@ -314,10 +335,13 @@
 									<CardsIcon class="size-4" />
 									{$t('topbar.fromTemplate')}
 								</DropdownMenu.SubTrigger>
-								<DropdownMenu.SubContent class="max-h-72 w-56 overflow-y-auto">
+								<DropdownMenu.SubContent class="max-h-72 w-64 max-w-[calc(100vw-2rem)] overflow-y-auto">
 									{#each templatesStore.items as template (template.id)}
-										<DropdownMenu.Item onSelect={() => onPickTemplate?.(template.id)}>
-											<span class="truncate">{template.name}</span>
+										<DropdownMenu.Item
+											onSelect={() => onPickTemplate?.(template.id)}
+											class="whitespace-normal"
+										>
+											<span class="break-words">{template.name}</span>
 										</DropdownMenu.Item>
 									{/each}
 								</DropdownMenu.SubContent>
@@ -344,7 +368,7 @@
 				aria-label={$t('topbar.troikiSystem')}
 				title={$t('topbar.troikiSystem')}
 				aria-current={troikiActive ? 'page' : undefined}
-				class="inline-flex size-9 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+				class="inline-flex size-9 items-center justify-center rounded-md transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
 				class:text-muted-foreground={!troikiActive}
 				class:hover:text-primary={!troikiActive}
 				class:text-foreground={troikiActive}

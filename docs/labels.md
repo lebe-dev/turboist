@@ -18,14 +18,17 @@ label means and when to apply it.
   `400 validation_failed`.
 - Included in backups; a backup made before descriptions existed restores with empty
   ones.
+- Read by the Android client's on-device label suggestions, together with the titles
+  and descriptions of the projects that carry the label. A description that says what
+  kind of work the label is for helps the right label rank higher in the label picker;
+  see [Android architecture](architecture/android.md).
 
 ## Labels in a task's JSON copy
 
 "Copy as JSON" on a task (web and Android) puts the task and its whole subtree on the
 clipboard. Each task names its labels; the root carries a `labelGlossary` that
 describes every label used anywhere in the tree exactly once, sorted by name
-(case-insensitive). The glossary exists so an AI agent reading the copy learns what
-each label means without the same text repeated on every task.
+(case-insensitive).
 
 ```json
 {

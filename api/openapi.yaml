@@ -24,6 +24,21 @@ paths:
       summary: Public client bootstrap config
       tags:
       - system
+  /api/sentry-tunnel:
+    post:
+      operationId: postApiSentryTunnel
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpapiErrorEnvelope'
+          description: Error
+      summary: Relay a Sentry error envelope
+      tags:
+      - system
   /api/v1/api-tokens:
     get:
       description: Requires a session access token; API tokens are refused.
@@ -173,6 +188,33 @@ paths:
       - bearerAuth:
         - settings:write
       summary: Update inbox processing settings
+      tags:
+      - settings
+  /api/v1/app-settings/link-titles:
+    put:
+      operationId: putAppSettingsLinkTitles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandlersLinkTitlesPutReq'
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandlersAppSettingsResp'
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpapiErrorEnvelope'
+          description: Error
+      security:
+      - bearerAuth:
+        - settings:write
+      summary: Update link title settings
       tags:
       - settings
   /api/v1/app-settings/project-suggestions:
@@ -1427,6 +1469,38 @@ paths:
       summary: Label usage statistics
       tags:
       - labels
+  /api/v1/link-preview:
+    post:
+      description: Reads the linked page's own text metadata and applies the configured
+        link-title template. Creates no task and never uses the external renderer.
+        Answers 400 validation_failed for a URL outside the public https policy, 503
+        link_preview_unavailable when link titles are disabled or the page cannot
+        be read, and 504 link_preview_timeout when the page misses the preview deadline.
+      operationId: postLinkPreview
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandlersLinkPreviewReq'
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandlersLinkPreviewResp'
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpapiErrorEnvelope'
+          description: Error
+      security:
+      - bearerAuth:
+        - tasks:write
+      summary: Preview a link before creating a task
+      tags:
+      - tasks
   /api/v1/openapi.json:
     get:
       operationId: getOpenapiJson
@@ -2153,6 +2227,28 @@ paths:
       summary: Unpin a project
       tags:
       - projects
+  /api/v1/projects/stats:
+    get:
+      operationId: getProjectsStats
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandlersProjectStatsResponse'
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpapiErrorEnvelope'
+          description: Error
+      security:
+      - bearerAuth:
+        - projects:read
+      summary: Project activity statistics
+      tags:
+      - projects
   /api/v1/restore:
     post:
       description: |-
@@ -2181,6 +2277,10 @@ paths:
       - account
   /api/v1/search:
     get:
+      description: Case-insensitive substring match (every script, not just ASCII)
+        on the title, a label name or the description. Results are ranked title hits
+        first, then label hits, then description hits; open before finished within
+        a rank.
       operationId: getSearch
       parameters:
       - description: Page size; defaults to 50, capped at 200.
@@ -3061,6 +3161,11 @@ paths:
         schema:
           format: int64
           type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DtoDuplicateTaskRequest'
       responses:
         "201":
           content:
@@ -3920,6 +4025,58 @@ paths:
       summary: This week
       tags:
       - views
+  /api/v1/today/lock:
+    get:
+      description: Whether the lock runs, when it ends, and the project ids that may
+        still take work for today while it runs (projects with open work on Today
+        plus the always-allowed ones). Clients use it to refuse a draft before sending
+        it.
+      operationId: getTodayLock
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandlersTodayLockStateResp'
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpapiErrorEnvelope'
+          description: Error
+      security:
+      - bearerAuth:
+        - settings:read
+      summary: Today focus lock state
+      tags:
+      - settings
+    post:
+      description: Until the next midnight in the server timezone, no task may be
+        put on Today (due today or earlier) in a project that has no open task there,
+        nor in the inbox, and only the work of those projects may be completed; such
+        writes answer 409 today_locked. Locking again while a lock runs keeps it.
+        The lock cannot be lifted early.
+      operationId: postTodayLock
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandlersTodayLockResp'
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpapiErrorEnvelope'
+          description: Error
+      security:
+      - bearerAuth:
+        - settings:write
+      summary: Lock Today to its planned projects
+      tags:
+      - settings
   /api/v1/troiki:
     get:
       operationId: getTroiki
@@ -4476,6 +4633,15 @@ components:
           - array
           - "null"
       type: object
+    DtoDuplicateTaskRequest:
+      properties:
+        dueAt:
+          type:
+          - "null"
+          - string
+        dueHasTime:
+          type: boolean
+      type: object
     DtoGroupTasksRequest:
       properties:
         childIds:
@@ -4822,6 +4988,10 @@ components:
           type:
           - "null"
           - string
+        todayLockExempt:
+          type:
+          - "null"
+          - boolean
       type: object
     DtoPatchSectionRequest:
       properties:
@@ -4927,6 +5097,8 @@ components:
           type: string
         title:
           type: string
+        todayLockExempt:
+          type: boolean
         troikiCategory:
           type:
           - "null"
@@ -5308,14 +5480,20 @@ components:
           type:
           - array
           - "null"
+        backlogLimit:
+          type: integer
         inboxProcessing:
           $ref: '#/components/schemas/HandlersInboxProcessingSettingsDTO'
+        linkTitles:
+          $ref: '#/components/schemas/HandlersLinkTitlesSettingsDTO'
         projectSuggestions:
           items:
             $ref: '#/components/schemas/HandlersProjectSuggestionDTO'
           type:
           - array
           - "null"
+        weeklyLimit:
+          type: integer
       type: object
     HandlersAutoLabelDTO:
       properties:
@@ -5934,6 +6112,62 @@ components:
         limit:
           type: integer
       type: object
+    HandlersLinkPreviewReq:
+      properties:
+        url:
+          description: A public https URL.
+          type: string
+      required:
+      - url
+      type: object
+    HandlersLinkPreviewResp:
+      properties:
+        description:
+          type: string
+        fallback:
+          type: boolean
+        title:
+          type: string
+        url:
+          type: string
+      type: object
+    HandlersLinkTitleRuleDTO:
+      properties:
+        domain:
+          type: string
+        template:
+          type: string
+      type: object
+    HandlersLinkTitlesPutReq:
+      properties:
+        enabled:
+          type:
+          - "null"
+          - boolean
+        rules:
+          items:
+            $ref: '#/components/schemas/HandlersLinkTitleRuleDTO'
+          type:
+          - "null"
+          - array
+        template:
+          type:
+          - "null"
+          - string
+      type: object
+    HandlersLinkTitlesSettingsDTO:
+      properties:
+        enabled:
+          type: boolean
+        rules:
+          items:
+            $ref: '#/components/schemas/HandlersLinkTitleRuleDTO'
+          type:
+          - array
+          - "null"
+        template:
+          type: string
+      type: object
     HandlersMoveRequest:
       properties:
         contextId:
@@ -5977,6 +6211,40 @@ components:
           $ref: '#/components/schemas/DtoPagedResponseSectionDTO'
         tasks:
           $ref: '#/components/schemas/DtoPagedResponseTaskDTO'
+      type: object
+    HandlersProjectStatsItemDTO:
+      properties:
+        periods:
+          additionalProperties:
+            $ref: '#/components/schemas/HandlersProjectStatsPeriodDTO'
+          type:
+          - object
+          - "null"
+        projectId:
+          format: int64
+          type: integer
+      type: object
+    HandlersProjectStatsPeriodDTO:
+      properties:
+        completed:
+          type: integer
+        previousCompleted:
+          type: integer
+      type: object
+    HandlersProjectStatsResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/HandlersProjectStatsItemDTO'
+          type:
+          - array
+          - "null"
+        ranges:
+          additionalProperties:
+            $ref: '#/components/schemas/HandlersLabelStatsRangeDTO'
+          type:
+          - object
+          - "null"
       type: object
     HandlersProjectSuggestionDTO:
       properties:
@@ -6099,6 +6367,10 @@ components:
           type: integer
         publicView:
           type: boolean
+        todayLockUntil:
+          type:
+          - "null"
+          - string
         troikiEnabled:
           type: boolean
         weeklyUnplannedExcludedLabelIds:
@@ -6242,6 +6514,27 @@ components:
         today:
           $ref: '#/components/schemas/DtoPagedResponseTaskDTO'
       type: object
+    HandlersTodayLockResp:
+      properties:
+        lockedUntil:
+          type: string
+      type: object
+    HandlersTodayLockStateResp:
+      properties:
+        active:
+          type: boolean
+        lockedUntil:
+          type:
+          - "null"
+          - string
+        projectIds:
+          items:
+            format: int64
+            type: integer
+          type:
+          - array
+          - "null"
+      type: object
     HandlersTroikiProjectDTO:
       properties:
         color:
@@ -6282,6 +6575,8 @@ components:
           - "null"
         title:
           type: string
+        todayLockExempt:
+          type: boolean
         troikiCategory:
           type:
           - "null"
@@ -6398,8 +6693,17 @@ components:
         status:
           type: string
       type: object
+    HttpapiPublicCapabilitiesConfig:
+      properties:
+        desktopSessions:
+          type: boolean
+        linkPreview:
+          type: boolean
+      type: object
     HttpapiPublicConfigResponse:
       properties:
+        capabilities:
+          $ref: '#/components/schemas/HttpapiPublicCapabilitiesConfig'
         passkeys:
           $ref: '#/components/schemas/HttpapiPublicPasskeysConfig'
         sentry:

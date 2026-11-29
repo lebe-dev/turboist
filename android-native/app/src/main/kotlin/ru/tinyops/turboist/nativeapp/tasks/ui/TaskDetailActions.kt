@@ -35,6 +35,8 @@ import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.core.sync.write.TaskDestination
 import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.tasks.MoveProject
+import ru.tinyops.turboist.nativeapp.tasks.hasTitleCounter
+import ru.tinyops.turboist.nativeapp.todaylock.ui.TodayLockMoveHint
 
 /**
  * Everything that can be done to the task as a whole.
@@ -80,8 +82,10 @@ fun TaskActionsSheet(
                     onOpenMove()
                 },
             )
+            val duplicateLabel =
+                if (task.hasTitleCounter()) R.string.task_actions_duplicateTomorrow else R.string.task_actions_duplicate
             SheetActionRow(
-                text = stringResource(R.string.task_actions_duplicate),
+                text = stringResource(duplicateLabel),
                 leading = Icons.Outlined.ContentCopy,
                 onClick = {
                     onDismiss()
@@ -240,6 +244,7 @@ fun TaskMoveSheet(
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             )
+            TodayLockMoveHint()
             ListItem(
                 headlineContent = { Text(stringResource(R.string.nav_inbox)) },
                 modifier = Modifier.clickable { onPick(TaskDestination.Inbox) },

@@ -71,15 +71,31 @@ export function minimalTask(
 	return { ...baseTask(id, now), status, completedAt };
 }
 
+/** Optional placement for a synthesized task created outside the Inbox. */
+export interface TaskPlacement {
+	projectId?: number | null;
+	sectionId?: number | null;
+	contextId?: number | null;
+}
+
 /**
- * Build the optimistic Task for an offline-created inbox task from its
- * `TaskInput` and a pre-minted negative `tmpId` (§4.5). `labels` stays empty:
- * offline we only have label *names*, not resolved `Label` objects; refetch after
- * replay populates them.
+ * Build the optimistic Task for an offline-created task from its `TaskInput` and
+ * a pre-minted negative `tmpId` (§4.5). `placement` carries the destination the
+ * request named (project, section, context); Inbox creation omits it. `labels`
+ * stays empty: offline we only have label *names*, not resolved `Label` objects;
+ * refetch after replay populates them.
  */
-export function taskFromInput(input: TaskInput, tmpId: number, now: string): Task {
+export function taskFromInput(
+	input: TaskInput,
+	tmpId: number,
+	now: string,
+	placement: TaskPlacement = {}
+): Task {
 	return {
 		...baseTask(tmpId, now),
+		contextId: placement.contextId ?? null,
+		projectId: placement.projectId ?? null,
+		sectionId: placement.sectionId ?? null,
 		title: input.title ?? '',
 		description: input.description ?? '',
 		priority: input.priority ?? 'no-priority',

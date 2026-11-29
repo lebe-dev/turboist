@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,7 +34,8 @@ import kotlin.test.assertEquals
  * Swiping a row towards the start used to move it to the backlog the moment the
  * finger let go, which is an easy gesture to make by accident while scrolling.
  * It now only uncovers the actions behind the row, and nothing happens until one
- * of them is tapped — which is what is checked here.
+ * of them is tapped — which is what is checked here. Swiping towards the end
+ * completes nothing either: work is ticked off with the control on the row.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp", application = Application::class)
@@ -98,8 +100,18 @@ class TaskRowSwipeTest {
 
         compose.onNodeWithText(text(R.string.native_swipe_backlog)).assertIsDisplayed()
         compose.onNodeWithText(text(R.string.common_tomorrow)).assertIsDisplayed()
-        compose.onNodeWithText(text(R.string.native_swipe_select)).assertIsDisplayed()
         assertEquals(emptyList(), taken)
+    }
+
+    @Test
+    fun `swiping towards the end completes nothing`() {
+        show(task(1, title = "Buy milk", dayPart = DayPart.MORNING))
+
+        compose.onNodeWithText("Buy milk").performTouchInput { swipeRight() }
+        compose.waitForIdle()
+
+        assertEquals(emptyList(), taken)
+        compose.onNodeWithText("Buy milk").assertIsDisplayed()
     }
 
     @Test

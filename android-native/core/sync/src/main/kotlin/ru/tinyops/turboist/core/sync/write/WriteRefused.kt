@@ -1,5 +1,6 @@
 package ru.tinyops.turboist.core.sync.write
 
+import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.TroikiCategory
 import ru.tinyops.turboist.core.network.ApiErrorCodes
 
@@ -34,9 +35,32 @@ sealed class WriteRefused(
             "the task is blocked by ${blockerLocalIds.size} open task(s)",
         )
 
+    /**
+     * The Today focus lock keeps the task out of the day: it would land on Today
+     * in a project with no open work there, or in the inbox. The lock ends at
+     * [untilMillis] and cannot be lifted before; the same task is fine for any
+     * other day.
+     */
+    class TodayLocked(val untilMillis: Long) :
+        WriteRefused(ApiErrorCodes.TODAY_LOCKED, "today is locked to the projects already planned for it")
+
     /** The pinned shelf is full. Its size is the user's own setting, read fresh on every pin. */
     class PinLimitReached(val limit: Int) :
         WriteRefused(ApiErrorCodes.LIMIT_EXCEEDED, "no more than $limit may be pinned")
+
+    /**
+     * The weekly or the backlog budget is spent: committing another top-level
+     * task to [planState] would take it over the installation's limit.
+     *
+     * The device repeats this cap because the server refuses the same park a
+     * sync later, and the refusal used to arrive as the task silently reappearing
+     * on the day it came from. [limit] is what the server says the budget is.
+     */
+    class PlanLimitReached(val planState: PlanState, val limit: Int) :
+        WriteRefused(
+            ApiErrorCodes.LIMIT_EXCEEDED,
+            "the ${planState.wire} plan already holds $limit top-level tasks",
+        )
 
     /** The daily slot already holds as many projects as it takes. */
     class TroikiSlotFull(val category: TroikiCategory, val capacity: Int) :

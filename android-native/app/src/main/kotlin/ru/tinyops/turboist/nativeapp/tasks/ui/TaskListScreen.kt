@@ -26,6 +26,7 @@ import ru.tinyops.turboist.nativeapp.tasks.TaskListMessage
 import ru.tinyops.turboist.nativeapp.tasks.TaskListPresenter
 import ru.tinyops.turboist.nativeapp.tasks.TaskListUiState
 import ru.tinyops.turboist.nativeapp.tasks.TaskListViewModel
+import ru.tinyops.turboist.nativeapp.todaylock.ui.ProvideTodayLockActive
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -64,13 +65,21 @@ fun TaskListScreen(
 ) {
     val snackbars = remember { SnackbarHostState() }
     val blocked = stringResource(R.string.task_toast_blockedCannotComplete)
+    val todayLocked = stringResource(R.string.task_toast_todayLocked)
+    val todayLockedComplete = stringResource(R.string.task_toast_todayLockedComplete)
     val failed = stringResource(R.string.task_toast_failedUpdate)
+    val weekFull = stringResource(R.string.native_task_weekFull)
+    val backlogFull = stringResource(R.string.native_task_backlogFull)
 
-    LaunchedEffect(messages, blocked, failed) {
+    LaunchedEffect(messages, blocked, todayLocked, todayLockedComplete, failed, weekFull, backlogFull) {
         messages.collect { message ->
             snackbars.showSnackbar(
                 when (message) {
                     TaskListMessage.BLOCKED -> blocked
+                    TaskListMessage.TODAY_LOCKED -> todayLocked
+                    TaskListMessage.TODAY_LOCKED_COMPLETE -> todayLockedComplete
+                    TaskListMessage.WEEK_LIMIT_REACHED -> weekFull
+                    TaskListMessage.BACKLOG_LIMIT_REACHED -> backlogFull
                     // A list does not link tasks, make templates out of them or
                     // split them, so none of those answers can reach this screen.
                     // They are still answered rather than left to fall through as
@@ -141,11 +150,39 @@ private fun bulkWording(): (BulkOutcome) -> String {
                     outcome.leftBlocked.toString(),
                 )
 
+            outcome.action == BulkAction.COMPLETED && outcome.leftLocked > 0 ->
+                resources.getString(
+                    R.string.native_task_bulkCompletedTodayLocked,
+                    outcome.changed.toString(),
+                    outcome.leftLocked.toString(),
+                )
+
+            outcome.action == BulkAction.MOVED && outcome.leftLocked > 0 ->
+                resources.getString(
+                    R.string.native_task_bulkMovedTodayLocked,
+                    outcome.changed.toString(),
+                    outcome.leftLocked.toString(),
+                )
+
             outcome.action == BulkAction.PRIORITISED && outcome.leftLocked > 0 ->
                 resources.getString(
                     R.string.task_toast_bulkPrioritySetPartial,
                     outcome.changed.toString(),
                     outcome.leftLocked.toString(),
+                )
+
+            outcome.action == BulkAction.PARKED && outcome.leftCapped > 0 ->
+                resources.getString(
+                    R.string.native_task_bulkParkedCapped,
+                    outcome.changed.toString(),
+                    outcome.leftCapped.toString(),
+                )
+
+            outcome.action == BulkAction.PLANNED && outcome.leftCapped > 0 ->
+                resources.getString(
+                    R.string.native_task_bulkPlannedCapped,
+                    outcome.changed.toString(),
+                    outcome.leftCapped.toString(),
                 )
 
             else -> resources.getString(wordingFor(outcome.action), outcome.changed.toString())
@@ -195,42 +232,45 @@ fun TaskListScreen(
     val onMoveRequested = remember { { sheet.value = SelectionSheet.MOVE } }
     val onGroupRequested = remember { { sheet.value = SelectionSheet.GROUP_TITLE } }
 
-    TaskListScreen(
-        state = state,
-        zone = viewModel.zone,
-        today = today,
-        empty = empty,
-        messages = presenter.messages,
-        callbacks =
-            presenterCallbacks(
-                presenter,
-                viewModel.zone,
-                viewModel.offersDayPartDrops,
-                onOpenTask,
-                onMoveRequested,
-                onGroupRequested,
-            ),
-        modifier = modifier,
-        bulkOutcomes = presenter.bulkOutcomes,
-    )
-    SelectionSheets(
-        sheet = sheet.value,
-        selectedCount = state.selected.size,
-        destinations = destinations,
-        onDismiss = { sheet.value = SelectionSheet.NONE },
-        onTitleChosen = { chosen ->
-            groupTitle.value = chosen
-            sheet.value = SelectionSheet.GROUP_DESTINATION
-        },
-        onMoveTo = { destination ->
-            sheet.value = SelectionSheet.NONE
-            presenter.moveSelected(destination)
-        },
-        onGroupInto = { destination ->
-            sheet.value = SelectionSheet.NONE
-            presenter.groupSelected(groupTitle.value, destination)
-        },
-    )
+    ProvideTodayLockActive {
+        TaskListScreen(
+            state = state,
+            zone = viewModel.zone,
+            today = today,
+            empty = empty,
+            messages = presenter.messages,
+            callbacks =
+                presenterCallbacks(
+                    presenter,
+                    viewModel.zone,
+                    viewModel.offersDayPartDrops,
+                    viewModel.offersDuplicateToTomorrow,
+                    onOpenTask,
+                    onMoveRequested,
+                    onGroupRequested,
+                ),
+            modifier = modifier,
+            bulkOutcomes = presenter.bulkOutcomes,
+        )
+        SelectionSheets(
+            sheet = sheet.value,
+            selectedCount = state.selected.size,
+            destinations = destinations,
+            onDismiss = { sheet.value = SelectionSheet.NONE },
+            onTitleChosen = { chosen ->
+                groupTitle.value = chosen
+                sheet.value = SelectionSheet.GROUP_DESTINATION
+            },
+            onMoveTo = { destination ->
+                sheet.value = SelectionSheet.NONE
+                presenter.moveSelected(destination)
+            },
+            onGroupInto = { destination ->
+                sheet.value = SelectionSheet.NONE
+                presenter.groupSelected(groupTitle.value, destination)
+            },
+        )
+    }
 }
 
 /**
@@ -288,17 +328,25 @@ private fun presenterCallbacks(
     presenter: TaskListPresenter,
     zone: ZoneId,
     dayPartDrops: Boolean,
+    duplicateToTomorrow: Boolean,
     onOpenTask: (Task) -> Unit,
     onMoveRequested: () -> Unit,
     onGroupRequested: () -> Unit,
 ): TaskListCallbacks =
-    remember(presenter, zone, dayPartDrops, onOpenTask, onMoveRequested, onGroupRequested) {
+    remember(presenter, zone, dayPartDrops, duplicateToTomorrow, onOpenTask, onMoveRequested, onGroupRequested) {
         TaskListCallbacks(
             onToggleComplete = presenter::toggleComplete,
             onOpen = onOpenTask,
             onPark = presenter::park,
             onMoveToDay = { task, day -> presenter.moveToDay(task, day, zone) },
+            onDuplicateToDay =
+                if (duplicateToTomorrow) {
+                    { task, day -> presenter.duplicateToDay(task, day, zone) }
+                } else {
+                    null
+                },
             onStartSelection = { presenter.startSelection(it.localId) },
+            onBeginSelection = if (presenter.offersBulkActions) presenter::beginSelection else null,
             onSelectToggle = { presenter.toggleSelection(it.localId) },
             onClearSelection = presenter::clearSelection,
             onRefresh = presenter::refresh,

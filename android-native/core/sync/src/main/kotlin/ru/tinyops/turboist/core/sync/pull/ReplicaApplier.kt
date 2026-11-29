@@ -14,6 +14,8 @@ import ru.tinyops.turboist.core.database.search.rebuildSearchIndex
 import ru.tinyops.turboist.core.database.sync.ReplicaEntityKind
 import ru.tinyops.turboist.core.model.NO_LOCAL_ID
 import ru.tinyops.turboist.core.model.WireTime
+import ru.tinyops.turboist.core.model.diagnostics.FaultSeverity
+import ru.tinyops.turboist.core.model.diagnostics.Faults
 import ru.tinyops.turboist.core.network.ApiErrorCodes
 import ru.tinyops.turboist.core.network.dto.ContextDto
 import ru.tinyops.turboist.core.network.dto.LabelDto
@@ -97,12 +99,13 @@ class ReplicaApplier(
     suspend fun applySnapshot(snapshot: SyncSnapshotDto): Int =
         db.withTransaction {
             val batch = snapshot.toBatch()
-            val index = ReplicaIdIndex(db)
-            val stranded = write(index, batch)
+            val run = ApplyRun(ReplicaIdIndex(db), db.outbox().dirtyRows())
+            val stranded = write(run, batch)
             if (stranded > 0) {
                 Log.w(PULL_LOG_TAG, "A complete copy left $stranded records unplaced and they were dropped")
+                Faults.report("sync", "A complete copy left records unplaced and they were dropped")
             }
-            sweep(index, batch)
+            sweep(run, batch)
             // A complete copy rewrites whole tables rather than editing rows one
             // at a time, and the full-text index is maintained per row. Rebuilding
             // it here, inside the same transaction, is what keeps the index from
@@ -127,8 +130,8 @@ class ReplicaApplier(
         try {
             db.withTransaction {
                 val batch = page.toBatch()
-                val index = ReplicaIdIndex(db)
-                val stranded = write(index, batch)
+                val run = ApplyRun(ReplicaIdIndex(db), db.outbox().dirtyRows())
+                val stranded = write(run, batch)
                 if (stranded > 0) throw UnplaceableBatch(stranded)
                 db.syncState().save(
                     SyncStateRow(epoch = page.epoch, cursor = page.cursor, lastSyncAt = clock()),
@@ -141,6 +144,11 @@ class ReplicaApplier(
                 "A page of changes named ${unplaceable.records} rows this device does not hold; " +
                     "asking for a complete copy instead",
             )
+            Faults.report(
+                "sync",
+                "A page of changes named rows this device does not hold",
+                severity = FaultSeverity.WARNING,
+            )
             PageOutcome.Unresolvable
         }
 
@@ -150,17 +158,17 @@ class ReplicaApplier(
      * @return how many records could not be placed at all.
      */
     private suspend fun write(
-        index: ReplicaIdIndex,
+        run: ApplyRun,
         batch: ChangeBatch,
     ): Int {
         var stranded = 0
-        stranded += eachPlaceable(batch.contexts) { applyContext(index, it) }
-        stranded += eachPlaceable(batch.labels) { applyLabel(index, it) }
-        stranded += eachPlaceable(batch.projects) { applyProject(index, it) }
-        stranded += eachPlaceable(batch.sections) { applySection(index, it) }
-        stranded += eachPlaceable(batch.tasks) { applyTask(index, it) }
-        stranded += eachPlaceable(batch.relations) { applyRelation(index, it) }
-        stranded += eachPlaceable(batch.templates) { applyTemplate(index, it) }
+        stranded += eachPlaceable(batch.contexts) { applyContext(run, it) }
+        stranded += eachPlaceable(batch.labels) { applyLabel(run, it) }
+        stranded += eachPlaceable(batch.projects) { applyProject(run, it) }
+        stranded += eachPlaceable(batch.sections) { applySection(run, it) }
+        stranded += eachPlaceable(batch.tasks) { applyTask(run, it) }
+        stranded += eachPlaceable(batch.relations) { applyRelation(run, it) }
+        stranded += eachPlaceable(batch.templates) { applyTemplate(run, it) }
 
         val at = clock()
         batch.userSettings?.let { db.settings().saveUserSettings(UserSettingsRow(payload = it, updatedAt = at)) }
@@ -170,7 +178,7 @@ class ReplicaApplier(
         // Removals come last so that a record deleted in the same batch it was
         // last changed in ends up deleted, and so that a reference written
         // earlier in the batch still had its target to point at.
-        batch.tombstones.forEach { remove(index, it) }
+        batch.tombstones.forEach { remove(run, it) }
         return stranded
     }
 
@@ -199,50 +207,50 @@ class ReplicaApplier(
     }
 
     private suspend fun applyContext(
-        index: ReplicaIdIndex,
+        run: ApplyRun,
         dto: ContextDto,
     ): Boolean {
         val kind = ReplicaEntityKind.CONTEXT
-        if (holdsUnsentWrite(index, kind, dto.id)) return true
-        val localId = db.contexts().upsertByServerId(dto.toContext(index).toRow())
-        index.remember(kind, dto.id, localId)
+        if (holdsUnsentWrite(run, kind, dto.id)) return true
+        val localId = db.contexts().upsertByServerId(dto.toContext(run.index).toRow())
+        run.index.remember(kind, dto.id, localId)
         return true
     }
 
     private suspend fun applyLabel(
-        index: ReplicaIdIndex,
+        run: ApplyRun,
         dto: LabelDto,
     ): Boolean {
         val kind = ReplicaEntityKind.LABEL
-        if (holdsUnsentWrite(index, kind, dto.id)) return true
-        val localId = db.labels().upsertByServerId(dto.toLabel(index).toRow())
-        index.remember(kind, dto.id, localId)
+        if (holdsUnsentWrite(run, kind, dto.id)) return true
+        val localId = db.labels().upsertByServerId(dto.toLabel(run.index).toRow())
+        run.index.remember(kind, dto.id, localId)
         return true
     }
 
     private suspend fun applyProject(
-        index: ReplicaIdIndex,
+        run: ApplyRun,
         dto: ProjectDto,
     ): Boolean {
-        if (!index.isPresent(ReplicaEntityKind.CONTEXT, dto.contextId)) return false
-        val labelIds = writeLabels(index, dto.labels)
+        if (!run.index.isPresent(ReplicaEntityKind.CONTEXT, dto.contextId)) return false
+        val labelIds = writeLabels(run, dto.labels)
         val kind = ReplicaEntityKind.PROJECT
-        if (holdsUnsentWrite(index, kind, dto.id)) return true
-        val localId = db.projects().upsertByServerId(dto.toProject(index).toRow())
-        index.remember(kind, dto.id, localId)
+        if (holdsUnsentWrite(run, kind, dto.id)) return true
+        val localId = db.projects().upsertByServerId(dto.toProject(run.index).toRow())
+        run.index.remember(kind, dto.id, localId)
         db.projects().setLabels(localId, labelIds)
         return true
     }
 
     private suspend fun applySection(
-        index: ReplicaIdIndex,
+        run: ApplyRun,
         dto: SectionDto,
     ): Boolean {
-        if (!index.isPresent(ReplicaEntityKind.PROJECT, dto.projectId)) return false
+        if (!run.index.isPresent(ReplicaEntityKind.PROJECT, dto.projectId)) return false
         val kind = ReplicaEntityKind.SECTION
-        if (holdsUnsentWrite(index, kind, dto.id)) return true
-        val localId = db.sections().upsertByServerId(dto.toSection(index).toRow())
-        index.remember(kind, dto.id, localId)
+        if (holdsUnsentWrite(run, kind, dto.id)) return true
+        val localId = db.sections().upsertByServerId(dto.toSection(run.index).toRow())
+        run.index.remember(kind, dto.id, localId)
         return true
     }
 
@@ -261,25 +269,41 @@ class ReplicaApplier(
      * view. Writing what the payload implies would erase it on every catch-up.
      */
     private suspend fun applyTask(
-        index: ReplicaIdIndex,
+        run: ApplyRun,
         dto: TaskDto,
     ): Boolean {
-        if (!index.isPresent(ReplicaEntityKind.TASK, dto.parentId)) return false
-        if (!index.isPresent(ReplicaEntityKind.CONTEXT, dto.contextId)) return false
-        if (!index.isPresent(ReplicaEntityKind.PROJECT, dto.projectId)) return false
-        if (!index.isPresent(ReplicaEntityKind.SECTION, dto.sectionId)) return false
-        index.resolve(ReplicaEntityKind.TASK, dto.sourceTaskId)
+        if (!run.index.isPresent(ReplicaEntityKind.TASK, dto.parentId)) return false
+        if (!run.index.isPresent(ReplicaEntityKind.CONTEXT, dto.contextId)) return false
+        if (!run.index.isPresent(ReplicaEntityKind.PROJECT, dto.projectId)) return false
+        if (!run.index.isPresent(ReplicaEntityKind.SECTION, dto.sectionId)) return false
+        run.index.resolve(ReplicaEntityKind.TASK, dto.sourceTaskId)
 
-        val labelIds = writeLabels(index, dto.labels)
+        val labelIds = writeLabels(run, dto.labels)
         val kind = ReplicaEntityKind.TASK
-        val existing = db.tasks().byServerId(dto.id) ?: adoptRecordedRun(index, dto)
+        val existing = db.tasks().byServerId(dto.id) ?: adoptRecordedRun(run, dto)
         if (existing != null) {
-            index.remember(kind, dto.id, existing.localId)
-            if (db.outbox().isDirty(kind, existing.localId)) return true
+            run.index.remember(kind, dto.id, existing.localId)
+            if (run.isDirty(kind, existing.localId)) return true
         }
-        val row = dto.toTask(index, hydrateRelations = false).toRow().copy(troikiCategory = existing?.troikiCategory)
-        val localId = db.tasks().upsertByServerId(row)
-        index.remember(kind, dto.id, localId)
+        val row =
+            dto.toTask(
+                run.index,
+                hydrateRelations = false,
+            ).toRow().copy(troikiCategory = existing?.troikiCategory)
+        // The row was already read to carry its bucket over, so it is written
+        // directly rather than looked up a second time — and not written at all
+        // when nothing in it changed. A complete copy repeats every task the
+        // device already holds, and each needless update also rewrites the row's
+        // full-text entry.
+        val localId =
+            if (existing == null) {
+                db.tasks().insert(row.copy(localId = NO_LOCAL_ID))
+            } else {
+                val updated = row.copy(localId = existing.localId)
+                if (updated != existing) db.tasks().update(updated)
+                existing.localId
+            }
+        run.index.remember(kind, dto.id, localId)
         db.tasks().setLabels(localId, labelIds, clock())
         return true
     }
@@ -302,10 +326,10 @@ class ReplicaApplier(
      * would silently rewrite a different piece of history.
      */
     private suspend fun adoptRecordedRun(
-        index: ReplicaIdIndex,
+        run: ApplyRun,
         dto: TaskDto,
     ): TaskRow? {
-        val sourceLocalId = index.resolve(ReplicaEntityKind.TASK, dto.sourceTaskId) ?: return null
+        val sourceLocalId = run.index.resolve(ReplicaEntityKind.TASK, dto.sourceTaskId) ?: return null
         val completedAt = WireTime.parseOrNull(dto.completedAt) ?: return null
         val recorded = db.tasks().unnamedRecurrenceCompletion(sourceLocalId, completedAt) ?: return null
         db.tasks().assignServerId(recorded.localId, dto.id, clock())
@@ -314,15 +338,15 @@ class ReplicaApplier(
     }
 
     private suspend fun applyRelation(
-        index: ReplicaIdIndex,
+        run: ApplyRun,
         dto: TaskRelationEdgeDto,
     ): Boolean {
-        if (!index.isPresent(ReplicaEntityKind.TASK, dto.sourceTaskId)) return false
-        if (!index.isPresent(ReplicaEntityKind.TASK, dto.targetTaskId)) return false
+        if (!run.index.isPresent(ReplicaEntityKind.TASK, dto.sourceTaskId)) return false
+        if (!run.index.isPresent(ReplicaEntityKind.TASK, dto.targetTaskId)) return false
         val kind = ReplicaEntityKind.TASK_RELATION
-        if (holdsUnsentWrite(index, kind, dto.id)) return true
-        val localId = db.taskRelations().upsertByServerId(dto.toRelation(index).toRow())
-        index.remember(kind, dto.id, localId)
+        if (holdsUnsentWrite(run, kind, dto.id)) return true
+        val localId = db.taskRelations().upsertByServerId(dto.toRelation(run.index).toRow())
+        run.index.remember(kind, dto.id, localId)
         return true
     }
 
@@ -335,17 +359,17 @@ class ReplicaApplier(
      * replacement than by diff.
      */
     private suspend fun applyTemplate(
-        index: ReplicaIdIndex,
+        run: ApplyRun,
         dto: TaskTemplateDto,
     ): Boolean {
-        val labelIds = writeLabels(index, dto.labels)
-        val subtaskLabelIds = dto.subtasks.map { writeLabels(index, it.labels) }
+        val labelIds = writeLabels(run, dto.labels)
+        val subtaskLabelIds = dto.subtasks.map { writeLabels(run, it.labels) }
         val kind = ReplicaEntityKind.TASK_TEMPLATE
-        if (holdsUnsentWrite(index, kind, dto.id)) return true
+        if (holdsUnsentWrite(run, kind, dto.id)) return true
 
-        val template = dto.toTemplate(index)
+        val template = dto.toTemplate(run.index)
         val localId = db.taskTemplates().upsertByServerId(template.toRow())
-        index.remember(kind, dto.id, localId)
+        run.index.remember(kind, dto.id, localId)
         db.taskTemplates().setLabels(localId, labelIds)
         db.taskTemplates().clearSubtasks(localId)
         template.subtasks.forEachIndexed { position, subtask ->
@@ -371,12 +395,16 @@ class ReplicaApplier(
      * again by the batch's removals, which run last.
      */
     private suspend fun writeLabels(
-        index: ReplicaIdIndex,
+        run: ApplyRun,
         labels: List<LabelDto>,
     ): List<Long> =
         labels.mapNotNull { label ->
-            applyLabel(index, label)
-            index.resolve(ReplicaEntityKind.LABEL, label.id)
+            // Every task carries its labels whole, so a batch names the same few
+            // labels thousands of times over — and always as the same version,
+            // since the whole batch was read in one transaction. Writing each
+            // one once is enough.
+            if (run.labelsWritten.add(label.id)) applyLabel(run, label)
+            run.index.resolve(ReplicaEntityKind.LABEL, label.id)
         }
 
     /**
@@ -387,12 +415,12 @@ class ReplicaApplier(
      * it can still be placed.
      */
     private suspend fun holdsUnsentWrite(
-        index: ReplicaIdIndex,
+        run: ApplyRun,
         kind: ReplicaEntityKind,
         serverId: Long,
     ): Boolean {
-        val localId = index.resolve(kind, serverId) ?: return false
-        return db.outbox().isDirty(kind, localId)
+        val localId = run.index.resolve(kind, serverId) ?: return false
+        return run.isDirty(kind, localId)
     }
 
     /**
@@ -405,21 +433,21 @@ class ReplicaApplier(
      * make the user wait for that answer.
      */
     private suspend fun remove(
-        index: ReplicaIdIndex,
+        run: ApplyRun,
         tombstone: Tombstone,
     ) {
-        val localId = index.resolve(tombstone.kind, tombstone.serverId) ?: return
-        discardQueuedWrites(tombstone.kind, localId)
+        val localId = run.index.resolve(tombstone.kind, tombstone.serverId) ?: return
+        if (discardQueuedWrites(tombstone.kind, localId)) run.dirty = db.outbox().dirtyRows()
         deleteByServerId(tombstone.kind, tombstone.serverId)
-        index.forget(tombstone.kind, tombstone.serverId)
+        run.index.forget(tombstone.kind, tombstone.serverId)
     }
 
     private suspend fun discardQueuedWrites(
         kind: ReplicaEntityKind,
         localId: Long,
-    ) {
+    ): Boolean {
         val queued = db.outbox().opsFor(kind, localId)
-        if (queued.isEmpty()) return
+        if (queued.isEmpty()) return false
         val at = clock()
         queued.forEach { op ->
             db.outbox().quarantine(
@@ -434,6 +462,7 @@ class ReplicaApplier(
             PULL_LOG_TAG,
             "Set aside ${queued.size} unsent changes because the record they targeted was deleted on the server",
         )
+        return true
     }
 
     /**
@@ -444,32 +473,32 @@ class ReplicaApplier(
      * work proportional to what actually changed.
      */
     private suspend fun sweep(
-        index: ReplicaIdIndex,
+        run: ApplyRun,
         batch: ChangeBatch,
     ) {
-        sweepKind(index, ReplicaEntityKind.TASK_RELATION, batch.relations.mapTo(mutableSetOf()) { it.id })
-        sweepKind(index, ReplicaEntityKind.TASK, batch.tasks.mapTo(mutableSetOf()) { it.id })
-        sweepKind(index, ReplicaEntityKind.SECTION, batch.sections.mapTo(mutableSetOf()) { it.id })
-        sweepKind(index, ReplicaEntityKind.PROJECT, batch.projects.mapTo(mutableSetOf()) { it.id })
-        sweepKind(index, ReplicaEntityKind.TASK_TEMPLATE, batch.templates.mapTo(mutableSetOf()) { it.id })
-        sweepKind(index, ReplicaEntityKind.LABEL, batch.labels.mapTo(mutableSetOf()) { it.id })
-        sweepKind(index, ReplicaEntityKind.CONTEXT, batch.contexts.mapTo(mutableSetOf()) { it.id })
+        sweepKind(run, ReplicaEntityKind.TASK_RELATION, batch.relations.mapTo(mutableSetOf()) { it.id })
+        sweepKind(run, ReplicaEntityKind.TASK, batch.tasks.mapTo(mutableSetOf()) { it.id })
+        sweepKind(run, ReplicaEntityKind.SECTION, batch.sections.mapTo(mutableSetOf()) { it.id })
+        sweepKind(run, ReplicaEntityKind.PROJECT, batch.projects.mapTo(mutableSetOf()) { it.id })
+        sweepKind(run, ReplicaEntityKind.TASK_TEMPLATE, batch.templates.mapTo(mutableSetOf()) { it.id })
+        sweepKind(run, ReplicaEntityKind.LABEL, batch.labels.mapTo(mutableSetOf()) { it.id })
+        sweepKind(run, ReplicaEntityKind.CONTEXT, batch.contexts.mapTo(mutableSetOf()) { it.id })
     }
 
     private suspend fun sweepKind(
-        index: ReplicaIdIndex,
+        run: ApplyRun,
         kind: ReplicaEntityKind,
         keep: Set<Long>,
     ) {
         for (serverId in knownServerIds(kind)) {
             if (serverId in keep) continue
-            val localId = index.resolve(kind, serverId) ?: continue
+            val localId = run.index.resolve(kind, serverId) ?: continue
             // A row the device has changed and not yet sent is left standing: a
             // copy that does not mention it is weaker evidence than a deletion,
             // and the send itself will find out which it was.
-            if (db.outbox().isDirty(kind, localId)) continue
+            if (run.isDirty(kind, localId)) continue
             deleteByServerId(kind, serverId)
-            index.forget(kind, serverId)
+            run.index.forget(kind, serverId)
         }
     }
 
@@ -519,3 +548,23 @@ class ReplicaApplier(
 private class UnplaceableBatch(
     val records: Int,
 ) : RuntimeException("a batch named $records rows the replica does not hold")
+
+/**
+ * What one application of a batch keeps in memory while it writes.
+ *
+ * [dirty] is the set of rows with an unsent write against them, read once per
+ * batch rather than once per record: the queue only changes underneath a batch
+ * when a deletion in it sets writes aside, and that re-reads it. [labelsWritten]
+ * is the labels already written by this batch.
+ */
+private class ApplyRun(
+    val index: ReplicaIdIndex,
+    var dirty: Map<ReplicaEntityKind, Set<Long>>,
+) {
+    val labelsWritten: MutableSet<Long> = HashSet()
+
+    fun isDirty(
+        kind: ReplicaEntityKind,
+        localId: Long,
+    ): Boolean = dirty[kind]?.contains(localId) == true
+}

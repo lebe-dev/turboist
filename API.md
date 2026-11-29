@@ -64,6 +64,23 @@ with a JWT session) and never expire. The plaintext token is returned only once.
 
 `/auth/*` is rate limited: 10 requests/minute per IP.
 
+### Client kinds
+
+`POST /auth/setup` and `POST /auth/login` require `clientKind`. Accepted values
+are `web`, `ios`, `android`, `cli` and `desktop`. Each kind has its own session
+limit and appears as such in Settings → Sessions.
+
+- `web` receives the refresh token in an HttpOnly cookie scoped to
+  `/auth/refresh`.
+- `ios`, `android`, `cli` and `desktop` receive it in the `refresh` response
+  field and send it back as `{"refresh": "..."}` on `POST /auth/refresh`.
+
+A desktop client must confirm `GET /api/config` reports
+`capabilities.desktopSessions: true` before signing in; the field is absent on
+servers that predate the desktop contract. `capabilities.linkPreview: true`
+means `POST /api/v1/link-preview` exists and the client may preview link
+metadata before creating a task.
+
 ### Setup check
 
 There is no dedicated endpoint. A setup check sits in front of the whole
@@ -81,7 +98,7 @@ are never checked against scopes.
 | Scope | Description |
 |-------|-------------|
 | `tasks:read` | Read tasks: get by id, all task views, subtasks, sidebar and week stats, inbox list, tasks listed under a context / project / section / label |
-| `tasks:write` | Create, update, delete tasks; complete / uncomplete / cancel; pin / unpin; move; plan; decompose; duplicate; task relations; bulk operations; grouping; create tasks in inbox / context / project / section |
+| `tasks:write` | Create, update, delete tasks; complete / uncomplete / cancel; pin / unpin; move; plan; decompose; duplicate; task relations; bulk operations; grouping; create tasks in inbox / context / project / section; preview link metadata before creating a task |
 | `projects:read` | Read projects: list, get by id, tasks/sections of a project, projects in a context or by label |
 | `projects:write` | Create, update, delete projects; complete / uncomplete / cancel / archive / unarchive; pin / unpin; assign or clear Troiki category |
 | `contexts:read` | Read contexts |
@@ -162,6 +179,7 @@ Every failed request answers with the same envelope:
 | `conflict` | 409 |
 | `idempotency_in_flight` | 409 |
 | `task_blocked` | 409 (`details.blockerIds` lists the open blockers) |
+| `today_locked` | 409 (`details.lockedUntil`, `details.projectId`; see [Today focus lock](#today-focus-lock)) |
 | `troiki_slot_full` | 409 |
 | `totp_already_enabled` | 409 |
 | `totp_not_enabled` | 409 |
@@ -220,9 +238,17 @@ curl -X POST "$BASE/api/v1/tasks/42/complete" \
 
 ### Conditional requests
 
-`GET /api/v1/config` carries a strong `ETag` over the body bytes. Send it back
-as `If-None-Match` and an unchanged workspace answers `304 Not Modified` with an
-empty body. The ETag changes whenever any embedded section does.
+`GET /api/v1/config` carries a weak `ETag` (`W/"…"`) over the uncompressed body
+bytes. Send it back as `If-None-Match` and an unchanged workspace answers
+`304 Not Modified` with an empty body. The ETag changes whenever any embedded
+section does. It is weak so that it survives response compression; the same tag
+without the `W/` prefix matches too.
+
+### Compression
+
+Responses are compressed (`br`, `zstd`, `gzip` or `deflate`, by the request's
+`Accept-Encoding`). The SSE stream `GET /api/v1/events` is never compressed, so
+events are not held in a compressor's buffer.
 
 ---
 
@@ -308,6 +334,45 @@ Global, server-wide rules. The same payload is embedded as `appSettings` in
   server never assigns a project itself.
 
 `ignoreCase: true` makes the mask match case-insensitively.
+
+- **Link titles** (`linkTitles`) — `{enabled, template, rules: [{domain, template}]}`.
+  When enabled, a task created with a bare `https://` URL as its title is renamed
+  in the background from the page's title, and the URL moves into the
+  description. `PUT /api/v1/app-settings/link-titles` takes any subset of the
+  three keys; `rules` replaces the list. Templates must contain `{title}`;
+  domains are normalised (`https://www.youtube.com/` → `youtube.com`). See
+  [docs/link-titles.md](docs/link-titles.md).
+- **Link preview** (`POST /api/v1/link-preview`) — returns `{url, title,
+  description, fallback}` for a public `https://` URL without creating a task.
+  `title` already carries the configured link-title template; `description` is
+  the page summary only, without the link or the draft text. It requires
+  `tasks:write`, is available only while link titles are enabled, uses the
+  direct fetcher and never the external renderer, and answers
+  `400 validation_failed`, `503 link_preview_unavailable` or
+  `504 link_preview_timeout`. See [docs/link-titles.md](docs/link-titles.md).
+- **Planning limits** (`weeklyLimit`, `backlogLimit`) — read-only numbers copied
+  from the server's `weekly.limit` / `backlog.limit` configuration. They are not
+  stored settings and no request body carries them; they are here because a
+  native replica repeats the cap on the device, so parking a task into a full
+  backlog is refused while the user is still looking at the row instead of
+  coming back undone a sync later.
+
+### Today focus lock
+
+`POST /api/v1/today/lock` (scope `settings:write`) locks Today to the projects already on
+it until the next midnight in the server timezone, and answers `{"lockedUntil": "…"}`.
+Locking again while a lock runs keeps it; there is no way to lift it early. While it runs,
+any write that would put an open task due today or earlier into a project with no other
+open work on Today — or into the inbox — is refused with `409 today_locked`. Work for
+other days is unaffected. The lock also decides what may be finished: only the work of the
+projects already in the day can be completed, so a task of any other project — or an inbox
+task — answers the same `409 today_locked`. A task standing on Today carries its own
+project into the day, which is what lets the last task of a project be finished. The end is
+served as `todayLockUntil` in the user settings
+(read-only there). `GET /api/v1/today/lock` (scope `settings:read`) answers
+`{"active": bool, "lockedUntil": "…"|null, "projectIds": [...]}`: the projects that may
+still take work for today (those with open work on Today plus the always-allowed ones), so a
+client can refuse a draft before sending it. See [docs/today-lock.md](docs/today-lock.md).
 
 ### Harpoon
 

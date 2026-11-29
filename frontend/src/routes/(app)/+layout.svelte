@@ -6,6 +6,7 @@
 	import OfflineBanner from '$lib/components/app/OfflineBanner.svelte';
 	import TodayBanner from '$lib/components/app/TodayBanner.svelte';
 	import QuickAddDialog from '$lib/components/task/QuickAddDialog.svelte';
+	import QuickSwitcher from '$lib/components/app/QuickSwitcher.svelte';
 	import SelectionActionBar from '$lib/components/task/SelectionActionBar.svelte';
 	import { taskSelectionStore } from '$lib/stores/taskSelection.svelte';
 	import type { DayPart, Priority, Task } from '$lib/api/types';
@@ -42,8 +43,15 @@
 	import { createScopeCoalescer } from '$lib/realtime/scopeCoalescer';
 	import { cacheWarmer, kickReplay, wireReplayTriggers, statusStore } from '$lib/offline';
 	import { useCatchupRefetch } from '$lib/hooks';
-	import { markAppLayoutReady, markAppLayoutGone, consumePendingQuickAdd } from '$lib/native/deepLink';
-	import { isNativePlatform } from '$lib/native/platform';
+	import {
+		markAppLayoutReady,
+		markAppLayoutGone,
+		consumePendingQuickAdd,
+		consumePendingQuickAddPrefill
+	} from '$lib/native/deepLink';
+	import { isCapacitorPlatform, isDesktopPlatform } from '$lib/native/platform';
+	import { getServerUrl, normalizeServerUrl } from '$lib/native/serverUrl';
+	import { recentItemsStore, recentItemsWorkspaceKey } from '$lib/stores/recentItems.svelte';
 	import PullToRefresh from '$lib/components/app/PullToRefresh.svelte';
 
 	import PlusIcon from 'phosphor-svelte/lib/Plus';
@@ -51,7 +59,7 @@
 
 	let { children } = $props();
 
-	const native = isNativePlatform();
+	const capacitor = isCapacitorPlatform();
 
 	const TITLE_KEYS: Record<string, string> = {
 		'/today': 'nav.today',
@@ -74,6 +82,15 @@
 	});
 
 	const auth = getAuthStore();
+
+	if (isDesktopPlatform()) {
+		$effect.pre(() => {
+			const user = auth.user;
+			recentItemsStore.useStorageKey(
+				user ? recentItemsWorkspaceKey(normalizeServerUrl(getServerUrl()), user.id) : null
+			);
+		});
+	}
 
 	const quickAddHidden = $derived(page.url.pathname === '/settings');
 
@@ -352,7 +369,10 @@
 		// was mounted stashes a pending flag instead of dispatching; drain it now
 		// that the listener is live, and let warm deep links dispatch normally.
 		markAppLayoutReady();
-		if (consumePendingQuickAdd()) onQuickAdd();
+		const sharedPrefill = consumePendingQuickAddPrefill();
+		if (sharedPrefill) {
+			handler(new CustomEvent('turboist:quick-add', { detail: sharedPrefill }));
+		} else if (consumePendingQuickAdd()) onQuickAdd();
 
 		return () => {
 			markAppLayoutGone();
@@ -732,7 +752,16 @@
 		onQuickAdd();
 	}
 
+	let quickSwitcherOpen = $state(false);
+
 	function onKeydown(e: KeyboardEvent): void {
+		// ⌘/Ctrl+P opens the quick switcher from anywhere, inputs included, and
+		// takes the shortcut away from the browser's print dialog.
+		if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'p' || e.key === 'P')) {
+			e.preventDefault();
+			quickSwitcherOpen = !quickSwitcherOpen;
+			return;
+		}
 		if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'j' || e.key === 'J')) {
 			e.preventDefault();
 			sidebarStore.toggle();
@@ -779,6 +808,7 @@
 		<div class="flex min-w-0 flex-1 flex-col">
 			<Topbar
 				onQuickAdd={quickAddHidden ? undefined : onQuickAdd}
+				onQuickSwitcher={() => (quickSwitcherOpen = true)}
 				onPickTemplate={quickAddHidden ? undefined : onPickTemplate}
 				onMenuClick={() => (mobileSidebarOpen = true)}
 			/>
@@ -790,7 +820,7 @@
 			{#if page.url.pathname === '/today'}
 				<TodayBanner />
 			{/if}
-			{#if native}
+			{#if capacitor}
 				<PullToRefresh
 					tag="main"
 					onRefresh={refreshAll}
@@ -816,6 +846,7 @@
 			<Sidebar />
 		</Sheet.Content>
 	</Sheet.Root>
+	<QuickSwitcher bind:open={quickSwitcherOpen} />
 	<QuickAddDialog
 		bind:open={quickOpen}
 		defaultTitle={quickAddPrefill?.title ?? ''}

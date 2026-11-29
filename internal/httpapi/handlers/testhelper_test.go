@@ -8,7 +8,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +25,7 @@ import (
 	calendarsvc "github.com/lebe-dev/turboist/internal/service/calendar"
 	"github.com/lebe-dev/turboist/internal/service/events"
 	"github.com/lebe-dev/turboist/internal/service/inboxproc"
+	"github.com/lebe-dev/turboist/internal/service/linktitle"
 	passkeysvc "github.com/lebe-dev/turboist/internal/service/passkey"
 )
 
@@ -50,6 +53,36 @@ type apiEnv struct {
 	appSettings  *repo.AppSettingsRepo
 	inboxProc    *repo.InboxProcessingRepo
 	processor    *inboxproc.Processor
+	previewFetch *previewFetcher
+}
+
+// previewFetcher stands in for the direct fetcher the preview endpoint uses.
+// Its function can be replaced per test; calls records the hosts it was asked
+// to read.
+type previewFetcher struct {
+	mu    sync.Mutex
+	calls []string
+	fn    func(context.Context, *url.URL) (linktitle.Page, error)
+}
+
+func (f *previewFetcher) Fetch(ctx context.Context, u *url.URL) (linktitle.Page, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, u.String())
+	fn := f.fn
+	f.mu.Unlock()
+	return fn(ctx, u)
+}
+
+func (f *previewFetcher) set(fn func(context.Context, *url.URL) (linktitle.Page, error)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fn = fn
+}
+
+func (f *previewFetcher) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
 }
 
 func setupAPIEnv(t *testing.T) *apiEnv {
@@ -129,9 +162,10 @@ func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier
 	pinSvc := service.NewPinService(tasks, projs, users)
 	appSettings := repo.NewAppSettingsRepo(d)
 	autoLabelsSvc := service.NewAutoLabelsService(lbls, appSettings)
-	taskSvc := service.NewTaskService(tasks, projs, tlabels, autoLabelsSvc)
-	completeSvc := service.NewCompleteService(tasks, projs, users, trelations)
-	moveSvc := service.NewMoveService(tasks, projs)
+	todayLockSvc := service.NewTodayLockService(users, tasks, cfg.Location)
+	taskSvc := service.NewTaskService(tasks, projs, tlabels, autoLabelsSvc).WithTodayLock(todayLockSvc)
+	completeSvc := service.NewCompleteService(tasks, projs, users, trelations).WithTodayLock(todayLockSvc)
+	moveSvc := service.NewMoveService(tasks, projs).WithTodayLock(todayLockSvc)
 	groupSvc := service.NewGroupService(taskSvc, moveSvc, tasks, tlabels)
 	planSvc := service.NewPlanService(tasks, ctxs, cfg.Weekly.Limit, cfg.Backlog.Limit)
 	searchRepo := repo.NewSearchRepo(tasks, projs)
@@ -154,7 +188,14 @@ func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier
 	handlers.NewMetaHandler(cfg, false, inboxLLM != nil, ctxs, projs, lbls, tasks, users, appSettings, templates, troikiSvc, harpoonSvc, testBaseURL).Register(api)
 	handlers.NewSettingsHandler(users).Register(api)
 	handlers.NewHarpoonHandler(harpoonSvc).Register(api)
-	handlers.NewAppSettingsHandler(appSettings, lbls, projs).Register(api)
+	handlers.NewTodayLockHandler(todayLockSvc).Register(api)
+	handlers.NewAppSettingsHandler(appSettings, lbls, projs, handlers.PlanLimitsOf(cfg)).Register(api)
+	previewFetch := &previewFetcher{fn: func(context.Context, *url.URL) (linktitle.Page, error) {
+		return linktitle.Page{Title: "Preview title", Description: "Preview summary"}, nil
+	}}
+	handlers.NewLinkPreviewHandler(appSettings, users, previewFetch).
+		WithTimeout(200 * time.Millisecond).
+		Register(api)
 	inboxProc := repo.NewInboxProcessingRepo(d, tlabels)
 	processor := inboxproc.NewProcessor(inboxproc.Config{
 		Enabled:    inboxLLM != nil,
@@ -165,11 +206,11 @@ func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier
 		Timeout:    time.Second,
 	}, inboxLLM, inboxproc.Deps{
 		Tasks: tasks, TaskLabels: tlabels, State: inboxProc, Contexts: ctxs, Projects: projs, Labels: lbls,
-		AppSettings: appSettings, Users: users, Move: moveSvc, Hub: hub, Location: cfg.Location, Log: slog.Default(),
+		AppSettings: appSettings, Users: users, Move: moveSvc, TodayLock: todayLockSvc, Hub: hub, Location: cfg.Location, Log: slog.Default(),
 	})
-	handlers.NewInboxProcessingHandler(processor, inboxProc, appSettings, testBaseURL).Register(api)
+	handlers.NewInboxProcessingHandler(processor, inboxProc, appSettings, testBaseURL, handlers.PlanLimitsOf(cfg)).Register(api)
 	handlers.NewStateHandler(users).Register(api)
-	handlers.NewSyncHandler(repo.NewChangeLogRepo(d), testBaseURL).Register(api.Group("/sync"))
+	handlers.NewSyncHandler(repo.NewChangeLogRepo(d), testBaseURL, handlers.PlanLimitsOf(cfg)).Register(api.Group("/sync"))
 	handlers.NewAPITokensHandler(apiTokens, salt).
 		Register(api.Group("/api-tokens", httpapi.RequireJWTAuth()))
 	handlers.NewSessionsHandler(sessions).
@@ -206,6 +247,7 @@ func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier
 		appSettings:  appSettings,
 		inboxProc:    inboxProc,
 		processor:    processor,
+		previewFetch: previewFetch,
 	}
 }
 

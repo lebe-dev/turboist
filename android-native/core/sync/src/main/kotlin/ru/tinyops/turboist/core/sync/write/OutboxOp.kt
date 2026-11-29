@@ -91,6 +91,7 @@ import ru.tinyops.turboist.core.network.dto.PatchUserSettingsRequest
  * | `troiki.reset` | POST | `api/v1/troiki/reset` |
  * | `harpoon.attach` | POST | `api/v1/harpoon/attach` |
  * | `harpoon.detach` | POST | `api/v1/harpoon/detach` |
+ * | `today.lock` | POST | `api/v1/today/lock` |
  *
  * ## What is deliberately not here
  *
@@ -161,11 +162,13 @@ enum class OutboxOpKind(val stored: String) {
     SETTINGS_PATCH(OpNames.SETTINGS_PATCH),
     APP_SETTINGS_AUTO_LABELS(OpNames.APP_SETTINGS_AUTO_LABELS),
     APP_SETTINGS_PROJECT_SUGGESTIONS(OpNames.APP_SETTINGS_PROJECT_SUGGESTIONS),
+    APP_SETTINGS_LINK_TITLES(OpNames.APP_SETTINGS_LINK_TITLES),
     STATE_PATCH(OpNames.STATE_PATCH),
     TROIKI_START(OpNames.TROIKI_START),
     TROIKI_RESET(OpNames.TROIKI_RESET),
     HARPOON_ATTACH(OpNames.HARPOON_ATTACH),
     HARPOON_DETACH(OpNames.HARPOON_DETACH),
+    TODAY_LOCK(OpNames.TODAY_LOCK),
     ;
 
     /**
@@ -241,9 +244,11 @@ object OpNames {
     const val SETTINGS_PATCH = "settings.patch"
     const val APP_SETTINGS_AUTO_LABELS = "appSettings.autoLabels"
     const val APP_SETTINGS_PROJECT_SUGGESTIONS = "appSettings.projectSuggestions"
+    const val APP_SETTINGS_LINK_TITLES = "appSettings.linkTitles"
     const val STATE_PATCH = "state.patch"
     const val TROIKI_START = "troiki.start"
     const val TROIKI_RESET = "troiki.reset"
+    const val TODAY_LOCK = "today.lock"
     const val HARPOON_ATTACH = "harpoon.attach"
     const val HARPOON_DETACH = "harpoon.detach"
 }
@@ -557,7 +562,12 @@ data class UnpinTaskOp(val taskLocalId: Long) : OutboxOp {
 
 @Serializable
 @SerialName(OpNames.TASK_DUPLICATE)
-data class DuplicateTaskOp(val taskLocalId: Long) : OutboxOp {
+data class DuplicateTaskOp(
+    val taskLocalId: Long,
+    /** Due date the copy takes instead of the source's, in wire form; `null` keeps the source's. */
+    val dueAt: String? = null,
+    val dueHasTime: Boolean = false,
+) : OutboxOp {
     override val kind: OutboxOpKind get() = OutboxOpKind.TASK_DUPLICATE
 }
 
@@ -688,6 +698,7 @@ data class PatchProjectOp(
     val labels: List<String>? = null,
     val isPrivate: Boolean? = null,
     val projectType: String? = null,
+    val todayLockExempt: Boolean? = null,
 ) : OutboxOp {
     override val kind: OutboxOpKind get() = OutboxOpKind.PROJECT_PATCH
 }
@@ -913,6 +924,27 @@ data class PutProjectSuggestionsOp(val rules: List<ProjectSuggestionRulePayload>
     override val kind: OutboxOpKind get() = OutboxOpKind.APP_SETTINGS_PROJECT_SUGGESTIONS
 }
 
+/**
+ * A change to the link-title settings: only the keys that changed, so a switch
+ * flipped here never resends templates this build last read. [rules], when
+ * present, is the whole list, like the other rule endpoints take it.
+ */
+@Serializable
+@SerialName(OpNames.APP_SETTINGS_LINK_TITLES)
+data class PutLinkTitlesOp(
+    val enabled: Boolean? = null,
+    val template: String? = null,
+    val rules: List<LinkTitleRulePayload>? = null,
+) : OutboxOp {
+    override val kind: OutboxOpKind get() = OutboxOpKind.APP_SETTINGS_LINK_TITLES
+}
+
+@Serializable
+data class LinkTitleRulePayload(
+    val domain: String,
+    val template: String,
+)
+
 /** A rule's ids are server ids, for the same reason the preference document's are. */
 @Serializable
 data class AutoLabelRulePayload(
@@ -972,6 +1004,16 @@ data class DetachHarpoonOp(
     val localId: Long,
 ) : OutboxOp {
     override val kind: OutboxOpKind get() = OutboxOpKind.HARPOON_DETACH
+}
+
+/**
+ * Turns on the Today focus lock. The server decides when it ends (its own next
+ * midnight) and keeps a running lock as it is, so the op carries nothing.
+ */
+@Serializable
+@SerialName(OpNames.TODAY_LOCK)
+data object LockTodayOp : OutboxOp {
+    override val kind: OutboxOpKind get() = OutboxOpKind.TODAY_LOCK
 }
 
 // --- the endpoint mapping ---------------------------------------------------
@@ -1056,11 +1098,13 @@ fun OutboxOp.endpoint(): OpEndpoint =
         is PatchUserSettingsOp -> OpEndpoint(OpMethod.PATCH, "api/v1/settings")
         is PutAutoLabelsOp -> OpEndpoint(OpMethod.PUT, "api/v1/app-settings/auto-labels")
         is PutProjectSuggestionsOp -> OpEndpoint(OpMethod.PUT, "api/v1/app-settings/project-suggestions")
+        is PutLinkTitlesOp -> OpEndpoint(OpMethod.PUT, "api/v1/app-settings/link-titles")
         is PatchUserStateOp -> OpEndpoint(OpMethod.PATCH, "api/v1/state")
         StartTroikiOp -> OpEndpoint(OpMethod.POST, "api/v1/troiki/start")
         ResetTroikiOp -> OpEndpoint(OpMethod.POST, "api/v1/troiki/reset")
         is AttachHarpoonOp -> OpEndpoint(OpMethod.POST, "api/v1/harpoon/attach")
         is DetachHarpoonOp -> OpEndpoint(OpMethod.POST, "api/v1/harpoon/detach")
+        LockTodayOp -> OpEndpoint(OpMethod.POST, "api/v1/today/lock")
     }
 
 /**

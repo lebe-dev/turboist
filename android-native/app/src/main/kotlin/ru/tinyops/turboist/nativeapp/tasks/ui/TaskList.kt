@@ -27,11 +27,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.CopyAll
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,10 +48,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -73,6 +77,7 @@ import ru.tinyops.turboist.nativeapp.tasks.TaskListRow
 import ru.tinyops.turboist.nativeapp.tasks.TaskListSection
 import ru.tinyops.turboist.nativeapp.tasks.TaskListUiState
 import ru.tinyops.turboist.nativeapp.tasks.dueDate
+import ru.tinyops.turboist.nativeapp.ui.ListRowType
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
@@ -103,7 +108,14 @@ data class TaskListCallbacks(
     val onPark: (Task) -> Unit,
     /** Puts a task on the given day — the swiped row's "tomorrow". */
     val onMoveToDay: (Task, LocalDate) -> Unit,
+    /**
+     * Copies a task onto the given day. `null` on a list that does not offer
+     * "duplicate to tomorrow" among the swipe actions.
+     */
+    val onDuplicateToDay: ((Task, LocalDate) -> Unit)? = null,
     val onStartSelection: (Task) -> Unit,
+    /** Enters selection mode with nothing picked; `null` on a list that offers no bulk actions. */
+    val onBeginSelection: (() -> Unit)? = null,
     val onSelectToggle: (Task) -> Unit,
     val onClearSelection: () -> Unit,
     val onRefresh: () -> Unit,
@@ -144,6 +156,11 @@ fun TaskList(
             chrome.selectionActive = state.selectionMode
             onDispose { chrome.selectionActive = false }
         }
+        val begin = callbacks.onBeginSelection
+        DisposableEffect(chrome, begin) {
+            chrome.beginSelection = begin
+            onDispose { if (chrome.beginSelection === begin) chrome.beginSelection = null }
+        }
     }
     val actions = callbacks.selectionActions
     val toolbarShown = state.selectionMode && actions != null
@@ -152,6 +169,11 @@ fun TaskList(
     // The row being carried between phases, on a list that offers that at all.
     val dragState = remember { DayPartDragState() }
     val drag = dragState.takeIf { callbacks.onMoveToDayPart != null }
+    // Where the list sits on screen, so the island can open beside the carried row.
+    // Kept as a layout handle and measured only while a row is carried: the list
+    // moves on every frame the top bar collapses, and a rectangle held as state
+    // would recompose the whole screen on each of them.
+    val listPlacement = remember { ListPlacement() }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -168,7 +190,7 @@ fun TaskList(
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
                 onRefresh = callbacks.onRefresh,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().onPlaced { listPlacement.coordinates = it },
             ) {
                 if (state.isEmpty && empty != null) {
                     EmptyList(empty)
@@ -189,7 +211,12 @@ fun TaskList(
                         val folded = section.foldedByDefault && unfolded[section.key] != true
                         // Only a phase's block takes a carried row, and only its rows can be carried.
                         val part = (section.heading as? SectionHeading.Phase)?.part
-                        item(key = "heading-" + section.key) {
+                        section.dividerRes?.let { dividerRes ->
+                            item(key = "divider-" + section.key, contentType = ListRowType.DIVIDER) {
+                                LabelledDivider(stringResource(dividerRes))
+                            }
+                        }
+                        item(key = "heading-" + section.key, contentType = ListRowType.HEADING) {
                             SectionHeader(
                                 section = section,
                                 selectionMode = state.selectionMode,
@@ -204,16 +231,22 @@ fun TaskList(
                         }
                         if (folded) continue
                         if (section.events.isNotEmpty()) {
-                            item(key = "events-" + section.key) {
+                            item(key = "events-" + section.key, contentType = ListRowType.EVENTS) {
                                 Box(modifier = Modifier.dayPartDropTarget("events-" + section.key, part, drag)) {
                                     CalendarEventBand(section.events, zone)
                                 }
                             }
                         }
                         if (section.rows.isEmpty() && section.emptyRes != null) {
-                            item(key = "empty-" + section.key) { EmptySection(section.emptyRes) }
+                            item(key = "empty-" + section.key, contentType = ListRowType.NOTE) {
+                                EmptySection(section.emptyRes)
+                            }
                         }
-                        itemsIndexed(section.rows, key = { _, row -> "task-" + row.task.localId }) { index, row ->
+                        itemsIndexed(
+                            section.rows,
+                            key = { _, row -> "task-" + row.task.localId },
+                            contentType = { _, _ -> ListRowType.TASK },
+                        ) { index, row ->
                             SwipeableTaskRow(
                                 row = row,
                                 zone = zone,
@@ -232,18 +265,16 @@ fun TaskList(
                         }
                     }
                 }
-                if (drag?.dragged != null) {
+                if (drag != null) {
                     DayPartDropBar(
                         drag = drag,
-                        modifier =
-                            Modifier.align(
-                                Alignment.TopCenter,
-                            ).padding(horizontal = LIST_GUTTER, vertical = 8.dp),
+                        placement = listPlacement,
+                        modifier = Modifier.padding(horizontal = LIST_GUTTER),
                     )
                 }
             }
         }
-        if (drag != null) DayPartDragTooltip(drag)
+        if (drag != null) DayPartDragTooltip(drag, listPlacement)
         if (toolbarShown && actions != null) {
             SelectionToolbar(
                 count = state.selected.size,
@@ -255,6 +286,19 @@ fun TaskList(
             )
         }
     }
+}
+
+/**
+ * Where the list was last laid out. Plain bookkeeping rather than state: nothing
+ * is drawn from it until a row is picked up, and that recomposition reads it.
+ *
+ * Shared with the task screen, which floats the drag panel over its own page the
+ * same way a day list floats its island.
+ */
+internal class ListPlacement {
+    var coordinates: LayoutCoordinates? = null
+
+    fun bounds(): Rect = coordinates?.rootBounds() ?: Rect.Zero
 }
 
 /**
@@ -281,7 +325,7 @@ private fun isCarriable(
 
 /**
  * The actions a swiped row uncovers: tomorrow, unless the task is already on
- * it; the backlog, unless it is already parked; and picking it.
+ * it; the backlog, unless it is already parked.
  */
 private fun rowActions(
     task: Task,
@@ -299,14 +343,21 @@ private fun rowActions(
                 ) { callbacks.onMoveToDay(task, tomorrow) },
             )
         }
+        callbacks.onDuplicateToDay?.let { duplicate ->
+            add(
+                RowAction(
+                    Icons.Outlined.CopyAll,
+                    R.string.native_swipe_duplicateTomorrow,
+                ) { duplicate(task, tomorrow) },
+            )
+        }
         if (task.planState != PlanState.BACKLOG) {
             add(RowAction(Icons.Outlined.Inventory2, R.string.native_swipe_backlog) { callbacks.onPark(task) })
         }
-        add(RowAction(Icons.Outlined.Checklist, R.string.native_swipe_select) { callbacks.onStartSelection(task) })
     }
 
 /** Where a row rests after it has been swiped. */
-private enum class RowSwipe { COMPLETE, SETTLED, REVEALED }
+private enum class RowSwipe { SETTLED, REVEALED }
 
 /** One action a swiped row uncovers. */
 private data class RowAction(
@@ -316,18 +367,21 @@ private data class RowAction(
 )
 
 /**
- * A row with its two gestures.
+ * A row with its swipe gesture.
  *
- * Swiping towards the end finishes the task. Swiping towards the start only
- * uncovers the actions behind the row — tomorrow, unless the task is already
- * on it; the backlog, unless it is already parked; and picking it — and the
- * row stays open until one of them is tapped or the row is swiped or tapped
- * shut. Taking the action on the
- * swipe itself made it far too easy to park a task by accident while scrolling.
+ * Swiping towards the start uncovers the actions behind the row — tomorrow,
+ * unless the task is already on it; the backlog, unless it is already parked —
+ * and the row stays open until one of them is tapped or the row is swiped or
+ * tapped shut. Taking the action on the swipe itself made it far too easy to
+ * park a task by accident while scrolling.
  *
- * Neither gesture dismisses the row: it leaves the list only if the change takes
- * it out of the query behind it, which is the honest outcome — a completed task
- * disappears from a day view and stays put on a project's.
+ * Ticking a task off is not a swipe: it belongs to the control on the left of
+ * the row and to the named actions an assistive reader is offered, so a scroll
+ * cannot complete work by accident.
+ *
+ * The swipe does not dismiss the row: it leaves the list only if the change
+ * takes it out of the query behind it, which is the honest outcome — a completed
+ * task disappears from a day view and stays put on a project's.
  */
 @Composable
 private fun SwipeableTaskRow(
@@ -357,27 +411,19 @@ private fun SwipeableTaskRow(
     val phaseMoves = if (carriable) DROP_DAY_PARTS.filter { it != part } else emptyList()
     val panelWidth = ACTION_WIDTH * actions.size
     val revealing by remember { derivedStateOf { swipe.offset.let { !it.isNaN() && it < 0f } } }
-    val completing by remember { derivedStateOf { swipe.offset.let { !it.isNaN() && it > 0f } } }
 
-    // Ticking the task off is the one swipe that acts on its own; the row springs
-    // back as soon as it has.
-    LaunchedEffect(swipe.settledValue) {
-        if (swipe.settledValue != RowSwipe.COMPLETE) return@LaunchedEffect
-        callbacks.onToggleComplete(task)
-        swipe.animateTo(RowSwipe.SETTLED)
-    }
     // Picking starts with every row shut: an open one would hold actions that
     // are not what a tap means any more.
-    LaunchedEffect(selectionMode) {
-        if (selectionMode) swipe.animateTo(RowSwipe.SETTLED)
+    if (selectionMode) {
+        LaunchedEffect(Unit) { swipe.animateTo(RowSwipe.SETTLED) }
     }
 
     // The swipes are unreachable to anyone driving the screen with an assistive
-    // reader, so the same actions are offered as named actions on the row.
-    val completeLabel = stringResource(R.string.task_markComplete)
-    val actionLabels = actions.map { stringResource(it.labelRes) }
-    val phaseLabels =
-        phaseMoves.map { stringResource(R.string.native_dayPartDrag_willMove, stringResource(dayPartLabel(it))) }
+    // reader, so the same actions are offered as named actions on the row. The
+    // names are worked out only when an assistive service asks for them: a row
+    // scrolled into view would otherwise format a sentence per phase of the day
+    // on the frame it appears, for a reader that is usually not there.
+    val resources = LocalResources.current
     Box(
         modifier =
             modifier
@@ -390,11 +436,10 @@ private fun SwipeableTaskRow(
                     onDrop = { carried, target -> onMoveToDayPart?.invoke(carried, target) },
                 ).dayPartDragFade(task, drag)
                 .clip(shape)
-                .onSizeChanged { size ->
+                .onSizeChanged {
                     val panel = with(density) { panelWidth.toPx() }
                     swipe.updateAnchors(
                         DraggableAnchors {
-                            RowSwipe.COMPLETE at size.width * COMPLETE_TRAVEL
                             RowSwipe.SETTLED at 0f
                             RowSwipe.REVEALED at -panel
                         },
@@ -402,26 +447,30 @@ private fun SwipeableTaskRow(
                 }.semantics {
                     customActions =
                         listOf(
-                            CustomAccessibilityAction(completeLabel) {
+                            CustomAccessibilityAction(resources.getString(R.string.task_markComplete)) {
                                 callbacks.onToggleComplete(task)
                                 true
                             },
                         ) +
-                        actions.mapIndexed { index, action ->
-                            CustomAccessibilityAction(actionLabels[index]) {
+                        actions.map { action ->
+                            CustomAccessibilityAction(resources.getString(action.labelRes)) {
                                 action.run()
                                 true
                             }
                         } +
-                        phaseMoves.mapIndexed { index, target ->
-                            CustomAccessibilityAction(phaseLabels[index]) {
+                        phaseMoves.map { target ->
+                            val label =
+                                resources.getString(
+                                    R.string.native_dayPartDrag_willMove,
+                                    resources.getString(dayPartLabel(target)),
+                                )
+                            CustomAccessibilityAction(label) {
                                 onMoveToDayPart?.invoke(task, target)
                                 true
                             }
                         }
                 },
     ) {
-        if (completing) CompleteBackground(modifier = Modifier.matchParentSize())
         if (revealing) {
             RowActionPanel(
                 actions = actions,
@@ -454,30 +503,8 @@ private fun SwipeableTaskRow(
 }
 
 /**
- * What shows behind a row being swiped towards the end: the tick it stands for.
- *
- * The icon is described to no one: it is the feedback of a gesture and exists
- * only while that gesture is under way. A reader that cannot make the gesture is
- * offered the same action on the row itself instead.
+ * The actions a row uncovers when it is swiped towards the start, each named under its icon.
  */
-@Composable
-private fun CompleteBackground(modifier: Modifier = Modifier) {
-    Row(
-        modifier =
-            modifier
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.CheckCircle,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/** The actions a row uncovers when it is swiped towards the start, each named under its icon. */
 @Composable
 private fun RowActionPanel(
     actions: List<RowAction>,
@@ -514,6 +541,20 @@ private fun RowActionPanel(
                 )
             }
         }
+    }
+}
+
+/** A rule across the list with a name on it, marking where a new stretch of the list begins. */
+@Composable
+private fun LabelledDivider(label: String) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {
+        HorizontalDivider()
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp, top = 8.dp),
+        )
     }
 }
 
@@ -703,9 +744,6 @@ private val FAB_CLEARANCE = 96.dp
 
 /** The width of one action a swiped row uncovers. */
 private val ACTION_WIDTH = 76.dp
-
-/** How far, as a share of its width, a row travels towards the end to be ticked off. */
-private const val COMPLETE_TRAVEL = 0.4f
 
 /** Room under the last row for the selection toolbar. */
 private val TOOLBAR_CLEARANCE = 112.dp

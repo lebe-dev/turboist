@@ -1,7 +1,40 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api/errors';
 import type { Label, Task } from '$lib/api/types';
-import { describeError, isBlocked, taskToJson } from './taskActions';
+vi.mock('$lib/api/client', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$lib/api/client')>()),
+	getApiClient: () => ({})
+}));
+vi.mock('svelte-sonner', () => ({
+	toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn(), custom: vi.fn() }
+}));
+vi.mock('$lib/api/endpoints/tasks', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('$lib/api/endpoints/tasks')>();
+	return {
+		...actual,
+		tasks: {
+			...actual.tasks,
+			complete: vi.fn(),
+			uncomplete: vi.fn(),
+			move: vi.fn()
+		}
+	};
+});
+
+import { toast } from 'svelte-sonner';
+import { tasks as tasksApi } from '$lib/api/endpoints/tasks';
+import {
+	describeCompleteError,
+	describeError,
+	duplicateTask,
+	hasTitleCounter,
+	isBlocked,
+	type ListMutator,
+	moveTaskToProject,
+	taskToJson,
+	toggleComplete,
+	tomorrowDuplicateDue
+} from './taskActions';
 
 describe('describeError', () => {
 	it('returns the ApiError message when present', () => {
@@ -12,6 +45,21 @@ describe('describeError', () => {
 	it('falls back when the ApiError has an empty message', () => {
 		const err = new ApiError('internal_error', '', 500);
 		expect(describeError(err, 'Fallback')).toBe('Fallback');
+	});
+
+	it('explains a write the Today lock refused instead of the backend wording', () => {
+		const err = new ApiError(
+			'today_locked',
+			'today is locked to the projects already planned for it',
+			409,
+			{
+				lockedUntil: '2026-11-11T21:00:00.000Z',
+				projectId: 4
+			}
+		);
+		expect(describeError(err, 'Fallback')).toBe(
+			'Until midnight, today takes only today’s projects and this week’s tasks. Pick another day.'
+		);
 	});
 
 	it('returns the message of a generic Error', () => {
@@ -34,10 +82,10 @@ describe('describeError', () => {
 		// WebKit surfaces a raw "Load failed"; the offline layer already tried (and
 		// missed) the cache, so the user should see a clear message, not that text.
 		expect(describeError(new ApiError('network_error', 'Load failed', 0), 'Fallback')).toBe(
-			'No connection — this page hasn\'t been opened online yet, so there\'s nothing cached to show.'
+			"No connection — this page hasn't been opened online yet, so there's nothing cached to show."
 		);
 		expect(describeError(new ApiError('timeout', 'request timed out', 0), 'Fallback')).toBe(
-			'No connection — this page hasn\'t been opened online yet, so there\'s nothing cached to show.'
+			"No connection — this page hasn't been opened online yet, so there's nothing cached to show."
 		);
 	});
 
@@ -56,6 +104,139 @@ describe('describeError task_blocked', () => {
 		expect(describeError(err, 'Fallback')).toBe(
 			'Cannot complete: this task is blocked by an unfinished task'
 		);
+	});
+});
+
+describe('describeCompleteError', () => {
+	const locked = () =>
+		new ApiError('today_locked', 'today is locked to the projects already planned for it', 409, {
+			lockedUntil: '2026-11-11T21:00:00.000Z',
+			projectId: 4
+		});
+
+	it('explains a completion the Today lock refused in terms of finishing work', () => {
+		expect(describeCompleteError(locked(), 'Fallback')).toBe(
+			'Until midnight, only the work of today’s projects can be finished.'
+		);
+	});
+
+	it('leaves every other failure to the shared mapping', () => {
+		expect(describeCompleteError(new ApiError('task_blocked', 'blocked', 409), 'Fallback')).toBe(
+			'Cannot complete: this task is blocked by an unfinished task'
+		);
+		expect(describeCompleteError(new Error('boom'), 'Fallback')).toBe('boom');
+	});
+});
+
+describe('toggleComplete', () => {
+	const mutator = (): ListMutator => ({ replace: vi.fn(), remove: vi.fn() });
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	function task(extra: Partial<Task> = {}): Task {
+		return { id: 1, status: 'open', blockedByCount: 0, relationCount: 0, ...extra } as Task;
+	}
+
+	const locked = () =>
+		new ApiError('today_locked', 'today is locked to the projects already planned for it', 409, {
+			lockedUntil: '2026-11-11T21:00:00.000Z',
+			projectId: 4
+		});
+
+	it('explains a completion the Today lock refused in the finishing sentence', async () => {
+		vi.mocked(tasksApi.complete).mockRejectedValue(locked());
+		const list = mutator();
+
+		await toggleComplete(task(), list);
+
+		expect(toast.error).toHaveBeenCalledWith(
+			'Until midnight, only the work of today’s projects can be finished.'
+		);
+		expect(list.remove).not.toHaveBeenCalled();
+	});
+
+	it('keeps the scheduling sentence for a reopening the Today lock refused', async () => {
+		vi.mocked(tasksApi.uncomplete).mockRejectedValue(locked());
+
+		await toggleComplete(task({ status: 'completed' }), mutator());
+
+		expect(toast.error).toHaveBeenCalledWith(
+			'Until midnight, today takes only today’s projects and this week’s tasks. Pick another day.'
+		);
+	});
+
+	it('still reports a task whose blockers appeared after the view was loaded', async () => {
+		vi.mocked(tasksApi.complete).mockRejectedValue(
+			new ApiError('task_blocked', 'task is blocked by an incomplete task', 409)
+		);
+
+		await toggleComplete(task(), mutator());
+
+		expect(toast.error).toHaveBeenCalledWith(
+			'Cannot complete: this task is blocked by an unfinished task'
+		);
+	});
+
+	it('completes a task the lock allows and takes it off the list', async () => {
+		vi.mocked(tasksApi.complete).mockResolvedValue(task({ status: 'completed' }));
+		const list = mutator();
+
+		await toggleComplete(task(), list);
+
+		expect(tasksApi.complete).toHaveBeenCalledWith(expect.anything(), 1, undefined);
+		expect(list.remove).toHaveBeenCalledWith(1);
+		expect(toast.error).not.toHaveBeenCalled();
+	});
+});
+
+describe('moveTaskToProject into a completed project', () => {
+	const mutator = (): ListMutator => ({ replace: vi.fn(), remove: vi.fn() });
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	function task(): Task {
+		return {
+			id: 1,
+			status: 'open',
+			projectId: 2,
+			sectionId: null,
+			blockedByCount: 0,
+			relationCount: 0
+		} as Task;
+	}
+
+	it('keeps the move when the Today lock refuses the follow-up completion', async () => {
+		vi.mocked(tasksApi.move).mockResolvedValue({ ...task(), projectId: 9 });
+		vi.mocked(tasksApi.complete).mockRejectedValue(
+			new ApiError('today_locked', 'today is locked to the projects already planned for it', 409)
+		);
+		const list = mutator();
+
+		await moveTaskToProject(task(), 1, 9, list, { projectCompleted: true, projectName: 'Done' });
+
+		expect(tasksApi.move).toHaveBeenCalledOnce();
+		expect(list.replace).toHaveBeenCalledOnce();
+		expect(toast.warning).toHaveBeenCalledWith(
+			'Moved, but not completed: until midnight only today’s projects can be finished'
+		);
+		expect(toast.error).not.toHaveBeenCalled();
+	});
+
+	it('still reports any other failure of the follow-up completion as the move failing', async () => {
+		vi.mocked(tasksApi.move).mockResolvedValue({ ...task(), projectId: 9 });
+		vi.mocked(tasksApi.complete).mockRejectedValue(
+			new ApiError('internal_error', 'server exploded', 500)
+		);
+		const list = mutator();
+
+		await moveTaskToProject(task(), 1, 9, list, { projectCompleted: true });
+
+		expect(toast.error).toHaveBeenCalledWith('server exploded');
+		expect(list.replace).not.toHaveBeenCalled();
 	});
 });
 
@@ -137,7 +318,13 @@ describe('taskToJson', () => {
 			{ name: 'backend', description: '' },
 			{ name: 'urgent', description: 'Must ship today' }
 		]);
-		expect(Object.keys(json)).toEqual(['title', 'description', 'labels', 'subtasks', 'labelGlossary']);
+		expect(Object.keys(json)).toEqual([
+			'title',
+			'description',
+			'labels',
+			'subtasks',
+			'labelGlossary'
+		]);
 	});
 
 	it('prefers the freshest known description over the one embedded in the task', () => {
@@ -147,5 +334,99 @@ describe('taskToJson', () => {
 		expect(taskToJson(task(1, null, 'Root', '', [stale]), [], [fresh]).labelGlossary).toEqual([
 			{ name: 'urgent', description: 'new text' }
 		]);
+	});
+});
+
+describe('hasTitleCounter', () => {
+	it('detects a trailing number in parentheses', () => {
+		expect(hasTitleCounter('Read a chapter (3)')).toBe(true);
+		expect(hasTitleCounter('Run (12)')).toBe(true);
+	});
+
+	it('ignores titles without a trailing counter', () => {
+		expect(hasTitleCounter('Read a chapter')).toBe(false);
+		expect(hasTitleCounter('Read (3) chapters')).toBe(false);
+		expect(hasTitleCounter('(3)')).toBe(false);
+		expect(hasTitleCounter('Read (three)')).toBe(false);
+	});
+});
+
+describe('tomorrowDuplicateDue', () => {
+	const now = new Date('2026-11-08T10:00:00Z');
+
+	it('puts an undated task on the start of tomorrow', () => {
+		expect(tomorrowDuplicateDue(null, false, now, 'UTC')).toEqual({
+			dueAt: '2026-11-09T00:00:00.000Z',
+			dueHasTime: false
+		});
+	});
+
+	it('keeps the time of day of a timed task', () => {
+		expect(tomorrowDuplicateDue('2026-11-08T07:30:00.000Z', true, now, 'UTC')).toEqual({
+			dueAt: '2026-11-09T07:30:00.000Z',
+			dueHasTime: true
+		});
+	});
+
+	it('reads the time of day in the configured timezone', () => {
+		// 07:30 in Moscow (UTC+3) is 04:30 UTC; tomorrow Moscow day starts 2026-11-08T21:00Z.
+		expect(tomorrowDuplicateDue('2026-11-08T04:30:00.000Z', true, now, 'Europe/Moscow')).toEqual({
+			dueAt: '2026-11-09T04:30:00.000Z',
+			dueHasTime: true
+		});
+	});
+});
+
+describe('duplicateTask', () => {
+	const label = (id: number, name: string) =>
+		({ id, name, description: '', color: 'blue', isFavourite: false, isPrivate: false }) as Label;
+	const row = (id: number, title: string, parentId: number | null, labels: Label[]) =>
+		({ id, title, parentId, labels }) as Task;
+
+	// The server answers a duplicate with the copy and its subtasks inline. The row
+	// handed to the list must carry the tags it came with: the list renders from
+	// it directly, so dropping them reads as "the copy lost its tags".
+	it('inserts the copy and its subtasks after the source, tags intact, in order', async () => {
+		const tags = [label(1, 'engineer'), label(2, 'quality')];
+		const created = {
+			...row(10, 'Goal (2)', null, tags),
+			subtasks: {
+				items: [row(11, 'Review', 10, tags), row(12, 'Tests', 10, []), row(13, 'Docs', 10, tags)]
+			}
+		} as Task;
+		const spy = vi.spyOn(tasksApi, 'duplicate').mockResolvedValue(created);
+		const inserted: Array<{ after: number; task: Task }> = [];
+		const mutator = {
+			insertAfter: (after: number, task: Task) => inserted.push({ after, task })
+		} as unknown as ListMutator;
+
+		await duplicateTask(row(1, 'Goal', null, tags), mutator);
+
+		expect(inserted.map((i) => [i.after, i.task.id])).toEqual([
+			[1, 10],
+			[10, 11],
+			[11, 12],
+			[12, 13]
+		]);
+		expect(inserted.map((i) => i.task.labels.map((l) => l.name))).toEqual([
+			['engineer', 'quality'],
+			['engineer', 'quality'],
+			[],
+			['engineer', 'quality']
+		]);
+		spy.mockRestore();
+	});
+
+	it('inserts nothing when the copy does not belong in the list on screen', async () => {
+		const created = row(10, 'Goal (2)', null, []);
+		const spy = vi.spyOn(tasksApi, 'duplicate').mockResolvedValue(created);
+		const insertAfter = vi.fn();
+
+		await duplicateTask(row(1, 'Goal', null, []), { insertAfter } as unknown as ListMutator, {
+			belongs: () => false
+		});
+
+		expect(insertAfter).not.toHaveBeenCalled();
+		spy.mockRestore();
 	});
 });

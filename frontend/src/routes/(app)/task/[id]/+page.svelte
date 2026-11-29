@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
+	import { cleanLinksOnPaste } from '$lib/actions/cleanLinksOnPaste';
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
 	import ArrowLeftIcon from 'phosphor-svelte/lib/ArrowLeft';
@@ -50,11 +51,13 @@
 	import { useInvalidation } from '$lib/hooks/useInvalidation.svelte';
 	import { settingsStore } from '$lib/stores/settings.svelte';
 	import { currentTaskStore } from '$lib/stores/currentTask.svelte';
+	import { recentItemsStore } from '$lib/stores/recentItems.svelte';
 	import { t, locale } from '$lib/i18n';
 	import MarkdownText from '$lib/components/MarkdownText.svelte';
 	import MarkdownRich from '$lib/components/MarkdownRich.svelte';
+	import ExternalLinkButton from '$lib/components/ExternalLinkButton.svelte';
 	import TroikiTriggerIcon from '$lib/components/app/TroikiTriggerIcon.svelte';
-	import { hasMarkdownContent, hasMarkdownLink } from '$lib/utils/markdown';
+	import { hasMarkdownContent, hasMarkdownLink, parseSoleLink } from '$lib/utils/markdown';
 	import TaskDetachDropZone from '$lib/components/task/TaskDetachDropZone.svelte';
 	import DependencyDragTooltip from '$lib/components/task/DependencyDragTooltip.svelte';
 	import { useDependencyDrag, refusalsFromCheck } from '$lib/hooks/useDependencyDrag.svelte';
@@ -211,8 +214,11 @@
 
 	const titleHasLink = $derived(hasMarkdownLink(title));
 	const descriptionHasMarkdown = $derived(hasMarkdownContent(description));
+	const descriptionLink = $derived(parseSoleLink(description));
 	const showTitleRendered = $derived(titleHasLink && !titleFocused);
-	const showDescriptionRendered = $derived(descriptionHasMarkdown && !descriptionFocused);
+	const showDescriptionRendered = $derived(
+		(descriptionHasMarkdown || descriptionLink !== null) && !descriptionFocused
+	);
 
 	async function focusTitle(): Promise<void> {
 		titleFocused = true;
@@ -458,6 +464,13 @@
 			if (!isValid()) return;
 			hydrate(t);
 			subtasks.setFromServer(t.subtasks?.items ?? []);
+			// Opening a task is what the quick switcher's "recent" row remembers.
+			recentItemsStore.visit({
+				kind: 'task',
+				id: t.id,
+				title: t.title,
+				labels: t.labels.map((l) => l.name)
+			});
 		},
 		{
 			autoLoad: false,
@@ -466,6 +479,7 @@
 			onError(err) {
 				if (err instanceof ApiError && err.code === 'not_found') {
 					notFound = true;
+					recentItemsStore.forget('task', taskId);
 					return;
 				}
 				toast.error(describeError(err, $t('page.task.errorLoading')));
@@ -721,6 +735,7 @@ async function save(): Promise<void> {
 						<textarea
 							bind:this={titleEl}
 							bind:value={title}
+							use:cleanLinksOnPaste
 							aria-label={$t('common.title')}
 							placeholder={$t('page.task.namePlaceholder')}
 							rows="1"
@@ -776,12 +791,17 @@ async function save(): Promise<void> {
 						}}
 						class="block w-full cursor-text [overflow-wrap:anywhere] text-sm leading-relaxed text-foreground/70 outline-none"
 					>
-						<MarkdownRich text={description} />
+						{#if descriptionLink}
+							<ExternalLinkButton link={descriptionLink} />
+						{:else}
+							<MarkdownRich text={description} />
+						{/if}
 					</div>
 				{:else}
 					<textarea
 						bind:this={descriptionEl}
 						bind:value={description}
+						use:cleanLinksOnPaste
 						aria-label={$t('common.description')}
 						placeholder={$t('page.task.descriptionPlaceholder')}
 						rows="1"
@@ -832,6 +852,7 @@ async function save(): Promise<void> {
 									tasks={openSubtasks}
 									showProject={false}
 									draggable={task?.status !== 'completed'}
+									collapseCompletedChildren
 									mutator={subtaskMutator}
 									onToggle={(t) =>
 										toggleComplete(t, subtaskMutator, { removeWhenCompleted: false })}

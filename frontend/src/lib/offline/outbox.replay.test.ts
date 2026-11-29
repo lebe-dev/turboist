@@ -299,4 +299,21 @@ describe('createReplayEngine — tmpId reconciliation', () => {
 		expect(engine.tmpIdMap.get(-3)).toBe(42);
 		expect(await listQueue(db)).toHaveLength(0);
 	});
+
+	it('remembers tmpId → server id after a task.createProject replays', async () => {
+		db = await openOfflineDB(SERVER);
+		await enqueueOp(db, {
+			type: 'task.createProject',
+			payload: { input: { title: 'Ship it' }, projectId: 5, sectionId: null, tmpId: -4 }
+		});
+
+		const client: ReplayClient = {
+			fetch: vi.fn(async () => ({ id: 77, title: 'Ship it', status: 'open' }))
+		};
+		const engine = engineFor(db, client, makeHooks());
+		await engine.sync();
+
+		expect(engine.resolveTmpId(-4)).toBe(77);
+		expect(await listQueue(db)).toHaveLength(0);
+	});
 });

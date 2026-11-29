@@ -3,6 +3,7 @@ import {
 	hasMarkdownContent,
 	parseInlineMarkdown,
 	parseMarkdownBlocks,
+	parseSoleLink,
 	stripMarkdownSyntax,
 	type InlineSegment
 } from './markdown';
@@ -176,6 +177,48 @@ describe('hasMarkdownContent', () => {
 
 	it('detects links', () => {
 		expect(hasMarkdownContent('[docs](https://x)')).toBe(true);
+	});
+});
+
+describe('parseSoleLink', () => {
+	it('returns null for empty input', () => {
+		expect(parseSoleLink('   ')).toBeNull();
+	});
+
+	it('recognises a bare web link and labels it with its host', () => {
+		expect(parseSoleLink('  https://www.example.com/posts/1  ')).toEqual({
+			href: 'https://www.example.com/posts/1',
+			text: 'https://www.example.com/posts/1',
+			label: 'example.com'
+		});
+	});
+
+	it('recognises an http link', () => {
+		expect(parseSoleLink('http://example.com')?.href).toBe('http://example.com');
+	});
+
+	it('recognises a markdown link and keeps its text as the label', () => {
+		expect(parseSoleLink('[Docs](https://example.com/docs)')).toEqual({
+			href: 'https://example.com/docs',
+			text: 'Docs',
+			label: 'Docs'
+		});
+	});
+
+	it('returns null when a link is only part of the description', () => {
+		expect(parseSoleLink('read https://example.com later')).toBeNull();
+	});
+
+	it('returns null for several links', () => {
+		expect(parseSoleLink('https://a.example\nhttps://b.example')).toBeNull();
+	});
+
+	it('returns null for unsafe schemes', () => {
+		expect(parseSoleLink('[x](javascript:alert(1))')).toBeNull();
+	});
+
+	it('returns null for a mail link', () => {
+		expect(parseSoleLink('[mail](mailto:me@example.com)')).toBeNull();
 	});
 });
 

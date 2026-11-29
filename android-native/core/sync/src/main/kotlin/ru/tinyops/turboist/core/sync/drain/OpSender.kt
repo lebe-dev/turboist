@@ -24,9 +24,12 @@ import ru.tinyops.turboist.core.network.dto.BulkResultDto
 import ru.tinyops.turboist.core.network.dto.CompleteTaskRequest
 import ru.tinyops.turboist.core.network.dto.CreateTaskRelationRequest
 import ru.tinyops.turboist.core.network.dto.DecomposeTaskRequest
+import ru.tinyops.turboist.core.network.dto.DuplicateTaskRequest
 import ru.tinyops.turboist.core.network.dto.GroupTasksRequest
 import ru.tinyops.turboist.core.network.dto.HarpoonRefRequest
 import ru.tinyops.turboist.core.network.dto.InstantiateTemplateRequest
+import ru.tinyops.turboist.core.network.dto.LinkTitleRuleDto
+import ru.tinyops.turboist.core.network.dto.LinkTitlesRequest
 import ru.tinyops.turboist.core.network.dto.MoveTaskRequest
 import ru.tinyops.turboist.core.network.dto.PatchProjectRequest
 import ru.tinyops.turboist.core.network.dto.PlanTaskRequest
@@ -62,6 +65,7 @@ import ru.tinyops.turboist.core.sync.write.DuplicateTaskOp
 import ru.tinyops.turboist.core.sync.write.GroupTasksOp
 import ru.tinyops.turboist.core.sync.write.HarpoonTarget
 import ru.tinyops.turboist.core.sync.write.InstantiateTemplateOp
+import ru.tinyops.turboist.core.sync.write.LockTodayOp
 import ru.tinyops.turboist.core.sync.write.MoveTaskOp
 import ru.tinyops.turboist.core.sync.write.OpRef
 import ru.tinyops.turboist.core.sync.write.OutboxOp
@@ -78,6 +82,7 @@ import ru.tinyops.turboist.core.sync.write.PlanTaskOp
 import ru.tinyops.turboist.core.sync.write.ProjectStatusAction
 import ru.tinyops.turboist.core.sync.write.ProjectStatusOp
 import ru.tinyops.turboist.core.sync.write.PutAutoLabelsOp
+import ru.tinyops.turboist.core.sync.write.PutLinkTitlesOp
 import ru.tinyops.turboist.core.sync.write.PutProjectSuggestionsOp
 import ru.tinyops.turboist.core.sync.write.RemoveTaskRelationOp
 import ru.tinyops.turboist.core.sync.write.ReorderSectionOp
@@ -204,7 +209,7 @@ class OpSender(
             is PlanTaskOp -> tasks.plan(taskId(op.taskLocalId), PlanTaskRequest(op.state), key).outcome()
             is PinTaskOp -> tasks.pin(taskId(op.taskLocalId), key).outcome()
             is UnpinTaskOp -> tasks.unpin(taskId(op.taskLocalId), key).outcome()
-            is DuplicateTaskOp -> tasks.duplicate(taskId(op.taskLocalId), key).outcome()
+            is DuplicateTaskOp -> duplicate(op, key)
             is DecomposeTaskOp -> decompose(op, key)
 
             is AddTaskRelationOp -> addRelation(op, key)
@@ -262,9 +267,21 @@ class OpSender(
             is PutProjectSuggestionsOp ->
                 settings.putProjectSuggestions(ProjectSuggestionsRequest(suggestionRules(op)), key).outcome()
 
+            is PutLinkTitlesOp ->
+                settings
+                    .putLinkTitles(
+                        LinkTitlesRequest(
+                            enabled = op.enabled,
+                            template = op.template,
+                            rules = op.rules?.map { LinkTitleRuleDto(it.domain, it.template) },
+                        ),
+                        key,
+                    ).outcome()
+
             is PatchUserStateOp -> settings.patchState(userState(op), key).outcome()
             StartTroikiOp -> troiki.start(key).outcome()
             ResetTroikiOp -> troiki.reset(key).outcome()
+            LockTodayOp -> settings.lockToday(key).outcome()
             is AttachHarpoonOp -> settings.attachHarpoon(harpoonRef(op.target, op.localId), key).outcome()
             is DetachHarpoonOp -> settings.detachHarpoon(harpoonRef(op.target, op.localId), key).outcome()
         }
@@ -334,6 +351,15 @@ class OpSender(
         return answer.creating(ReplicaEntityKind.TASK_TEMPLATE, op.templateLocalId, answer.requireBody().id)
     }
 
+    /** A duplicate, asking for the copy's own due date when the op carries one. */
+    private suspend fun duplicate(
+        op: DuplicateTaskOp,
+        key: String,
+    ): SendOutcome {
+        val dueAt = op.dueAt ?: return tasks.duplicate(taskId(op.taskLocalId), key).outcome()
+        return tasks.duplicateDue(taskId(op.taskLocalId), DuplicateTaskRequest(dueAt, op.dueHasTime), key).outcome()
+    }
+
     /**
      * Splits a task, and names the pieces this device already drew.
      *
@@ -343,6 +369,7 @@ class OpSender(
      * odd ones nameless rather than guessing; the catch-up that follows the drain
      * carries the server's own copy either way.
      */
+
     private suspend fun decompose(
         op: DecomposeTaskOp,
         key: String,
@@ -468,6 +495,7 @@ class OpSender(
                 contextId = op.contextLocalId?.let { contextId(it) },
                 labels = op.labels,
                 isPrivate = op.isPrivate,
+                todayLockExempt = op.todayLockExempt,
                 projectType = op.projectType,
             ),
             key,

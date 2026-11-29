@@ -5,6 +5,12 @@ import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 import ru.tinyops.turboist.core.database.entity.TaskRow
 
+/** The week's finished work, out of all of it. */
+data class WeekProgressRow(
+    val done: Int,
+    val total: Int,
+)
+
 /**
  * The sort every task list shares.
  *
@@ -81,6 +87,11 @@ internal object TaskViewSql {
     const val WEEK_PLANNED_COUNT =
         "SELECT COUNT(*) FROM tasks t WHERE t.status = 'open' AND t.planState = 'week' " +
             "AND t.parentLocalId IS NULL"
+
+    const val WEEK_PROGRESS =
+        "SELECT COALESCE(SUM(status = 'completed'), 0) AS done, COUNT(*) AS total FROM tasks " +
+            "WHERE planState = 'week' AND parentLocalId IS NULL " +
+            "AND (status = 'open' OR (status = 'completed' AND completedAt >= :from AND completedAt < :until))"
 
     const val BACKLOG =
         "SELECT * FROM tasks WHERE planState = 'backlog' AND status = 'open'" + PRIORITY_FILTER + TASK_ORDER
@@ -260,7 +271,7 @@ abstract class TaskViewDao {
      * The subtree is pulled in so a parent is never shown without the work it is
      * made of — a subtask with no date of its own still has to appear beneath a
      * parent that belongs to the week. Which is exactly why the number the week
-     * badge shows is a different question; see [observeWeekPlannedCount].
+     * badge shows is a different question; see [observeWeekProgress].
      */
     @Query(TaskViewSql.WEEK)
     abstract fun queryWeek(
@@ -280,6 +291,20 @@ abstract class TaskViewDao {
      */
     @Query(TaskViewSql.WEEK_PLANNED_COUNT)
     abstract fun observeWeekPlannedCount(): Flow<Int>
+
+    /**
+     * How far through the week the user is, for the drawer.
+     *
+     * Only top-level tasks planned for the week count: a subtask travels with its
+     * parent and a task merely due inside the week was never chosen for it. Tasks
+     * finished inside the week stay in the total, so it does not shrink as work
+     * gets done.
+     */
+    @Query(TaskViewSql.WEEK_PROGRESS)
+    abstract fun observeWeekProgress(
+        from: Long,
+        until: Long,
+    ): Flow<WeekProgressRow>
 
     /**
      * Open tasks parked out of the current week.

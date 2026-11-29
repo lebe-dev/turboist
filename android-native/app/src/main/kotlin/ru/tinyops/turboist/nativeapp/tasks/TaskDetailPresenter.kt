@@ -1,6 +1,8 @@
 package ru.tinyops.turboist.nativeapp.tasks
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -10,6 +12,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -24,6 +31,8 @@ import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.core.model.TaskStatus
+import ru.tinyops.turboist.core.model.diagnostics.Faults
+import ru.tinyops.turboist.core.model.labelsuggest.LabelSuggestionRecipe
 import ru.tinyops.turboist.core.model.view.BlockEdge
 import ru.tinyops.turboist.core.model.view.DependencyDropRefusal
 import ru.tinyops.turboist.core.model.view.NestDropRefusal
@@ -33,11 +42,14 @@ import ru.tinyops.turboist.core.model.view.buildTaskTree
 import ru.tinyops.turboist.core.model.view.dependencyDropRefusal
 import ru.tinyops.turboist.core.model.view.isNestNoop
 import ru.tinyops.turboist.core.model.view.nestDropRefusal
-import ru.tinyops.turboist.core.model.view.splitByRootCompletion
+import ru.tinyops.turboist.core.model.view.splitForSubtaskDisplay
 import ru.tinyops.turboist.core.sync.write.TaskDestination
 import ru.tinyops.turboist.core.sync.write.TaskEdit
 import ru.tinyops.turboist.core.sync.write.WriteRefused
 import ru.tinyops.turboist.nativeapp.labels.RecentLabels
+import ru.tinyops.turboist.nativeapp.labelsuggest.LabelSuggestions
+import ru.tinyops.turboist.nativeapp.labelsuggest.SuggestionRequest
+import ru.tinyops.turboist.nativeapp.labelsuggest.SuggestionSurface
 import ru.tinyops.turboist.nativeapp.sync.SyncScheduler
 import ru.tinyops.turboist.nativeapp.templates.TemplateCapture
 import java.time.LocalDate
@@ -60,6 +72,8 @@ data class TaskDetailUiState(
     val blockEdges: List<BlockEdge> = emptyList(),
     /** The labels this device applied lately, most recent first — what the label picker leads with. */
     val recentLabelOrder: List<Long> = emptyList(),
+    /** The labels the on-device model ranks highest for this task, best first; none of them already on it. */
+    val suggestedLabels: List<Label> = emptyList(),
 ) {
     /** True once the task is known not to be here, as opposed to not being known yet. */
     val missing: Boolean get() = !loading && task == null
@@ -266,7 +280,10 @@ class TaskDetailPresenter(
     private val relationSearch: TaskRelationSearch = TaskRelationSearch.None,
     private val templates: TemplateCapture = TemplateCapture.Unavailable,
     private val recentLabels: RecentLabels = RecentLabels.None,
+    private val labelSuggestions: LabelSuggestions = LabelSuggestions.None,
 ) {
+    /** One read of the task for both the screen and the label suggestions asked about it. */
+    private val detail = content.shareIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), replay = 1)
     private val refreshing = MutableStateFlow(false)
     private val candidates = MutableStateFlow<List<TaskRelationCandidate>>(emptyList())
     private var searching: Job? = null
@@ -278,9 +295,59 @@ class TaskDetailPresenter(
 
     /** What the screen renders. */
     val state: StateFlow<TaskDetailUiState> =
-        combine(content, refreshing, candidates, recentLabels.observe()) { detail, isRefreshing, offered, recent ->
-            render(detail, isRefreshing, offered).copy(recentLabelOrder = recent)
+        combine(detail, refreshing, candidates, recentLabels.observe(), suggestedLabelIds(detail)) {
+                current,
+                isRefreshing,
+                offered,
+                recent,
+                suggested,
+            ->
+            render(current, isRefreshing, offered).copy(recentLabelOrder = recent).withSuggestedLabels(suggested)
         }.stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), TaskDetailUiState())
+
+    /**
+     * The model's ranking for the task's title in its project, asked again only
+     * when one of those two changes — labels come and go on the task without a
+     * new question, and are filtered out when the state is drawn.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun suggestedLabelIds(content: Flow<TaskDetailContent?>): Flow<List<Long>> =
+        content
+            .map { shown -> shown?.task?.let { Triple(it.localId, it.title, it.projectLocalId) } }
+            .distinctUntilChanged()
+            .mapLatest { asked ->
+                if (asked == null) return@mapLatest emptyList()
+                val (localId, title, projectLocalId) = asked
+                try {
+                    labelSuggestions.suggest(
+                        SuggestionRequest(
+                            title = title,
+                            projectLocalId = projectLocalId,
+                            taskLocalId = localId,
+                            surface = SuggestionSurface.PICKER,
+                            limit = SUGGESTION_CANDIDATES,
+                        ),
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (
+                    @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+                ) {
+                    Faults.report("taskdetail", "Suggesting labels for a task failed", failure)
+                    emptyList()
+                }
+            }.onStart { emit(emptyList()) }
+
+    private fun TaskDetailUiState.withSuggestedLabels(ids: List<Long>): TaskDetailUiState {
+        val task = task ?: return this
+        if (ids.isEmpty()) return this
+        val on = task.labels.mapTo(HashSet()) { it.name }
+        val byId = knownLabels.associateBy { it.localId }
+        return copy(
+            suggestedLabels =
+                ids.mapNotNull { byId[it] }.filter { it.name !in on }.take(LabelSuggestionRecipe.MAX_SUGGESTIONS),
+        )
+    }
 
     /** What the screen says back, once each. */
     val messages: SharedFlow<TaskListMessage> = outgoing.asSharedFlow()
@@ -437,12 +504,15 @@ class TaskDetailPresenter(
     /** Ticks the task off, or puts it back. Refused while anything still blocks it. */
     fun toggleComplete() {
         val task = state.value.task ?: return
+        val completing = task.status != TaskStatus.COMPLETED
         scope.launch {
-            report {
-                if (task.status == TaskStatus.COMPLETED) {
-                    actions.uncomplete(task.localId)
-                } else {
+            report(
+                locked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
+            ) {
+                if (completing) {
                     actions.complete(task.localId)
+                } else {
+                    actions.uncomplete(task.localId)
                 }
             }
         }
@@ -460,9 +530,21 @@ class TaskDetailPresenter(
         }
     }
 
-    fun duplicate() {
+    /**
+     * Copies the task. One whose title ends in a counter is a routine, so its copy
+     * goes to the day after [today]; any other copy stays where the original is.
+     */
+    fun duplicate(
+        today: LocalDate,
+        zone: ZoneId,
+    ) {
         val task = state.value.task ?: return
-        scope.launch { report { actions.duplicate(task.localId) } }
+        if (!task.hasTitleCounter()) {
+            scope.launch { report { actions.duplicate(task.localId) } }
+            return
+        }
+        val at = task.copyDueAt(today.plusDays(1), zone)
+        scope.launch { report { actions.duplicateTo(task.localId, at, task.dueHasTime) } }
     }
 
     /**
@@ -514,18 +596,21 @@ class TaskDetailPresenter(
 
     fun addSubtask(title: String) {
         val parent = state.value.task ?: return
-        val trimmed = title.trim()
-        if (trimmed.isEmpty()) return
-        scope.launch { report { actions.createSubtask(parent.localId, trimmed) } }
+        val cleaned = subtaskTitle(title)
+        if (cleaned.isEmpty()) return
+        scope.launch { report { actions.createSubtask(parent.localId, cleaned) } }
     }
 
     fun toggleSubtaskComplete(task: Task) {
+        val completing = task.status != TaskStatus.COMPLETED
         scope.launch {
-            report {
-                if (task.status == TaskStatus.COMPLETED) {
-                    actions.uncomplete(task.localId)
-                } else {
+            report(
+                locked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
+            ) {
+                if (completing) {
                     actions.complete(task.localId)
+                } else {
+                    actions.uncomplete(task.localId)
                 }
             }
         }
@@ -544,10 +629,23 @@ class TaskDetailPresenter(
     fun searchRelationCandidates(typed: String) {
         searching?.cancel()
         if (typed.isBlank()) {
-            candidates.value = emptyList()
+            searching = scope.launch { candidates.value = recentRelationCandidates() }
             return
         }
         searching = scope.launch { candidates.value = relationSearch.candidates(typed) }
+    }
+
+    /**
+     * The tasks opened lately, offered before anything is typed.
+     *
+     * The task itself and the ones it is already linked to are left out before
+     * the cut, so the picker still shows [RECENT_RELATION_CANDIDATES] of them.
+     */
+    private suspend fun recentRelationCandidates(): List<TaskRelationCandidate> {
+        val current = state.value
+        val excluded = current.relations.map { it.peerLocalId }.toMutableSet()
+        current.task?.let { excluded += it.localId }
+        return relationSearch.recent(excluded, RECENT_RELATION_CANDIDATES)
     }
 
     /** Empties the picker, so reopening it does not start on the last search. */
@@ -731,7 +829,7 @@ class TaskDetailPresenter(
         // A completed subtask is pulled out of the open list only when its own
         // topmost ancestor inside this subtree is finished, so a finished child
         // of an open parent stays where the reader expects it.
-        val split = splitByRootCompletion(detail.subtasks)
+        val split = splitForSubtaskDisplay(detail.subtasks)
         return TaskDetailUiState(
             loading = false,
             task = detail.task,
@@ -800,11 +898,14 @@ class TaskDetailPresenter(
      * The refusals told apart are the ones the user can act on: work that has to
      * happen first, a link that is already there, and a link that would leave two
      * tasks waiting on each other. Each of those is a sentence with something to
-     * do in it. Everything else says only that the change did not happen, which
-     * is all that is honestly known.
+     * do in it. The Today lock's sentence is the caller's to choose: finishing a
+     * task is refused for a different reason than scheduling one. Everything else
+     * says only that the change did not happen, which is all that is honestly
+     * known.
      */
     private suspend fun report(
         onFailure: TaskListMessage = TaskListMessage.FAILED,
+        locked: TaskListMessage = TaskListMessage.TODAY_LOCKED,
         write: suspend () -> Unit,
     ): Boolean {
         try {
@@ -814,12 +915,15 @@ class TaskDetailPresenter(
             outgoing.emit(
                 when (refusal) {
                     is WriteRefused.TaskBlocked -> TaskListMessage.BLOCKED
+                    is WriteRefused.TodayLocked -> locked
                     is WriteRefused.RelationExists -> TaskListMessage.RELATION_EXISTS
                     is WriteRefused.RelationCycle -> TaskListMessage.RELATION_CYCLE
+                    is WriteRefused.PlanLimitReached -> refusal.planMessage()
                     else -> onFailure
                 },
             )
         } catch (failure: RuntimeException) {
+            Faults.report("tasks", "A change to a task failed", failure)
             outgoing.emit(onFailure)
         }
         return false
@@ -828,6 +932,12 @@ class TaskDetailPresenter(
     private companion object {
         /** Matches the list presenter, so a screen and the queries behind it stop together. */
         const val STOP_TIMEOUT_MILLIS = 5_000L
+
+        /** How many recently opened tasks the link picker offers before anything is typed. */
+        const val RECENT_RELATION_CANDIDATES = 5
+
+        /** More than the picker shows, since some of them may already be on the task. */
+        const val SUGGESTION_CANDIDATES = 8
 
         /** Two-space indentation, the way the web client copies the same tree. */
         @OptIn(ExperimentalSerializationApi::class)
@@ -838,3 +948,10 @@ class TaskDetailPresenter(
             }
     }
 }
+
+/**
+ * The title a new subtask is written down under: a line typed into a checklist
+ * often ends like a sentence, and the spaces and dots it ends with are not part
+ * of the name.
+ */
+private fun subtaskTitle(typed: String): String = typed.trimEnd { it.isWhitespace() || it == '.' }.trimStart()

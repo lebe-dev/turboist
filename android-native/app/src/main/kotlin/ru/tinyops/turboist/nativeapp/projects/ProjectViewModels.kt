@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import ru.tinyops.turboist.nativeapp.labels.reportDays
 import ru.tinyops.turboist.nativeapp.settings.SettingsRepository
 import ru.tinyops.turboist.nativeapp.sync.SyncScheduler
 import ru.tinyops.turboist.nativeapp.tasks.DayClock
@@ -46,13 +47,21 @@ class ProjectsViewModel
         settings: SettingsRepository,
         actions: ProjectActions,
         sync: SyncScheduler,
+        clock: DayClock,
     ) : ViewModel() {
+        // The radar's windows are cut in the device's zone, like the label
+        // report's: the server's configured timezone is on neither sync payload.
         val presenter =
             ProjectsPresenter(
                 scope = viewModelScope,
-                groups = repository.observeGroups(),
-                contexts = repository.observeContexts(),
-                dailyPlanEnabled = settings.dailyPlanEnabled(),
+                sources =
+                    ProjectsSources(
+                        groups = repository.observeGroups(),
+                        contexts = repository.observeContexts(),
+                        dailyPlanEnabled = settings.dailyPlanEnabled(),
+                        labels = settings.observeLabels(),
+                        activity = repository.observeActivity(clock.reportDays(), clock.zone),
+                    ),
                 actions = actions,
                 sync = sync,
             )

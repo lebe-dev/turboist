@@ -32,12 +32,14 @@
 		deleteTask,
 		describeError,
 		duplicateTask,
+		hasTitleCounter,
 		moveToBacklog,
 		removeFromBacklog,
 		togglePin,
 		updateTaskFields,
 		type ListMutator
 	} from '$lib/utils/taskActions';
+	import ConfirmDestructiveDialog from '$lib/components/dialog/ConfirmDestructiveDialog.svelte';
 	import MoveTaskDialog from '$lib/components/dialog/MoveTaskDialog.svelte';
 	import MoveSectionDialog from '$lib/components/dialog/MoveSectionDialog.svelte';
 	import DecomposeTaskDialog from '$lib/components/dialog/DecomposeTaskDialog.svelte';
@@ -155,6 +157,22 @@
 	const isMobile = new IsMobile();
 
 	let menuOpen = $state(false);
+	let deleteOpen = $state(false);
+	let deleteRequested = false;
+
+	// Open only after the dropdown releases its focus scope.
+	function openDeleteAfterMenu(event: Event) {
+		if (!deleteRequested) return;
+		deleteRequested = false;
+		event.preventDefault();
+		deleteOpen = true;
+	}
+
+	async function requestDelete() {
+		menuOpen = false;
+		await tick();
+		deleteOpen = true;
+	}
 	let mobilePage = $state<'main' | 'more'>('main');
 	let mobileContent = $state<HTMLDivElement>();
 	let moreButton = $state<HTMLButtonElement | null>(null);
@@ -165,11 +183,20 @@
 	let templateEditorOpen = $state(false);
 	let templateDraft = $state<TaskTemplate | null>(null);
 
+	// The four dialogs are mounted on first use and kept afterwards (so their close
+	// animation still plays). Every list row carries this menu, and mounting them
+	// eagerly cost four dialog trees per task while almost none are ever opened.
+	let moveMounted = $state(false);
+	let moveSectionMounted = $state(false);
+	let decomposeMounted = $state(false);
+	let templateEditorMounted = $state(false);
+
 	// Capture the task (and its flattened subtree) as a template draft, then open
 	// the editor prefilled so the user can rename/adjust before saving.
 	async function createTemplateFromTask(): Promise<void> {
 		try {
 			templateDraft = await tasksApi.templateDraft(getApiClient(), task.id);
+			templateEditorMounted = true;
 			templateEditorOpen = true;
 		} catch (err) {
 			toast.error(describeError(err, $t('task.actions.createTemplateFailed')));
@@ -198,6 +225,10 @@
 		weight?: 'fill' | 'regular';
 	}
 
+	// A titled counter (`Run (3)`) means a repeating routine: offer the next copy
+	// for tomorrow instead of a plain one.
+	const toTomorrow = $derived(hasTitleCounter(task.title));
+
 	const primaryActions: MenuAction[] = $derived([
 		{
 			id: 'copy',
@@ -221,9 +252,9 @@
 		},
 		{
 			id: 'duplicate',
-			label: $t('task.actions.duplicate'),
+			label: toTomorrow ? $t('task.actions.duplicateTomorrow') : $t('task.actions.duplicate'),
 			icon: CopySimpleIcon,
-			run: () => duplicateTask(task, mutator)
+			run: () => duplicateTask(task, mutator, { toTomorrow, belongs })
 		},
 		...(!inInbox
 			? [
@@ -285,6 +316,7 @@
 			icon: FolderIcon,
 			rare: true,
 			run: () => {
+				moveMounted = true;
 				moveOpen = true;
 			}
 		},
@@ -296,6 +328,7 @@
 						icon: ListIcon,
 						rare: true,
 						run: () => {
+							moveSectionMounted = true;
 							moveSectionOpen = true;
 						}
 					}
@@ -311,7 +344,9 @@
 						disabled: hasSubtasks,
 						title: hasSubtasks ? $t('task.actions.decomposeDisabled') : undefined,
 						run: () => {
-							if (!hasSubtasks) decomposeOpen = true;
+							if (hasSubtasks) return;
+							decomposeMounted = true;
+							decomposeOpen = true;
 						}
 					}
 				]
@@ -565,7 +600,7 @@
 							? $t('task.actions.more')
 							: $t('task.actions.ariaLabel')}</Sheet.Title
 					>
-					<Sheet.Description class="mt-1 line-clamp-2 break-words text-sm"
+					<Sheet.Description class="mt-1 line-clamp-2 text-sm break-words"
 						>{task.title}</Sheet.Description
 					>
 				</div>
@@ -601,10 +636,7 @@
 					<button
 						type="button"
 						class="flex min-h-11 w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-ring"
-						onclick={() => {
-							menuOpen = false;
-							void deleteTask(task, mutator);
-						}}
+						onclick={requestDelete}
 					>
 						<TrashIcon class="size-4" />
 						{$t('common.delete')}
@@ -634,7 +666,7 @@
 				</Button>
 			{/snippet}
 		</DropdownMenu.Trigger>
-		<DropdownMenu.Content align="end" class="min-w-[15rem]">
+		<DropdownMenu.Content align="end" class="min-w-[15rem]" onCloseAutoFocus={openDeleteAfterMenu}>
 			{@render actionItems(primaryActions)}
 			<DropdownMenu.Sub>
 				<DropdownMenu.SubTrigger>
@@ -650,7 +682,7 @@
 				{@render planningControls()}
 			{/if}
 			<DropdownMenu.Separator />
-			<DropdownMenu.Item variant="destructive" onclick={() => void deleteTask(task, mutator)}>
+			<DropdownMenu.Item variant="destructive" onSelect={() => (deleteRequested = true)}>
 				<TrashIcon class="size-4" />
 				{$t('common.delete')}
 			</DropdownMenu.Item>
@@ -658,20 +690,35 @@
 	</DropdownMenu.Root>
 {/if}
 
-<MoveTaskDialog bind:open={moveOpen} {task} {mutator} {belongs} />
-<MoveSectionDialog
-	bind:open={moveSectionOpen}
-	{task}
-	{mutator}
-	{belongs}
-	sections={projectSectionsCtx?.sections}
+<ConfirmDestructiveDialog
+	bind:open={deleteOpen}
+	title={$t('task.toast.confirmDeleteTitle')}
+	description={$t('task.toast.confirmDelete', { values: { title: task.title } })}
+	onConfirm={() => deleteTask(task, mutator)}
 />
-<DecomposeTaskDialog bind:open={decomposeOpen} {task} {mutator} />
-<TemplateEditorDialog
-	bind:open={templateEditorOpen}
-	prefill={templateDraft}
-	onSave={saveTemplate}
-/>
+
+{#if moveMounted}
+	<MoveTaskDialog bind:open={moveOpen} {task} {mutator} {belongs} />
+{/if}
+{#if moveSectionMounted}
+	<MoveSectionDialog
+		bind:open={moveSectionOpen}
+		{task}
+		{mutator}
+		{belongs}
+		sections={projectSectionsCtx?.sections}
+	/>
+{/if}
+{#if decomposeMounted}
+	<DecomposeTaskDialog bind:open={decomposeOpen} {task} {mutator} />
+{/if}
+{#if templateEditorMounted}
+	<TemplateEditorDialog
+		bind:open={templateEditorOpen}
+		prefill={templateDraft}
+		onSave={saveTemplate}
+	/>
+{/if}
 
 <style>
 	.mobile-control {

@@ -7,6 +7,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import ru.tinyops.turboist.core.model.DayPart
+import ru.tinyops.turboist.core.model.PlanState
+import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.core.model.TaskStatus
 import ru.tinyops.turboist.core.network.Clearable
 import ru.tinyops.turboist.core.sync.write.TaskEdit
@@ -57,6 +59,12 @@ class TaskListPresenterTest {
             taskLocalId: Long,
             edit: TaskEdit,
         ) = record("edit $taskLocalId $edit")
+
+        override suspend fun duplicateTo(
+            taskLocalId: Long,
+            dueAt: Long,
+            dueHasTime: Boolean,
+        ) = record("duplicateTo $taskLocalId $dueAt $dueHasTime")
     }
 
     /** A sync engine that counts requests and can be held open mid-cycle. */
@@ -124,6 +132,59 @@ class TaskListPresenterTest {
         }
 
     @Test
+    fun `a completion the Today lock refuses is explained as finished work, not as scheduling`() =
+        runTest {
+            actions.refuseWith = WriteRefused.TodayLocked(untilMillis = 0L)
+            val presenter = TaskListPresenter(backgroundScope, sections, actions, sync)
+            val heard = mutableListOf<TaskListMessage>()
+            backgroundScope.launch { presenter.messages.collect { heard += it } }
+            runCurrent()
+
+            presenter.toggleComplete(task(1))
+            runCurrent()
+
+            assertContentEquals(listOf(TaskListMessage.TODAY_LOCKED_COMPLETE), heard)
+        }
+
+    @Test
+    fun `reopening a task the Today lock refuses keeps the scheduling sentence`() =
+        runTest {
+            actions.refuseWith = WriteRefused.TodayLocked(untilMillis = 0L)
+            val presenter = TaskListPresenter(backgroundScope, sections, actions, sync)
+            val heard = mutableListOf<TaskListMessage>()
+            backgroundScope.launch { presenter.messages.collect { heard += it } }
+            runCurrent()
+
+            presenter.toggleComplete(task(1, status = TaskStatus.COMPLETED))
+            runCurrent()
+
+            assertContentEquals(listOf(TaskListMessage.TODAY_LOCKED), heard)
+        }
+
+    @Test
+    fun `a spent planning budget is explained as the budget it was`() =
+        runTest {
+            val presenter = TaskListPresenter(backgroundScope, sections, actions, sync)
+            val heard = mutableListOf<TaskListMessage>()
+            backgroundScope.launch { presenter.messages.collect { heard += it } }
+            runCurrent()
+
+            actions.refuseWith = WriteRefused.PlanLimitReached(PlanState.BACKLOG, limit = 30)
+            presenter.park(task(1))
+            runCurrent()
+
+            actions.refuseWith = WriteRefused.PlanLimitReached(PlanState.WEEK, limit = 7)
+            presenter.planForWeek(task(2))
+            runCurrent()
+
+            assertContentEquals(
+                listOf(TaskListMessage.BACKLOG_LIMIT_REACHED, TaskListMessage.WEEK_LIMIT_REACHED),
+                heard,
+                "the week and the backlog are two budgets, and one sentence for both would mislead",
+            )
+        }
+
+    @Test
     fun `any other refusal, and any failure, says only that the change did not happen`() =
         runTest {
             val presenter = TaskListPresenter(backgroundScope, sections, actions, sync)
@@ -174,6 +235,27 @@ class TaskListPresenterTest {
         }
 
     @Test
+    fun `duplicating to a day copies the task onto it, keeping the time of day`() =
+        runTest {
+            val presenter = TaskListPresenter(backgroundScope, sections, actions, sync)
+            val zone = ZoneId.of("Europe/Moscow")
+            val today = LocalDate.of(2026, 3, 12)
+            val dueToday = today.atTime(18, 30).atZone(zone).toInstant().toEpochMilli()
+            val tomorrow = today.plusDays(1)
+
+            presenter.duplicateToDay(task(1, dueAt = dueToday, dueHasTime = true), tomorrow, zone)
+            presenter.duplicateToDay(task(2), tomorrow, zone)
+            runCurrent()
+
+            val evening = tomorrow.atTime(18, 30).atZone(zone).toInstant().toEpochMilli()
+            val midnight = tomorrow.atStartOfDay(zone).toInstant().toEpochMilli()
+            assertContentEquals(
+                listOf("duplicateTo 1 $evening true", "duplicateTo 2 $midnight false"),
+                actions.calls,
+            )
+        }
+
+    @Test
     fun `dropping a task onto another phase moves it there, and onto its own phase does nothing`() =
         runTest {
             val presenter = TaskListPresenter(backgroundScope, sections, actions, sync)
@@ -183,6 +265,32 @@ class TaskListPresenterTest {
             runCurrent()
 
             assertContentEquals(listOf("edit 1 ${TaskEdit(dayPart = DayPart.EVENING)}"), actions.calls)
+        }
+
+    @Test
+    fun `carrying a parent to another phase takes its open subtasks along, wherever they are listed`() =
+        runTest {
+            val presenter = TaskListPresenter(backgroundScope, sections, actions, sync)
+            backgroundScope.launch { presenter.state.collect {} }
+            val parent = task(1, dayPart = DayPart.MORNING)
+            val sameBlock = task(2, parentLocalId = 1, dayPart = DayPart.MORNING)
+            val otherBlock = task(3, parentLocalId = 2, dayPart = DayPart.AFTERNOON)
+            val alreadyThere = task(4, parentLocalId = 1, dayPart = DayPart.EVENING)
+            val done = task(5, parentLocalId = 1, dayPart = DayPart.MORNING, status = TaskStatus.COMPLETED)
+            val stranger = task(6, dayPart = DayPart.MORNING)
+            sections.value =
+                listOf(
+                    phaseSection(DayPart.MORNING, parent, sameBlock, done, stranger),
+                    phaseSection(DayPart.AFTERNOON, otherBlock),
+                    phaseSection(DayPart.EVENING, alreadyThere),
+                )
+            runCurrent()
+
+            presenter.moveToDayPart(parent, DayPart.EVENING)
+            runCurrent()
+
+            val evening = TaskEdit(dayPart = DayPart.EVENING)
+            assertEquals(setOf("edit 1 $evening", "edit 2 $evening", "edit 3 $evening"), actions.calls.toSet())
         }
 
     @Test
@@ -259,4 +367,32 @@ class TaskListPresenterTest {
             assertFalse(presenter.state.value.selectionMode)
             assertEquals(emptySet(), presenter.state.value.selected)
         }
+
+    @Test
+    fun `selection can start with nothing picked and fills as rows are tapped`() =
+        runTest {
+            val sections = MutableStateFlow(emptyList<TaskListSection>())
+            val presenter = TaskListPresenter(backgroundScope, sections, actions, sync)
+            backgroundScope.launch { presenter.state.collect {} }
+            sections.value = listOf(plainSection("all", listOf(task(1), task(2)), emptyMap()))
+            runCurrent()
+
+            presenter.beginSelection()
+            runCurrent()
+            assertTrue(presenter.state.value.selectionMode)
+            assertEquals(emptySet(), presenter.state.value.selected)
+
+            presenter.toggleSelection(2)
+            runCurrent()
+            assertEquals(setOf(2L), presenter.state.value.selected)
+        }
+
+    private fun phaseSection(
+        part: DayPart,
+        vararg tasks: Task,
+    ) = TaskListSection(
+        key = "phase-" + part.name,
+        heading = SectionHeading.Phase(part, active = false),
+        rows = taskListRows(tasks.toList(), emptyMap()),
+    )
 }

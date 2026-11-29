@@ -171,11 +171,14 @@ class ProjectBoardPresenter(
 
     /** Ticks a task off, or puts it back, depending on where it stands now. */
     fun toggleComplete(task: Task) {
-        queue {
-            if (task.status == TaskStatus.COMPLETED) {
-                taskActions.uncomplete(task.localId)
-            } else {
+        val completing = task.status != TaskStatus.COMPLETED
+        queue(
+            locked = if (completing) ProjectMessage.TodayLockedCompletion else ProjectMessage.TodayLocked,
+        ) {
+            if (completing) {
                 taskActions.complete(task.localId)
+            } else {
+                taskActions.uncomplete(task.localId)
             }
         }
     }
@@ -313,6 +316,8 @@ class ProjectBoardPresenter(
 
     fun setPrivate(isPrivate: Boolean) = edit(ProjectEdit(isPrivate = isPrivate))
 
+    fun setTodayLockExempt(exempt: Boolean) = edit(ProjectEdit(todayLockExempt = exempt))
+
     /** Finishes, reopens, abandons, files away or brings back the project. */
     fun setStatus(action: ProjectStatusAction) {
         val projectLocalId = state.value.project?.localId ?: return
@@ -355,8 +360,11 @@ class ProjectBoardPresenter(
             TaskDestination.InSection(sectionLocalId)
         }
 
-    private fun queue(write: suspend () -> Unit) {
-        scope.launch { outgoing.reporting(write) }
+    private fun queue(
+        locked: ProjectMessage = ProjectMessage.TodayLocked,
+        write: suspend () -> Unit,
+    ) {
+        scope.launch { outgoing.reporting(locked, write) }
     }
 
     private companion object {

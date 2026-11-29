@@ -8,10 +8,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import ru.tinyops.turboist.core.model.diagnostics.Faults
 import ru.tinyops.turboist.core.network.dto.PasskeyDto
+import ru.tinyops.turboist.core.network.isRoutineFailure
 import ru.tinyops.turboist.nativeapp.auth.passkey.PasskeyAuthenticator
 import ru.tinyops.turboist.nativeapp.auth.passkey.PasskeyProblem
 import ru.tinyops.turboist.nativeapp.auth.passkey.PasskeyRegistry
+import ru.tinyops.turboist.nativeapp.auth.passkey.faultSeverity
+import ru.tinyops.turboist.nativeapp.auth.passkey.isFault
+import ru.tinyops.turboist.nativeapp.auth.passkey.passkeyDomErrorName
 import ru.tinyops.turboist.nativeapp.auth.passkey.passkeyProblemOf
 import javax.inject.Inject
 
@@ -71,6 +76,7 @@ class PasskeysViewModel
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
+                        if (!e.isRoutineFailure) Faults.report("account", "Listing passkeys failed unexpectedly", e)
                         mutable.value.copy(loading = false, unreachable = true, problem = passkeyProblemOf(e))
                     }
             }
@@ -139,7 +145,18 @@ class PasskeysViewModel
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    mutable.value = mutable.value.copy(problem = passkeyProblemOf(e))
+                    val problem = passkeyProblemOf(e)
+                    if (problem.isFault) {
+                        val tags = passkeyDomErrorName(e)?.let { mapOf("dom_error" to it) }.orEmpty()
+                        Faults.report(
+                            "account",
+                            "A passkey ceremony failed",
+                            e,
+                            severity = problem.faultSeverity,
+                            tags = tags,
+                        )
+                    }
+                    mutable.value = mutable.value.copy(problem = problem)
                 } finally {
                     mutable.value = mutable.value.copy(busy = false, awaitingDevice = false)
                 }

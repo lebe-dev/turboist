@@ -61,7 +61,14 @@ lint: format
 ensure-frontend-build:
     @[ -d frontend/build ] || { mkdir -p frontend/build && touch frontend/build/.placeholder; }
 
-test name="": ensure-frontend-build
+# Every automated test suite: the web client (backend + frontend) and the native Android client.
+test: test-web test-android
+
+# Web client: Go tests and Vitest.
+test-web: test-backend test-frontend
+
+# Focused Go tests with `just test-backend <name>`; no name runs them all.
+test-backend name="": ensure-frontend-build
     go test -run "{{ name }}" ./...
 
 test-frontend name="":
@@ -70,7 +77,8 @@ test-frontend name="":
 frontend-test-watch:
     cd frontend && yarn vitest
 
-test-all: test && test-frontend android-native-test
+# Kept as an alias of `test`, which already runs every suite.
+test-all: test
 
 # --- Coverage ---
 coverage: ensure-frontend-build
@@ -138,10 +146,10 @@ init-dev:
     fi
 
 # --- Mobile (Capacitor) ---
-# Rebuild the SPA bundle and copy it into the native iOS + Android projects.
+# Rebuild the SPA bundle and copy it into the iOS project.
 # Run after every web change before building a native app.
 cap-sync:
-    cd frontend && yarn build && yarn cap sync
+    cd frontend && yarn build && yarn cap sync ios
 
 # Same as cap-sync, but stamps frontend/package.json's version with the current
 # VERSION + short git commit hash (e.g. "1.14.0-dev+a1b2c3d") before building, so
@@ -163,9 +171,9 @@ cap-sync-versioned:
     trap 'mv -f package.json.stamp-backup package.json' EXIT
     perl -pi -e 's/"version": "[^"]*"/"version": "{{ mobileVersion }}"/' package.json
     yarn build
-    yarn cap sync
+    yarn cap sync ios
 
-# Full mobile refresh (web bundle + native sync of both platforms).
+# Full mobile refresh (web bundle + iOS sync).
 mobile: cap-sync
 
 # iOS: rebuild web, sync, open the project in Xcode. Capacitor 8 uses Swift
@@ -277,90 +285,18 @@ build-ipa: cap-sync-versioned
     (cd "$STAGE" && zip -qry "$IPA" Payload)
     echo "==> done: $IPA ($(du -h "$IPA" | cut -f1))"
 
-# Android: rebuild web, sync, open the project in Android Studio. Requires
-# ANDROID_HOME + an installed SDK to build.
-android-build: cap-sync
-    cd frontend && yarn cap open android
-
-# Android: rebuild web, sync Android, run on an emulator/device.
-android-run:
-    cd frontend && yarn build && yarn cap sync android && yarn cap run android
-
-# Android: build a Debug APK and deploy it onto a connected device.
-# Rebuilds the web bundle, syncs it into the native project, assembles a Debug APK
-# (auto-signed with Gradle's debug keystore — no dev team/keystore needed), then
-# installs and launches it over adb.
-#
-# The SDK is found via ANDROID_SDK_ROOT/ANDROID_HOME, else common install paths
-# (Homebrew android-commandlinetools, ~/Library/Android/sdk). The target device is
-# picked with fzf (showing manufacturer/model/Android version, not just the serial);
-# override with ANDROID_DEVICE_ID=<serial> (from `adb devices`) to skip the picker.
-androidDeviceId := env_var_or_default("ANDROID_DEVICE_ID", "")
-deploy-android: cap-sync-versioned
-    #!/usr/bin/env bash
-    set -euo pipefail
-    # Locate the Android SDK.
-    SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-    if [ -z "$SDK" ]; then
-        for c in /opt/homebrew/share/android-commandlinetools "$HOME/Library/Android/sdk"; do
-            [ -d "$c/platform-tools" ] && { SDK="$c"; break; }
-        done
-    fi
-    if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
-        echo "error: Android SDK not found. Set ANDROID_SDK_ROOT, or install the SDK." >&2
-        echo "  brew install --cask android-commandlinetools android-platform-tools" >&2
-        exit 1
-    fi
-    export ANDROID_SDK_ROOT="$SDK" ANDROID_HOME="$SDK"
-    ADB="$(command -v adb || echo "$SDK/platform-tools/adb")"
-    # Pick the target device.
-    DEVICE="{{ androidDeviceId }}"
-    if [ -z "$DEVICE" ]; then
-        # Portable (bash 3.2, no mapfile): collect authorized serials into a string.
-        devs=$("$ADB" devices | awk 'NR>1 && $2=="device" {print $1}')
-        count=$(printf '%s\n' "$devs" | grep -c . || true)
-        if [ "$count" -eq 0 ]; then
-            echo "error: no authorized Android device found." >&2
-            echo "  Enable USB debugging and accept the 'Allow USB debugging?' prompt, then: adb devices" >&2
-            exit 1
-        fi
-        if ! command -v fzf >/dev/null 2>&1; then
-            echo "error: fzf is required to pick a device (brew install fzf), or set ANDROID_DEVICE_ID to one of:" >&2
-            printf '%s\n' "$devs" | sed 's/^/  /' >&2
-            exit 1
-        fi
-        # Build "serial<TAB>manufacturer model (Android version, device|emulator)" rows,
-        # then show only the label column in fzf while keeping the serial to extract.
-        rows=""
-        while IFS= read -r s; do
-            [ -z "$s" ] && continue
-            model=$("$ADB" -s "$s" shell getprop ro.product.model 2>/dev/null | tr -d '\r')
-            manuf=$("$ADB" -s "$s" shell getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
-            ver=$("$ADB" -s "$s" shell getprop ro.build.version.release 2>/dev/null | tr -d '\r')
-            kind="device"
-            case "$s" in emulator-*) kind="emulator" ;; esac
-            rows="${rows}${s}\t${manuf} ${model} (Android ${ver}, ${kind}) [${s}]\n"
-        done <<< "$devs"
-        sel=$(printf '%b' "$rows" | fzf --with-nth=2 --delimiter='\t' --select-1 \
-            --prompt="Android device> " --height=~40% --reverse)
-        [ -z "$sel" ] && { echo "error: no device selected" >&2; exit 1; }
-        DEVICE=$(printf '%s' "$sel" | cut -f1)
-    fi
-    echo "==> deploying to device $DEVICE (sdk $SDK)"
-    cd frontend/android
-    ./gradlew assembleDebug
-    APK="app/build/outputs/apk/debug/app-debug.apk"
-    echo "==> installing $APK"
-    "$ADB" -s "$DEVICE" install -r "$APK"
-    echo "==> launching"
-    "$ADB" -s "$DEVICE" shell am start -n ru.tinyops.turboist/.MainActivity
-
 # --- Native Android client ---
-# `android-native/` is a Gradle build of its own, entirely separate from the
-# Capacitor shell in `frontend/android/`. It shares the repo-root VERSION file.
+# `android-native/` is a Gradle build of its own, with nothing from the web bundle
+# in it. It shares the repo-root VERSION file.
 #
-# `android-native-test` and `android-lint` are part of `test-all` and
-# `lint`, so an Android SDK (found via ANDROID_SDK_ROOT/ANDROID_HOME, or a
+# The Android recipes find the SDK via ANDROID_SDK_ROOT/ANDROID_HOME, else common
+# install paths (Homebrew android-commandlinetools, ~/Library/Android/sdk), and pick
+# the target device with fzf; ANDROID_DEVICE_ID=<serial> (from `adb devices`) skips
+# the picker.
+androidDeviceId := env_var_or_default("ANDROID_DEVICE_ID", "")
+
+#
+# `test-android` and `android-lint` are part of `test` and `lint`, so an Android SDK (found via ANDROID_SDK_ROOT/ANDROID_HOME, or a
 # standard install path) and a JDK are needed to run either of those aggregates
 # — and therefore to run `build-image`, which is gated on them.
 
@@ -371,7 +307,7 @@ android-native-build:
 # The build-logic tests run first: they pin the rules that turn the repo-root
 # VERSION into the app's versionName and versionCode.
 # Run the native Android client's JVM unit tests.
-android-native-test:
+test-android:
     cd android-native && ./gradlew --console=plain -p buildSrc test
     cd android-native && ./gradlew --console=plain test
 
@@ -390,6 +326,19 @@ android-detekt-baseline:
 # Rewrite the native Android client's Kotlin sources to the ktlint style.
 android-native-format:
     cd android-native && ./gradlew --console=plain ktlintFormat
+
+# Needs an attached device or emulator on API 33+, a Go toolchain and python3. It
+# drives a suffixed build against a throwaway local server, so the app already on
+# the device is left alone. The result is committed.
+# Regenerate the native Android client's baseline and startup profiles.
+android-native-baseline-profile:
+    scripts/android-native-macro.sh profile
+
+# Only a physical device gives numbers worth comparing; ANDROID_DEVICE_ID picks one
+# when several are attached.
+# Measure the native Android client's cold start, memory and scrolling.
+android-native-benchmark:
+    scripts/android-native-macro.sh benchmark
 
 # The bundle carries the repository VERSION as its version name plus the commit
 # it was built from, so a report from a tester names the exact code that produced
@@ -454,7 +403,7 @@ android-native-release:
     echo "==> done"
     echo "    bundle:  $OUT/turboist-$STAMPED.aab"
     echo "    mapping: $OUT/turboist-$STAMPED-mapping.txt"
-    echo "    upload both to the internal testing track (see docs/mobile.md)"
+    echo "    upload both to the internal testing track (see docs/android/README.md)"
 
 # It starts an instance configured as a relying party, serves the association
 # file from deploy/well-known, and compares both ceremonies with the recordings
@@ -463,8 +412,6 @@ android-native-release:
 android-native-passkey-preflight port="18099":
     ./scripts/passkey-preflight.sh {{ port }}
 
-# The SDK is located exactly like deploy-android does; the target device is
-# picked with fzf, or set ANDROID_DEVICE_ID=<serial> to skip the picker.
 # Build, install and launch the native Android client on a device or emulator.
 android-native-run:
     #!/usr/bin/env bash
@@ -522,6 +469,13 @@ android-native-run:
     APK="app/build/outputs/apk/debug/app-debug.apk"
     echo "==> installing $APK on $DEVICE"
     "$ADB" -s "$DEVICE" install -r "$APK"
+    # adb installs the APK alone, without the profile Gradle or a store would hand
+    # the platform, so nothing is compiled ahead of time and the first scrolls of
+    # every launch run through the interpreter. Compile all of it now instead: a
+    # few seconds here buys a build that is smooth from its first frame.
+    echo "==> compiling the app ahead of time"
+    "$ADB" -s "$DEVICE" shell cmd package compile -m speed -f ru.tinyops.turboist.native >/dev/null \
+        || echo "note: ahead-of-time compilation failed; the first scrolls may stutter" >&2
     echo "==> launching"
     "$ADB" -s "$DEVICE" shell am start -n ru.tinyops.turboist.native/ru.tinyops.turboist.nativeapp.MainActivity
 
@@ -662,6 +616,13 @@ android-native-deploy variant="debug":
         exit 1
     fi
     printf '%s\n' "$out"
+    # adb installs the APK alone, without the profile Gradle or a store would hand
+    # the platform, so nothing is compiled ahead of time and the first scrolls of
+    # every launch run through the interpreter. Compile all of it now instead: a
+    # few seconds here buys a build that is smooth from its first frame.
+    echo "==> compiling the app ahead of time"
+    "$ADB" -s "$DEVICE" shell cmd package compile -m speed -f ru.tinyops.turboist.native >/dev/null \
+        || echo "note: ahead-of-time compilation failed; the first scrolls may stutter" >&2
 
     echo "==> done"
     echo "    installed the $VARIANT build on $DEVICE"
@@ -803,7 +764,7 @@ android-native-e2e:
     echo "==> running the on-device suite"
     cd "$ROOT/android-native"
     set +e
-    ANDROID_SERIAL="$DEVICE" ./gradlew --console=plain :app:connectedDebugAndroidTest \
+    ANDROID_SERIAL="$DEVICE" ./gradlew --console=plain :app:connectedDebugAndroidTest -Pturboist.debuggable=true \
         "-Pandroid.testInstrumentationRunnerArguments.turboistAppBaseUrl=http://$APP_HOST:$PORT" \
         "-Pandroid.testInstrumentationRunnerArguments.turboistControlBaseUrl=http://127.0.0.1:$PORT" \
         "-Pandroid.testInstrumentationRunnerArguments.turboistUsername={{ e2eUser }}" \
@@ -820,6 +781,58 @@ android-native-e2e:
         exit "$STATUS"
     fi
     echo "==> done"
+
+# --- Desktop (macOS arm64) ---
+# The desktop app is the Tauri shell in frontend/src-tauri plus the Swift Share
+# extension in frontend/src-tauri/macos. It builds only for arm64 macOS, so these
+# recipes stay separate from `test` and `lint`, which must keep working on any
+# machine.
+#
+# A local build signs the app and the extension with a code signing identity from
+# the login keychain. A sandboxed App Group cannot be signed ad-hoc, so the build
+# stops early when no identity is installed. Override the choice with
+# TURBOIST_DESKTOP_SIGN_IDENTITY.
+
+# Start a disposable HTTPS instance and run the Tauri window against it.
+desktop-dev:
+    frontend/src-tauri/scripts/desktop-dev.sh
+
+# Run the desktop shell with the Tauri dev server.
+run-desktop:
+    frontend/src-tauri/scripts/desktop-dev.sh
+
+# Desktop tests: scoped Vitest, the full web suite, cargo test and XCTest.
+desktop-test:
+    cd frontend && yarn test:desktop
+    just test-frontend
+    cd frontend/src-tauri && cargo test
+    cd frontend/src-tauri/macos && swift test --scratch-path ../target/swift
+
+# Desktop checks without fixes: svelte-check, rustfmt, clippy, swift-format.
+desktop-lint:
+    cd frontend && yarn run check
+    cd frontend/src-tauri && cargo fmt --check
+    cd frontend/src-tauri && cargo clippy --all-targets -- -D warnings
+    frontend/src-tauri/scripts/lint-swift.sh
+
+# Build a local arm64 .app with the signed .appex and verify it. No publishing.
+desktop-build:
+    frontend/src-tauri/scripts/desktop-build.sh
+
+# Runs the desktop checks first. Needs Developer ID, profile and notarization
+# inputs; a missing one stops the command before it builds. Publishing stays a
+# separate action.
+# Build, sign, notarize, staple and verify the release .dmg.
+desktop-release:
+    frontend/src-tauri/scripts/release-preflight.sh
+    just desktop-lint
+    just desktop-test
+    frontend/src-tauri/scripts/desktop-build.sh --release
+
+alias test-desktop := desktop-test
+alias lint-desktop := desktop-lint
+alias build-desktop := desktop-build
+alias release-desktop := desktop-release
 
 # --- Development Environment ---
 start-env: stop-env

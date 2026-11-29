@@ -24,11 +24,13 @@ type Handlers struct {
 	Troiki          *TroikiHandler
 	TaskRelations   *TaskRelationHandler
 	Tasks           *TaskHandler
+	LinkPreview     *LinkPreviewHandler
 	Search          *SearchHandler
 	Meta            *MetaHandler
 	State           *StateHandler
 	Settings        *SettingsHandler
 	Harpoon         *HarpoonHandler
+	TodayLock       *TodayLockHandler
 	AppSettings     *AppSettingsHandler
 	InboxProcessing *InboxProcessingHandler
 	Sync            *SyncHandler
@@ -69,11 +71,13 @@ func Mount(app *fiber.App, deps httpapi.Deps, h Handlers) fiber.Router {
 	h.Troiki.Register(api)
 	h.TaskRelations.Register(api)
 	h.Tasks.Register(api)
+	h.LinkPreview.Register(api)
 	h.Search.Register(api)
 	h.Meta.Register(api)
 	h.State.Register(api)
 	h.Settings.Register(api)
 	h.Harpoon.Register(api)
+	h.TodayLock.Register(api)
 	h.AppSettings.Register(api)
 	h.InboxProcessing.Register(api)
 	h.Sync.Register(api.Group("/sync"))

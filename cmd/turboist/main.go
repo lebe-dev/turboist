@@ -24,6 +24,7 @@ import (
 	calendarsvc "github.com/lebe-dev/turboist/internal/service/calendar"
 	"github.com/lebe-dev/turboist/internal/service/events"
 	"github.com/lebe-dev/turboist/internal/service/inboxproc"
+	"github.com/lebe-dev/turboist/internal/service/linktitle"
 	passkeysvc "github.com/lebe-dev/turboist/internal/service/passkey"
 	totpsvc "github.com/lebe-dev/turboist/internal/service/totp"
 	"golang.org/x/time/rate"
@@ -110,6 +111,7 @@ func main() {
 	webauthnRepo := repo.NewWebAuthnRepo(sqlDB)
 	changeLogRepo := repo.NewChangeLogRepo(sqlDB)
 	inboxProcRepo := repo.NewInboxProcessingRepo(sqlDB, tlabels)
+	linkTitleQueue := repo.NewLinkTitleQueueRepo(sqlDB)
 
 	// auth
 	jwtIssuer := auth.NewJWTIssuer([]byte(env.JWTSecret))
@@ -119,10 +121,12 @@ func main() {
 	// services
 	pinSvc := service.NewPinService(taskRepo, projectRepo, userRepo)
 	autoLabelsSvc := service.NewAutoLabelsService(labelRepo, appSettingsRepo)
-	taskSvc := service.NewTaskService(taskRepo, projectRepo, tlabels, autoLabelsSvc)
-	completeSvc := service.NewCompleteServiceWithLoc(taskRepo, projectRepo, userRepo, trelations, cfg.Location)
+	todayLockSvc := service.NewTodayLockService(userRepo, taskRepo, cfg.Location)
+	taskSvc := service.NewTaskService(taskRepo, projectRepo, tlabels, autoLabelsSvc).WithTodayLock(todayLockSvc)
+	completeSvc := service.NewCompleteServiceWithLoc(taskRepo, projectRepo, userRepo, trelations, cfg.Location).
+		WithTodayLock(todayLockSvc)
 	relationSvc := service.NewRelationService(taskRepo, trelations)
-	moveSvc := service.NewMoveService(taskRepo, projectRepo)
+	moveSvc := service.NewMoveService(taskRepo, projectRepo).WithTodayLock(todayLockSvc)
 	groupSvc := service.NewGroupService(taskSvc, moveSvc, taskRepo, tlabels)
 	planSvc := service.NewPlanService(taskRepo, ctxRepo, cfg.Weekly.Limit, cfg.Backlog.Limit)
 	troikiSvc := service.NewTroikiService(taskRepo, projectRepo, userRepo)
@@ -202,6 +206,7 @@ func main() {
 		AppSettings: appSettingsRepo,
 		Users:       userRepo,
 		Move:        moveSvc,
+		TodayLock:   todayLockSvc,
 		Hub:         eventsHub,
 		Location:    cfg.Location,
 		Log:         log,
@@ -213,6 +218,27 @@ func main() {
 	} else {
 		log.Info("inbox processing disabled (INBOX_PROCESSING_ENABLED not set)")
 	}
+
+	// Link titles: a task created with a bare https:// link as its title gets
+	// the page's title. Always wired; the settings toggle decides whether it acts.
+	var linkRenderer linktitle.PageFetcher
+	if r := linktitle.NewRenderer(env.LinkTitles.RendererURL, env.LinkTitles.RendererTimeout); r != nil {
+		linkRenderer = r
+	}
+	// The worker may fall back to the renderer; the preview endpoint uses only
+	// the direct fetcher, so composing a link never discloses it to a third party.
+	linkDirect := linktitle.NewDirectFetcher()
+	linkTitles := linktitle.NewService(linktitle.Deps{
+		Queue:       linkTitleQueue,
+		Tasks:       taskRepo,
+		AppSettings: appSettingsRepo,
+		Users:       userRepo,
+		Hub:         eventsHub,
+		Log:         log,
+	}, linktitle.ChainFetcher{Direct: linkDirect, Renderer: linkRenderer})
+	taskSvc.WithCreatedHook(linkTitles)
+	go linkTitles.Run(cleanupCtx)
+	log.Info("link titles worker started", "renderer", linkRenderer != nil)
 
 	// HTTP app
 	deps := httpapi.Deps{
@@ -279,7 +305,7 @@ func main() {
 		Labels:        handlers.NewLabelHandler(labelRepo, projectRepo, taskRepo, cfg, env.BaseURL),
 		Templates:     handlers.NewTemplateHandler(templateRepo, templateSvc, env.BaseURL),
 		Sections:      handlers.NewSectionHandler(sectionRepo, projectRepo, taskRepo, taskSvc, env.BaseURL),
-		Projects:      handlers.NewProjectHandler(projectRepo, sectionRepo, taskRepo, taskSvc, labelRepo, ctxRepo, pinSvc, env.BaseURL),
+		Projects:      handlers.NewProjectHandler(projectRepo, sectionRepo, taskRepo, taskSvc, labelRepo, ctxRepo, pinSvc, env.BaseURL).WithLocation(cfg.Location),
 		Inbox:         handlers.NewInboxHandler(taskRepo, taskSvc, cfg, env.BaseURL),
 		TaskBulk:      handlers.NewTaskBulkHandler(completeSvc, moveSvc, groupSvc, taskSvc, env.BaseURL),
 		TaskViews:     handlers.NewTaskViewHandler(taskRepo, userRepo, troikiSvc, cfg, env.BaseURL),
@@ -287,15 +313,17 @@ func main() {
 		Troiki:        handlers.NewTroikiHandler(troikiSvc, env.BaseURL),
 		TaskRelations: handlers.NewTaskRelationHandler(relationSvc, env.BaseURL),
 		Tasks:         handlers.NewTaskHandler(taskRepo, projectRepo, taskSvc, env.BaseURL),
+		LinkPreview:   handlers.NewLinkPreviewHandler(appSettingsRepo, userRepo, linkDirect),
 		Search:        handlers.NewSearchHandler(searchRepo, env.BaseURL),
 		Meta: handlers.NewMetaHandler(cfg, totpSvc != nil, inboxProcessor.Enabled(), ctxRepo, projectRepo, labelRepo,
 			taskRepo, userRepo, appSettingsRepo, templateRepo, troikiSvc, harpoonSvc, env.BaseURL),
 		State:           handlers.NewStateHandler(userRepo),
 		Settings:        handlers.NewSettingsHandler(userRepo),
 		Harpoon:         handlers.NewHarpoonHandler(harpoonSvc),
-		AppSettings:     handlers.NewAppSettingsHandler(appSettingsRepo, labelRepo, projectRepo),
-		InboxProcessing: handlers.NewInboxProcessingHandler(inboxProcessor, inboxProcRepo, appSettingsRepo, env.BaseURL),
-		Sync:            handlers.NewSyncHandler(changeLogRepo, env.BaseURL),
+		TodayLock:       handlers.NewTodayLockHandler(todayLockSvc),
+		AppSettings:     handlers.NewAppSettingsHandler(appSettingsRepo, labelRepo, projectRepo, handlers.PlanLimitsOf(cfg)),
+		InboxProcessing: handlers.NewInboxProcessingHandler(inboxProcessor, inboxProcRepo, appSettingsRepo, env.BaseURL, handlers.PlanLimitsOf(cfg)),
+		Sync:            handlers.NewSyncHandler(changeLogRepo, env.BaseURL, handlers.PlanLimitsOf(cfg)),
 		APITokens:       handlers.NewAPITokensHandler(apiTokenRepo, []byte(env.APITokenSalt)),
 		Sessions:        handlers.NewSessionsHandler(sessionRepo),
 		Passkeys:        passkeysHandler,

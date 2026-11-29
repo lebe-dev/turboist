@@ -40,9 +40,23 @@ class ShareTargetTest {
             }
 
         assertEquals(
-            QuickAddRequest(title = "Kotlin coroutines guide", description = "https://example.test/guide"),
+            QuickAddRequest(
+                title = "Kotlin coroutines guide",
+                description = "https://example.test/guide",
+            ),
             intent.quickAddRequest(),
         )
+    }
+
+    @Test
+    fun `styled shared text is still read`() {
+        val intent =
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, android.text.SpannableString("buy milk"))
+            }
+
+        assertEquals("buy milk", intent.quickAddRequest()?.title)
     }
 
     @Test

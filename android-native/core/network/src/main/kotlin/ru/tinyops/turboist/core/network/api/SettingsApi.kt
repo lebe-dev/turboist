@@ -13,6 +13,7 @@ import ru.tinyops.turboist.core.network.dto.AppSettingsDto
 import ru.tinyops.turboist.core.network.dto.AutoLabelsRequest
 import ru.tinyops.turboist.core.network.dto.HarpoonDto
 import ru.tinyops.turboist.core.network.dto.HarpoonRefRequest
+import ru.tinyops.turboist.core.network.dto.LinkTitlesRequest
 import ru.tinyops.turboist.core.network.dto.PatchUserSettingsRequest
 import ru.tinyops.turboist.core.network.dto.ProjectSuggestionsRequest
 import ru.tinyops.turboist.core.network.dto.UserSettingsDto
@@ -24,7 +25,11 @@ import ru.tinyops.turboist.core.network.dto.UserSettingsDto
  * owners and different write paths and must never be merged; the interface state
  * is a third thing again — an opaque blob the server merges key by key, so a key
  * this build does not know about survives a write from this build untouched.
+ *
+ * One Retrofit method per server route, so the count follows the API surface
+ * rather than any design choice of this interface.
  */
+@Suppress("TooManyFunctions")
 interface SettingsApi {
     @GET("api/v1/settings")
     suspend fun userSettings(): UserSettingsDto
@@ -34,6 +39,16 @@ interface SettingsApi {
         @Body body: PatchUserSettingsRequest,
         @Header(ApiHeaders.IDEMPOTENCY_KEY) idempotencyKey: String? = null,
     ): Response<UserSettingsDto>
+
+    /**
+     * Turns on the Today focus lock until the next midnight in the server's
+     * timezone. Answers `{"lockedUntil": …}`; the replica learns the same end
+     * from the settings document on the next catch-up, so the answer is left raw.
+     */
+    @POST("api/v1/today/lock")
+    suspend fun lockToday(
+        @Header(ApiHeaders.IDEMPOTENCY_KEY) idempotencyKey: String? = null,
+    ): Response<JsonObject>
 
     @GET("api/v1/app-settings")
     suspend fun appSettings(): AppSettingsDto
@@ -49,6 +64,13 @@ interface SettingsApi {
     @PUT("api/v1/app-settings/project-suggestions")
     suspend fun putProjectSuggestions(
         @Body body: ProjectSuggestionsRequest,
+        @Header(ApiHeaders.IDEMPOTENCY_KEY) idempotencyKey: String? = null,
+    ): Response<AppSettingsDto>
+
+    /** Changes the link-title switch, default template and/or domain rules; omitted keys stay. */
+    @PUT("api/v1/app-settings/link-titles")
+    suspend fun putLinkTitles(
+        @Body body: LinkTitlesRequest,
         @Header(ApiHeaders.IDEMPOTENCY_KEY) idempotencyKey: String? = null,
     ): Response<AppSettingsDto>
 

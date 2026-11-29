@@ -47,6 +47,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.tinyops.turboist.core.model.DayPart
 import ru.tinyops.turboist.nativeapp.R
+import ru.tinyops.turboist.nativeapp.diagnostics.ErrorReporting
 import ru.tinyops.turboist.nativeapp.settings.DeletedRule
 import ru.tinyops.turboist.nativeapp.settings.RuleKind
 import ru.tinyops.turboist.nativeapp.settings.SettingsConfirmation
@@ -83,8 +84,19 @@ data class SettingsCallbacks(
     val onToggleRuleTarget: (Long) -> Unit = {},
     val onSaveRule: () -> Unit = {},
     val onCancelRule: () -> Unit = {},
+    val onSetLinkTitlesEnabled: (Boolean) -> Unit = {},
+    val onEditLinkTemplate: (String) -> Unit = {},
+    val onSaveLinkTemplate: () -> Unit = {},
+    val onStartNewLinkRule: () -> Unit = {},
+    val onEditLinkRule: (Int) -> Unit = {},
+    val onDeleteLinkRule: (Int) -> Unit = {},
+    val onSetLinkRuleDomain: (String) -> Unit = {},
+    val onSetLinkRuleTemplate: (String) -> Unit = {},
+    val onSaveLinkRule: () -> Unit = {},
+    val onCancelLinkRule: () -> Unit = {},
     val onSetTheme: (ThemeChoice) -> Unit = {},
     val onSetSyncOnMetered: (Boolean) -> Unit = {},
+    val onSetSendErrorReports: (Boolean) -> Unit = {},
     val onAsk: (SettingsConfirmation) -> Unit = {},
     val onCancelConfirmation: () -> Unit = {},
     val onConfirm: () -> Unit = {},
@@ -401,6 +413,11 @@ private fun settingsSearchEntries(): List<SettingsSearchEntry> {
                 R.string.settings_autoLabels_description,
             ),
             Triple(R.string.settings_projectSuggestions_heading, SettingsSection.RULES, null),
+            Triple(
+                R.string.settings_linkTitles_heading,
+                SettingsSection.RULES,
+                R.string.settings_linkTitles_description,
+            ),
             Triple(R.string.settings_weekly_heading, SettingsSection.RULES, R.string.settings_weekly_description),
             Triple(
                 R.string.settings_project_bugLabelsHeading,
@@ -425,6 +442,16 @@ private fun settingsSearchEntries(): List<SettingsSearchEntry> {
                 R.string.native_settings_syncOnMeteredDescription,
             ),
             Triple(R.string.offline_unsentTitle, SettingsSection.DEVICE, R.string.native_unsent_settingsDescription),
+            Triple(
+                R.string.native_labelSuggest_toggle,
+                SettingsSection.DEVICE,
+                R.string.native_labelSuggest_searchKeywords,
+            ),
+            Triple(
+                R.string.native_projectSuggest_toggle,
+                SettingsSection.DEVICE,
+                R.string.native_projectSuggest_searchKeywords,
+            ),
             Triple(R.string.native_settings_serverHeading, SettingsSection.DEVICE, null),
             Triple(
                 R.string.native_settings_changeServer,
@@ -440,7 +467,18 @@ private fun settingsSearchEntries(): List<SettingsSearchEntry> {
             Triple(R.string.legal_tos_title, SettingsSection.ABOUT, null),
             Triple(R.string.legal_privacy_title, SettingsSection.ABOUT, null),
         )
-    return catalog.map { (titleRes, section, descriptionRes) ->
+    val offered =
+        if (ErrorReporting.available) {
+            catalog +
+                Triple(
+                    R.string.native_settings_sendErrorReports,
+                    SettingsSection.DEVICE,
+                    R.string.native_settings_sendErrorReportsDescription,
+                )
+        } else {
+            catalog
+        }
+    return offered.map { (titleRes, section, descriptionRes) ->
         SettingsSearchEntry(
             title = stringResource(titleRes),
             section = section,

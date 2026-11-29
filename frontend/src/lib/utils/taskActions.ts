@@ -1,4 +1,4 @@
-import type { Label, Task, TaskInput, TaskMoveInput } from '$lib/api/types';
+import type { DayPart, Label, Task, TaskInput, TaskMoveInput } from '$lib/api/types';
 import { tasks as tasksApi } from '$lib/api/endpoints/tasks';
 import { getApiClient } from '$lib/api/client';
 import { ApiError } from '$lib/api/errors';
@@ -8,12 +8,20 @@ import { followUpStore } from '$lib/stores/followUp.svelte';
 import { configStore } from '$lib/stores/config.svelte';
 import { soundStore } from '$lib/stores/sound.svelte';
 import { labelsStore } from '$lib/stores/labels.svelte';
-import { isOverdue, dayStartUtcInTz, toIsoUtc } from '$lib/utils/format';
+import {
+	isOverdue,
+	dayStartUtcInTz,
+	toIsoUtc,
+	dayKeyInTz,
+	shiftDayKey,
+	parseIso,
+	timeKeyInTz
+} from '$lib/utils/format';
 import { nowStore } from '$lib/stores/now.svelte';
 import { toast } from 'svelte-sonner';
 import { get } from 'svelte/store';
 import { t } from '$lib/i18n';
-import { buildTree, type TaskNode } from '$lib/utils/taskTree';
+import { buildTree, descendantsToRepart, type TaskNode } from '$lib/utils/taskTree';
 
 function tr(key: string, values?: Record<string, string | number | Date>): string {
 	return get(t)(key, values ? { values } : undefined);
@@ -35,10 +43,27 @@ export function describeError(err: unknown, fallback: string): string {
 		// normally guards this before sending, so reaching here means a stale view —
 		// still worth a localized message rather than the backend's English one.
 		if (err.code === 'task_blocked') return tr('task.toast.blockedCannotComplete');
+		// A write the Today focus lock refused: it would have taken a task from a
+		// project that is not on Today (or from the inbox) into the day.
+		if (err.code === 'today_locked') return tr('task.toast.todayLocked');
 		return err.message || fallback;
 	}
 	if (err instanceof Error) return err.message;
 	return fallback;
+}
+
+/**
+ * The sentence for a failed completion.
+ *
+ * Same mapping as `describeError`, except for a write the Today focus lock refused:
+ * the scheduling refusal speaks of days and projects, while a refused completion
+ * is about the one thing the user just tried — while the lock runs, the day
+ * belongs to its projects, and only their work may be finished.
+ */
+export function describeCompleteError(err: unknown, fallback: string): string {
+	if (err instanceof ApiError && err.code === 'today_locked')
+		return tr('task.toast.todayLockedComplete');
+	return describeError(err, fallback);
 }
 
 /**
@@ -61,6 +86,8 @@ export interface ListMutator {
 	removeSubtree?: (id: number) => void;
 	insertAfter?: (id: number, task: Task) => void;
 	add?: (task: Task) => void;
+	// The tasks currently in the view; lets a write reach a task's subtasks.
+	all?: () => Task[];
 }
 
 /**
@@ -115,7 +142,8 @@ export async function toggleComplete(
 			: await tasksApi.uncomplete(client, task.id);
 		soundStore.playTaskStatus(updated.status === 'completed');
 		if (updated.status === 'completed' && removeWhenCompleted) mutator.remove(task.id);
-		else if (updated.status !== 'completed' && belongs && !belongs(updated)) mutator.remove(task.id);
+		else if (updated.status !== 'completed' && belongs && !belongs(updated))
+			mutator.remove(task.id);
 		else mutator.replace(updated);
 
 		if (wasOpen && updated.status === 'completed' && !updated.recurrenceRule) {
@@ -132,7 +160,11 @@ export async function toggleComplete(
 			followUpStore.push(updated, undoFn);
 		}
 	} catch (err) {
-		toast.error(describeError(err, tr('task.toast.failedUpdate')));
+		toast.error(
+			wasOpen
+				? describeCompleteError(err, tr('task.toast.failedUpdate'))
+				: describeError(err, tr('task.toast.failedUpdate'))
+		);
 	}
 }
 
@@ -153,7 +185,6 @@ export async function togglePin(task: Task, mutator: ListMutator): Promise<void>
 
 export async function deleteTask(task: Task, mutator: ListMutator): Promise<void> {
 	const client = getApiClient();
-	if (!confirm(tr('task.toast.confirmDelete', { title: task.title }))) return;
 	try {
 		await tasksApi.remove(client, task.id);
 		// The delete cascades down the whole subtree server-side, so the subtasks are
@@ -195,9 +226,30 @@ export async function updateTaskFields(
 	try {
 		const updated = await tasksApi.update(client, task.id, patch);
 		applyUpdate(updated, mutator, options.belongs);
+		if (patch.dayPart !== undefined) await repartSubtasks(task, patch.dayPart, mutator, tz);
 	} catch (err) {
 		toast.error(describeError(err, tr('task.toast.failedUpdate')));
 	}
+}
+
+// A task carried to another phase of the day takes its open subtasks with it.
+// An overdue subtask stays put: a new phase would leave it overdue all the same.
+async function repartSubtasks(
+	task: Task,
+	part: DayPart,
+	mutator: ListMutator,
+	tz: string | null
+): Promise<void> {
+	if (!mutator.all) return;
+	const client = getApiClient();
+	const moving = descendantsToRepart(mutator.all(), task.id, part).filter(
+		(sub) => !isOverdue(sub.dueAt, tz)
+	);
+	await Promise.all(
+		moving.map(async (sub) => {
+			mutator.replace(await tasksApi.update(client, sub.id, { dayPart: part }));
+		})
+	);
 }
 
 export async function moveToBacklog(
@@ -229,28 +281,76 @@ export async function removeFromBacklog(
 	const client = getApiClient();
 	try {
 		const updated = await tasksApi.plan(client, task.id, { state: 'none' });
-		applyUpdate(updated, mutator, options.belongs);
+		// Parked subtasks leave the backlog with their parent (service.PlanService.SetPlanState),
+		// so once the parent leaves this view its subtree leaves with it.
+		if (options.belongs && !options.belongs(updated)) removeWithSubtree(mutator, updated.id);
+		else mutator.replace(updated);
 		void refreshSidebarBundle().catch(() => {});
 	} catch (err) {
 		toast.error(describeError(err, tr('task.toast.failedRemoveFromBacklog')));
 	}
 }
 
-export async function duplicateTask(task: Task, mutator: ListMutator): Promise<void> {
+const TITLE_COUNTER = /^.+ \(\d+\)$/;
+
+/** True when the title ends in a counter like `Read a chapter (3)`. */
+export function hasTitleCounter(title: string): boolean {
+	return TITLE_COUNTER.test(title);
+}
+
+/**
+ * Due date for a copy placed on tomorrow: the start of tomorrow, or the same
+ * time of day when the source is timed.
+ */
+export function tomorrowDuplicateDue(
+	dueAt: string | null,
+	dueHasTime: boolean,
+	now: Date,
+	tz: string | null
+): { dueAt: string; dueHasTime: boolean } {
+	const start = dayStartUtcInTz(shiftDayKey(dayKeyInTz(now, tz), 1), tz);
+	const source = dueHasTime ? parseIso(dueAt) : null;
+	if (!source) return { dueAt: toIsoUtc(start), dueHasTime: false };
+	const [hours, minutes] = timeKeyInTz(source, tz).split(':').map(Number);
+	return {
+		dueAt: toIsoUtc(new Date(start.getTime() + (hours * 60 + minutes) * 60000)),
+		dueHasTime: true
+	};
+}
+
+export async function duplicateTask(
+	task: Task,
+	mutator: ListMutator,
+	options: { toTomorrow?: boolean; belongs?: (t: Task) => boolean } = {}
+): Promise<void> {
 	const client = getApiClient();
 	try {
-		const created = await tasksApi.duplicate(client, task.id);
-		// Insert the clone plus its cloned subtasks as a flat run so the tree
-		// view can nest them by parentId without waiting for a reload. Chain off
-		// each inserted id to preserve subtask order.
-		let afterId = task.id;
-		mutator.insertAfter?.(afterId, created);
-		afterId = created.id;
-		for (const sub of created.subtasks?.items ?? []) {
-			mutator.insertAfter?.(afterId, sub);
-			afterId = sub.id;
+		const due = options.toTomorrow
+			? tomorrowDuplicateDue(
+					task.dueAt,
+					task.dueHasTime,
+					nowStore.now,
+					configStore.value?.timezone ?? null
+				)
+			: undefined;
+		const created = await tasksApi.duplicate(client, task.id, due);
+		// A copy dated tomorrow may not belong in the list on screen; it shows up
+		// where it belongs on the next load.
+		if (!options.belongs || options.belongs(created)) {
+			// Insert the clone plus its cloned subtasks as a flat run so the tree
+			// view can nest them by parentId without waiting for a reload. Chain off
+			// each inserted id to preserve subtask order.
+			let afterId = task.id;
+			mutator.insertAfter?.(afterId, created);
+			afterId = created.id;
+			for (const sub of created.subtasks?.items ?? []) {
+				mutator.insertAfter?.(afterId, sub);
+				afterId = sub.id;
+			}
 		}
-		toast.success(tr('task.toast.duplicated'));
+		toast.success(
+			tr(options.toTomorrow ? 'task.toast.duplicatedTomorrow' : 'task.toast.duplicated')
+		);
 	} catch (err) {
 		toast.error(describeError(err, tr('task.toast.failedDuplicate')));
 	}
@@ -313,7 +413,11 @@ export async function moveTaskToProject(
 		sectionName?: string | null;
 	} = {}
 ): Promise<void> {
-	if (task.projectId === projectId && (options.sectionId === undefined || task.sectionId === (options.sectionId ?? null))) return;
+	if (
+		task.projectId === projectId &&
+		(options.sectionId === undefined || task.sectionId === (options.sectionId ?? null))
+	)
+		return;
 	const client = getApiClient();
 	const original = task;
 	try {
@@ -323,15 +427,22 @@ export async function moveTaskToProject(
 				: { contextId, projectId };
 		let updated = await tasksApi.move(client, task.id, moveInput);
 		// Moving into a completed project auto-completes the task — unless something
-		// still blocks it. Skipping the completion (rather than letting the 409 bubble)
-		// keeps the move itself, which already succeeded, instead of reporting the
-		// whole operation as failed.
-		const completedHere =
-			!!options.projectCompleted && updated.status !== 'completed' && !isBlocked(updated);
-		if (completedHere) {
-			updated = await tasksApi.complete(client, updated.id);
-		} else if (!!options.projectCompleted && isBlocked(updated)) {
+		// still blocks it, or the Today focus lock keeps its project out of the day.
+		// Skipping the completion (rather than letting the refusal bubble) keeps the
+		// move itself, which already succeeded, instead of reporting the whole
+		// operation as failed.
+		const wantsCompletion = !!options.projectCompleted && updated.status !== 'completed';
+		let completedHere = false;
+		if (wantsCompletion && isBlocked(updated)) {
 			toast.warning(tr('task.toast.blockedNotCompletedOnMove'));
+		} else if (wantsCompletion) {
+			try {
+				updated = await tasksApi.complete(client, updated.id);
+				completedHere = true;
+			} catch (err) {
+				if (!(err instanceof ApiError && err.code === 'today_locked')) throw err;
+				toast.warning(tr('task.toast.lockedNotCompletedOnMove'));
+			}
 		}
 		applyUpdate(updated, mutator, options.belongs);
 		const destination = options.projectName
@@ -358,9 +469,7 @@ export async function moveTaskToSection(
 	const original = task;
 	try {
 		const moveInput =
-			sectionId !== null
-				? { contextId, projectId, sectionId }
-				: { contextId, projectId };
+			sectionId !== null ? { contextId, projectId, sectionId } : { contextId, projectId };
 		const updated = await tasksApi.move(client, task.id, moveInput);
 		applyUpdate(updated, mutator, options.belongs);
 		const destination = options.projectName
@@ -454,7 +563,11 @@ export interface RootTaskJson extends TaskJson {
  * `knownLabels` supplies fresher label descriptions than the ones embedded in
  * the tasks, e.g. right after a label was edited.
  */
-export function taskToJson(task: Task, descendants: Task[], knownLabels: Label[] = []): RootTaskJson {
+export function taskToJson(
+	task: Task,
+	descendants: Task[],
+	knownLabels: Label[] = []
+): RootTaskJson {
 	const root = buildTree([task, ...descendants]).find((node) => node.task.id === task.id)!;
 	const known = new Map(knownLabels.map((label) => [label.id, label]));
 	const glossary = new Map<string, string>();
@@ -487,13 +600,15 @@ function compareNames(a: string, b: string): number {
 
 export async function copyTaskJson(task: Task): Promise<void> {
 	try {
-		const text = tasksApi.get(getApiClient(), task.id, { includeSubtasks: true }).then((current) =>
-			JSON.stringify(
-				taskToJson(current, current.subtasks?.items ?? [], labelsStore.items),
-				null,
-				2
-			)
-		);
+		const text = tasksApi
+			.get(getApiClient(), task.id, { includeSubtasks: true })
+			.then((current) =>
+				JSON.stringify(
+					taskToJson(current, current.subtasks?.items ?? [], labelsStore.items),
+					null,
+					2
+				)
+			);
 		if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
 			await navigator.clipboard.write([
 				new ClipboardItem({

@@ -7,7 +7,7 @@
   prefixed `native_`, which no generated name can take.
 -->
 <resources>
-    <string name="native_app_name" translatable="false">Turboist (Beta)</string>
+    <string name="native_app_name" translatable="false">Turboist</string>
 
     <!-- Shell chrome -->
     <string name="native_connecting">Connecting…</string>
@@ -137,6 +137,7 @@
     <string name="native_search_contextsTab">Contexts</string>
     <string name="native_search_openOnly">Open only</string>
     <string name="native_search_emptyDescription">Type at least 2 characters to search the tasks, projects, labels and contexts stored on this device.</string>
+    <string name="native_task_relationRecent">Recently opened</string>
     <string name="native_search_noMatches">Nothing matches</string>
     <string name="native_search_clearQuery">Clear the search</string>
     <string name="native_search_recent">Recent searches</string>
@@ -151,11 +152,36 @@
     <string name="native_quickAdd_discardBody">What you have filled in will be lost.</string>
     <string name="native_quickAdd_discardConfirm">Discard</string>
     <string name="native_quickAdd_discardKeep">Keep editing</string>
+    <string name="native_quickAdd_project">Project</string>
+    <string name="native_quickAdd_changeProject">Project: %1$s. Change</string>
+    <string name="native_quickAdd_due">Due</string>
+    <string name="native_quickAdd_noDue">No date</string>
+    <string name="native_quickAdd_pickDate">Date</string>
+    <string name="native_quickAdd_inboxNoDue">Inbox tasks have no date — pick a project first.</string>
+    <string name="native_quickAdd_todayPlan">In today\'s plan</string>
+    <string name="native_quickAdd_focusTitle">Focus until midnight</string>
+    <string name="native_quickAdd_focusBody">today only takes projects from the plan</string>
+    <string name="native_quickAdd_conflictTitle">“%1$s” is not in today\'s plan</string>
+    <string name="native_quickAdd_conflictBody">Until midnight, today only takes projects from the plan.</string>
+    <string name="native_quickAdd_conflictTomorrow">Tomorrow instead</string>
+    <string name="native_quickAdd_conflictPickProject">Project from the plan</string>
+    <string name="native_quickAdd_dueShifted">Moved to tomorrow: “%1$s” is not in today\'s plan.</string>
+    <string name="native_quickAdd_pickerFocus">Focus until midnight. Today takes projects from the plan; any other moves the date to tomorrow.</string>
+    <string name="native_quickAdd_otherProjects">Other projects</string>
+    <string name="native_quickAdd_notToday">→ tomorrow</string>
+    <string name="native_quickAdd_backToTask">Back to the task</string>
+    <string name="native_quickAdd_noDayPart">Time</string>
+    <string name="native_quickAdd_noLabels">Labels</string>
+    <string name="native_quickAdd_bug">File as a bug: bug labels and the highest priority</string>
 
     <!-- Projects and their boards. The web client rearranges a board by dragging,
          which a touch screen cannot offer unambiguously, so the wording here is
          about the two gestures this client offers instead. -->
+    <string name="native_todayLock_moveHint">Focus lock is on until midnight: a task dated today can only go to a project that already has work on Today or is always allowed there. Others will refuse it.</string>
+    <string name="native_today_completed">Completed today</string>
     <string name="native_project_finished">Completed</string>
+    <string name="native_project_todayLockExemptOn">Always allow on Today</string>
+    <string name="native_project_todayLockExemptOff">Stop allowing on Today</string>
     <string name="native_project_statusUnknown">Unknown status</string>
     <string name="native_project_pinLimit">You can pin only %1$d projects. Unpin one first.</string>
     <string name="native_project_troikiFull">That part of the daily plan already holds %1$d projects.</string>
@@ -251,8 +277,23 @@
     <string name="native_unsent_op_settingsPatch">Settings change</string>
     <string name="native_unsent_op_autoLabelRules">Automatic label rules</string>
     <string name="native_unsent_op_projectSuggestionRules">Project suggestion rules</string>
+    <string name="native_unsent_op_linkTitles">Link title settings</string>
     <string name="native_unsent_op_statePatch">Interface state change</string>
     <string name="native_unsent_op_troikiStart">Start the daily plan</string>
+    <string name="native_unsent_op_todayLock">Lock today to its projects</string>
+    <string name="native_task_bulkMovedTodayLocked">%1$s moved; %2$s kept out of today by the focus lock</string>
+    <string name="native_task_bulkCompletedTodayLocked">%1$s completed; %2$s left open — until midnight only today\'s projects can be finished</string>
+    <!-- A planning budget the installation sets. Saying what to do about it is
+         more use than the number itself, which is the server owner's choice. -->
+    <string name="native_task_weekFull">The week is full. Take something out of it first.</string>
+    <string name="native_task_backlogFull">The backlog is full. Take something out of it first.</string>
+    <string name="native_task_bulkParkedCapped">%1$s moved to the backlog; %2$s left out — the backlog is full</string>
+    <string name="native_task_bulkPlannedCapped">%1$s planned for the week; %2$s left out — the week is full</string>
+    <!-- The drag panel: the one floating card that says what a drop can mean. -->
+    <string name="native_task_dragPanel_hint">Drop on a task, then release on an action</string>
+    <string name="native_task_dragAction_nest">Subtask</string>
+    <string name="native_task_dragAction_depend">Depends on</string>
+    <string name="native_task_dragAction_detach">Lift out</string>
     <string name="native_unsent_op_troikiReset">Reset the daily plan</string>
     <string name="native_unsent_op_harpoonAttach">Add to the jump pair</string>
     <string name="native_unsent_op_harpoonDetach">Remove from the jump pair</string>
@@ -265,6 +306,9 @@
     <string name="native_settings_languageDeviceNote">This app follows your phone\'s language. On Android 13 and later you can pick a language for the app alone in the system settings. The choice above is what the web app uses.</string>
     <string name="native_settings_syncOnMetered">Sync on mobile data</string>
     <string name="native_settings_syncOnMeteredDescription">When this is off, background catch-ups wait for Wi-Fi. A refresh you ask for still runs on any connection.</string>
+    <string name="native_settings_diagnosticsHeading">Diagnostics</string>
+    <string name="native_settings_sendErrorReports">Send error reports to the developer</string>
+    <string name="native_settings_sendErrorReportsDescription">Crashes and failures are sent to the developer through Sentry, with the device model, the Android and app versions, and where in the code it happened. Task names, descriptions and your server address are never included.</string>
     <string name="native_settings_serverHeading">Server</string>
     <string name="native_settings_serverUnset">No server yet</string>
     <string name="native_settings_changeServer">Use a different server</string>
@@ -364,7 +408,10 @@
 
     <!-- The actions a row uncovers when it is swiped towards the start: short labels under each icon. -->
     <string name="native_swipe_backlog">Backlog</string>
-    <string name="native_swipe_select">Select</string>
+    <string name="native_swipe_duplicateTomorrow">Copy to tomorrow</string>
+
+    <!-- The top bar button that starts picking several tasks at once. -->
+    <string name="native_selection_begin">Select tasks</string>
 
     <!-- The label picker, folded down to the labels most likely to be wanted. -->
     <string name="native_labels_showAll">%1$d more</string>
@@ -381,4 +428,35 @@
     <string name="native_dayPartDrag_hint">Drop on a part of the day</string>
     <!-- Beside the finger while a carried task is over another part of the day; the value is that part's name. -->
     <string name="native_dayPartDrag_willMove">Move to %1$s</string>
+    <!-- On-device suggestions (labels and projects): the group in device settings. -->
+    <string name="native_labelSuggest_heading">Suggestions</string>
+    <string name="native_labelSuggest_toggle">Suggest labels</string>
+    <!-- The value is the model's download size, such as "165 MB". -->
+    <string name="native_labelSuggest_toggleDescription">Suggests labels for a task from your earlier tasks and the labels\' descriptions, on this phone. Downloads a %1$s model once.</string>
+    <!-- Words a settings search should find the switch by. -->
+    <string name="native_labelSuggest_searchKeywords">labels tags suggestions model AI</string>
+    <!-- The values are sizes, such as "40 MB" and "165 MB". -->
+    <string name="native_labelSuggest_downloading">Downloading the model: %1$s of %2$s</string>
+    <string name="native_labelSuggest_waiting">The download is paused</string>
+    <string name="native_labelSuggest_failedNetwork">The download was interrupted. It will carry on from where it stopped.</string>
+    <!-- The value is the model's size. -->
+    <string name="native_labelSuggest_failedStorage">Not enough free space for the model (%1$s)</string>
+    <string name="native_labelSuggest_failedCorrupt">The downloaded file was damaged and has been removed</string>
+    <string name="native_labelSuggest_retry">Try again</string>
+    <string name="native_labelSuggest_ready">Ready</string>
+    <!-- How much of the device's history suggestions have taken in so far. -->
+    <string name="native_labelSuggest_learned">Tasks learned from: %1$d of %2$d</string>
+    <string name="native_labelSuggest_delete">Delete the model</string>
+    <!-- The value is the model's size. -->
+    <string name="native_labelSuggest_deleteDescription">Frees %1$s and turns both kinds of suggestion off</string>
+    <!-- Over the suggested labels in the capture sheet and in the label picker. -->
+    <string name="native_labelSuggest_suggested">Suggested</string>
+    <!-- Spoken for a suggested label chip; the value is the label's name. -->
+    <string name="native_labelSuggest_add">Add label %1$s</string>
+    <!-- Project suggestions: the second switch of the suggestions group in device settings. -->
+    <string name="native_projectSuggest_toggle">Suggest projects</string>
+    <!-- The value is the model's download size, such as "165 MB". -->
+    <string name="native_projectSuggest_toggleDescription">Suggests a project for a task headed for the inbox, from where your earlier tasks went, on this phone. Uses the same %1$s model as label suggestions.</string>
+    <!-- Words a settings search should find the switch by. -->
+    <string name="native_projectSuggest_searchKeywords">projects suggestions inbox model AI</string>
 </resources>

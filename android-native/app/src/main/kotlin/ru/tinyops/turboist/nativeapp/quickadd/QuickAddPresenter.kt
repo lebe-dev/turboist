@@ -1,6 +1,9 @@
 package ru.tinyops.turboist.nativeapp.quickadd
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,17 +12,33 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ru.tinyops.turboist.core.model.DayPart
 import ru.tinyops.turboist.core.model.Label
+import ru.tinyops.turboist.core.model.LinkCleanup
 import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.Project
+import ru.tinyops.turboist.core.model.ProjectType
+import ru.tinyops.turboist.core.model.TodayLock
+import ru.tinyops.turboist.core.model.diagnostics.Faults
+import ru.tinyops.turboist.core.model.labelsuggest.LabelSuggestionRecipe
+import ru.tinyops.turboist.core.model.labelsuggest.ProjectSuggestionRecipe
 import ru.tinyops.turboist.core.sync.write.NewTask
 import ru.tinyops.turboist.core.sync.write.TaskDestination
 import ru.tinyops.turboist.core.sync.write.WriteRefused
 import ru.tinyops.turboist.nativeapp.labels.RecentLabels
+import ru.tinyops.turboist.nativeapp.labelsuggest.LabelSuggestions
+import ru.tinyops.turboist.nativeapp.labelsuggest.ProjectSuggestionRequest
+import ru.tinyops.turboist.nativeapp.labelsuggest.ProjectSuggestions
+import ru.tinyops.turboist.nativeapp.labelsuggest.SuggestionRequest
+import ru.tinyops.turboist.nativeapp.labelsuggest.SuggestionSurface
 import ru.tinyops.turboist.nativeapp.tasks.DayPartSchedule
 import java.time.Instant
 import java.time.LocalDate
@@ -33,10 +52,14 @@ import java.time.ZoneId
  * about the sheet needs no database.
  */
 interface QuickAddActions {
+    /**
+     * Writes [task] down and answers with the local id the replica holds it
+     * under, so a caller can point at what it has just created.
+     */
     suspend fun create(
         destination: TaskDestination,
         task: NewTask,
-    )
+    ): Long
 }
 
 /** Everything the capture sheet renders. */
@@ -51,13 +74,47 @@ data class QuickAddUiState(
     val recentProjects: List<Project> = emptyList(),
     /** Everything else the picker offers, with the recent ones lifted out. */
     val otherProjects: List<Project> = emptyList(),
-    /** Offered for the typed title, never applied. */
+    /**
+     * Offered for the typed title, never applied: first the ones a title rule
+     * names, then — while the draft is headed for the inbox and project
+     * suggestions are on — the ones the on-device model thinks it belongs in.
+     */
     val suggestedProjects: List<Project> = emptyList(),
+    /**
+     * The projects holding today's tasks, offered one tap away under the destination:
+     * when the sheet was opened from Today, and whenever the focus lock is on and
+     * the draft is dated today, since those are then the only places it can go.
+     */
+    val todayProjects: List<Project> = emptyList(),
+    /** True while the Today focus lock is on. */
+    val todayLockActive: Boolean = false,
+    /** The projects holding today's tasks, by local id: what the focus lock lets into the day. */
+    val todayPlanIds: Set<Long> = emptySet(),
+    /** The projects the focus lock lets today's work into: today's plan plus the projects marked as exempt. */
+    val lockAllowedIds: Set<Long> = emptySet(),
+    /** True while the Today focus lock would refuse the draft as it stands: dated today, outside today's projects. */
+    val todayLockConflict: Boolean = false,
+    /** True when choosing a project outside today's plan moved the draft's date from today to tomorrow. */
+    val dueShiftedByLock: Boolean = false,
     /** Will be attached on save unless taken off. */
     val autoLabels: List<String> = emptyList(),
     val knownLabels: List<Label> = emptyList(),
+    /** The labels the bug shortcut applies; the shortcut is hidden while this is empty. */
+    val bugLabelNames: List<String> = emptyList(),
+    /** True while every bug label is on the draft. */
+    val bugActive: Boolean = false,
     /** The labels this device applied lately, most recent first — what the label row leads with. */
     val recentLabelOrder: List<Long> = emptyList(),
+    /**
+     * Labels the on-device model thinks the title calls for, best first — offered,
+     * never applied. Empty unless suggestions are turned on.
+     */
+    val suggestedLabels: List<Label> = emptyList(),
+    /**
+     * The project the previous capture was filed into, offered one tap away beside the
+     * destination. `null` when there is none, or when it is already the destination.
+     */
+    val lastProject: Project? = null,
     /** The chosen project's title, or `null` while the draft is headed for the inbox. */
     val projectTitle: String? = null,
     /** True when closing the sheet would lose something the user put here. */
@@ -81,6 +138,12 @@ enum class QuickAddMessage {
 
     /** Nothing was written down, and the sheet still holds what was typed. */
     FAILED,
+
+    /**
+     * The Today focus lock kept the task out of the day; the sheet still holds
+     * what was typed, ready for another day or one of today's projects.
+     */
+    TODAY_LOCKED,
 }
 
 /**
@@ -97,7 +160,8 @@ enum class QuickAddMessage {
  * The installation's two title rules are both read here and they behave
  * differently on purpose: the labels a title earns are attached, and shown
  * beforehand so they can be taken off; the projects a title suggests are only
- * offered, and the task goes to the inbox unless somebody taps one.
+ * offered, and the task goes to the inbox unless somebody taps one. What the
+ * on-device model thinks of, labels and projects alike, is only ever offered.
  */
 class QuickAddPresenter(
     private val scope: CoroutineScope,
@@ -108,15 +172,68 @@ class QuickAddPresenter(
     private val recentLabels: RecentLabels = RecentLabels.None,
     private val now: () -> Instant = Instant::now,
     private val schedule: DayPartSchedule = DayPartSchedule.Default,
+    private val activity: ProjectActivity = ProjectActivity.None,
+    private val labelSuggestions: LabelSuggestions = LabelSuggestions.None,
+    private val projectSuggestions: ProjectSuggestions = ProjectSuggestions.None,
 ) {
     private val editing = MutableStateFlow(Editing())
+
+    /**
+     * The model's labels for the first line being typed and the place it is
+     * headed, asked once typing pauses. A newer question cancels the one in
+     * flight, so a slow answer never lands on top of a newer title.
+     */
+    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+    private val suggestedLabelIds: Flow<List<Long>> =
+        editing
+            .map { SuggestionAsk(it.visible, it.draft.titleLines.firstOrNull().orEmpty(), it.draft.projectLocalId) }
+            .distinctUntilChanged()
+            .debounce(SUGGESTION_PAUSE_MILLIS)
+            .mapLatest(::askForLabels)
+            // The sheet renders at once; suggestions join it when they have something to say.
+            .onStart { emit(emptyList()) }
+
+    /**
+     * The model's projects for the first line, asked only while the draft is
+     * headed for the inbox: a project the user already chose is their decision,
+     * and a suggestion against it would only distract.
+     */
+    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+    private val suggestedProjectIds: Flow<List<Long>> =
+        editing
+            .map { ProjectAsk(it.visible && it.draft.isInbox, it.draft.titleLines.firstOrNull().orEmpty()) }
+            .distinctUntilChanged()
+            .debounce(SUGGESTION_PAUSE_MILLIS)
+            .mapLatest(::askForProjects)
+            .onStart { emit(emptyList()) }
+
+    /** The projects new work can go into, as last read, to turn suggested ids back into projects. */
+    @Volatile private var offeredProjects: List<Project> = emptyList()
+
+    /** Each project's labels as last read, so a save settles them even with nothing watching. */
+    @Volatile private var projectLabels: Map<Long, List<String>> = emptyMap()
     private val outgoing = MutableSharedFlow<QuickAddMessage>(extraBufferCapacity = 4)
 
     /** What the sheet renders. */
     val state: StateFlow<QuickAddUiState> =
-        combine(editing, workspace, recent.observe(), recentLabels.observe()) { edit, space, order, labelOrder ->
-            render(edit, space, order).copy(recentLabelOrder = labelOrder)
-        }.stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), QuickAddUiState())
+        combine(
+            editing,
+            workspace,
+            recent.observe(),
+            recentLabels.observe(),
+            activity.observe(),
+        ) { edit, space, order, labelOrder, touched ->
+            projectLabels = space.projectLabelNames
+            offeredProjects = space.projects
+            // The destination's labels follow the destination; settling them here
+            // rather than when the project is chosen means a sheet opened before
+            // the replica answered still gets them once it does.
+            val settled = edit.withProjectLabels(space.projectLabelNames)
+            if (settled != edit) editing.compareAndSet(edit, settled)
+            render(settled, space, order, touched).copy(recentLabelOrder = labelOrder)
+        }.combine(suggestedLabelIds, ::withSuggestedLabels)
+            .combine(suggestedProjectIds, ::withSuggestedProjects)
+            .stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), QuickAddUiState())
 
     /** What the sheet says back, once each. */
     val messages: SharedFlow<QuickAddMessage> = outgoing.asSharedFlow()
@@ -131,7 +248,9 @@ class QuickAddPresenter(
      */
     fun open(request: QuickAddRequest = QuickAddRequest()) {
         val draft = QuickAddDraft.from(request)
-        editing.value = Editing(visible = true, draft = draft, opened = draft).withDayPartGuess()
+        editing.value =
+            Editing(visible = true, draft = draft, opened = draft, offerTodayProjects = request.todayProjects)
+                .withDayPartGuess()
     }
 
     /**
@@ -158,11 +277,59 @@ class QuickAddPresenter(
         editing.value = Editing()
     }
 
-    fun setTitles(text: String) = edit { it.copy(titles = text) }
+    fun setTitles(text: String) = edit { it.copy(titles = LinkCleanup.afterEdit(it.titles, text)) }
 
-    fun setDescription(text: String) = edit { it.copy(description = text) }
+    fun setDescription(text: String) = edit { it.copy(description = LinkCleanup.afterEdit(it.description, text)) }
+
+    /**
+     * Exchanges the title and the description.
+     *
+     * A thought is often written into the name box before it turns out to be the
+     * longer of the two, and retyping it to move it down would be the work the
+     * sheet exists to avoid. The text moves exactly as it stands — nothing is
+     * trimmed, and a description holding several lines is saved as several tasks,
+     * exactly as typing those lines into the title would be — so pressing the
+     * button again puts everything back where it was.
+     */
+    fun swapFields() = edit { it.copy(titles = it.description, description = it.titles) }
 
     fun setPriority(priority: Priority) = edit { it.copy(priority = priority) }
+
+    /**
+     * The bug shortcut: tags the draft with the bug labels and sets the highest
+     * priority, and a second tap takes both back, restoring the priority it
+     * replaced.
+     */
+    fun toggleBug() {
+        val names = state.value.bugLabelNames
+        if (names.isEmpty()) return
+        editing.update { current ->
+            val draft = current.draft
+            if (draft.labelNames.containsAll(names)) {
+                val restored = current.priorityBeforeBug
+                current.copy(
+                    draft =
+                        draft.copy(
+                            labelNames = draft.labelNames - names.toSet(),
+                            priority =
+                                if (draft.priority == Priority.HIGH && restored != null) restored else draft.priority,
+                        ),
+                    priorityBeforeBug = null,
+                )
+            } else {
+                val before = draft.priority.takeIf { it != Priority.HIGH }
+                current.copy(
+                    draft =
+                        draft.copy(
+                            labelNames = (draft.labelNames + names).distinct(),
+                            priority = Priority.HIGH,
+                            rejectedAutoLabels = draft.rejectedAutoLabels - names.toSet(),
+                        ),
+                    priorityBeforeBug = before,
+                )
+            }.withDayPartGuess()
+        }
+    }
 
     /** A part of the day the user picked is theirs: no guess replaces it afterwards. */
     fun setDayPart(dayPart: DayPart) {
@@ -170,7 +337,15 @@ class QuickAddPresenter(
     }
 
     /** Sets or clears the due date. Tapping the day already set clears it. */
-    fun setDueDate(date: LocalDate?) = edit { it.copy(dueDate = if (it.dueDate == date) null else date) }
+    fun setDueDate(date: LocalDate?) {
+        editing.update { current ->
+            val draft = current.draft
+            current.copy(
+                draft = draft.copy(dueDate = if (draft.dueDate == date) null else date),
+                dueShiftedByLock = false,
+            ).withDayPartGuess()
+        }
+    }
 
     /**
      * Replaces the labels the user chose by hand.
@@ -198,15 +373,35 @@ class QuickAddPresenter(
             }
         }
 
-    /** Files the draft into a project, or into the inbox when given `null`. */
+    /**
+     * Files the draft into a project, or into the inbox when given `null`.
+     *
+     * While the focus lock is on, a draft dated today that is moved to a project
+     * outside today's plan would only be refused on save. Rather than leave the
+     * user facing that, the date moves on to tomorrow and the sheet says so: the
+     * project was the deliberate choice, the date most likely the default.
+     */
     fun chooseProject(projectLocalId: Long?) {
+        val rendered = state.value
+        val today = now().atZone(zone).toLocalDate()
         editing.update { current ->
+            val shift =
+                projectLocalId != null &&
+                    rendered.todayLockActive &&
+                    current.draft.dueDate == today &&
+                    projectLocalId !in rendered.lockAllowedIds
             current.copy(
                 // A project and a column of one are the same decision, so picking
                 // a project drops whichever column was chosen before it.
-                draft = current.draft.copy(projectLocalId = projectLocalId, sectionLocalId = null),
+                draft =
+                    current.draft.copy(
+                        projectLocalId = projectLocalId,
+                        sectionLocalId = null,
+                        dueDate = if (shift) today.plusDays(1) else current.draft.dueDate,
+                    ),
                 pickingProject = false,
                 projectQuery = "",
+                dueShiftedByLock = shift,
             ).withDayPartGuess()
         }
     }
@@ -229,7 +424,7 @@ class QuickAddPresenter(
      * holding only what is left — resubmitting cannot write the first four twice.
      */
     fun submit() {
-        val current = editing.value
+        val current = editing.value.withProjectLabels(projectLabels)
         if (current.submitting || !current.draft.canSubmit) return
         editing.value = current.copy(submitting = true)
         scope.launch {
@@ -242,14 +437,21 @@ class QuickAddPresenter(
                     actions.create(destination, task)
                     written += 1
                 }
-            } catch (refusal: WriteRefused) {
+            } catch (_: WriteRefused.TodayLocked) {
+                stopAfter(draft, pending, written, QuickAddMessage.TODAY_LOCKED)
+                return@launch
+            } catch (_: WriteRefused) {
                 stopAfter(draft, pending, written)
                 return@launch
             } catch (failure: RuntimeException) {
+                Faults.report("quickadd", "Adding a task from the capture sheet failed", failure)
                 stopAfter(draft, pending, written)
                 return@launch
             }
-            draft.projectLocalId?.let { recent.remember(it) }
+            draft.projectLocalId?.let {
+                recent.remember(it)
+                activity.touch(it, now().toEpochMilli())
+            }
             // Only the labels picked by hand: the ones a title earned were never a choice.
             state.value.knownLabels
                 .filter { it.name in draft.labelNames }
@@ -266,10 +468,21 @@ class QuickAddPresenter(
         draft: QuickAddDraft,
         pending: List<NewTask>,
         written: Int,
+        message: QuickAddMessage = QuickAddMessage.FAILED,
     ) {
         val remaining = pending.drop(written).joinToString("\n") { it.title }
-        editing.value = Editing(visible = true, draft = draft.copy(titles = remaining), opened = draft)
-        outgoing.emit(QuickAddMessage.FAILED)
+        val before = editing.value
+        editing.value =
+            Editing(
+                visible = true,
+                draft = draft.copy(titles = remaining),
+                opened = draft,
+                offerTodayProjects = before.offerTodayProjects,
+                labelsSettled = true,
+                labelsFor = draft.projectLocalId,
+                projectLabels = before.projectLabels,
+            )
+        outgoing.emit(message)
     }
 
     private fun edit(change: (QuickAddDraft) -> QuickAddDraft) {
@@ -300,21 +513,54 @@ class QuickAddPresenter(
         }
     }
 
+    /**
+     * Puts the destination's labels on the draft, the way the web client does:
+     * the labels the previous project brought are taken off, the new project's
+     * added, and whatever the user picked by hand stays. The first time, on the
+     * place the sheet was opened on, they count as part of how it opened rather
+     * than as something the user put there.
+     */
+    private fun Editing.withProjectLabels(byProject: Map<Long, List<String>>): Editing {
+        val target = draft.projectLocalId
+        if (labelsSettled && labelsFor == target) return this
+        val incoming = target?.let { byProject[it] }.orEmpty()
+        val labels = ((draft.labelNames - projectLabels.toSet()) + incoming).distinct()
+        val openedHere = !labelsSettled && target == opened.projectLocalId
+        return copy(
+            draft = draft.copy(labelNames = labels),
+            opened = if (openedHere) opened.copy(labelNames = labels) else opened,
+            labelsSettled = true,
+            labelsFor = target,
+            projectLabels = incoming,
+        )
+    }
+
     private fun render(
         edit: Editing,
         space: QuickAddWorkspace,
         order: List<Long>,
+        touched: Map<Long, Long>,
     ): QuickAddUiState {
         val query = edit.projectQuery.trim()
+        val bugActive =
+            space.bugLabelNames.isNotEmpty() && edit.draft.labelNames.containsAll(space.bugLabelNames)
+        // A bug is filed against something written in software, so the bug shortcut
+        // narrows what the sheet offers to software projects. A project already
+        // chosen stays: the destination is the user's decision, not a suggestion.
+        val offerable =
+            if (bugActive) space.projects.filter { it.type == ProjectType.SOFTWARE } else space.projects
         val offered =
             if (query.isEmpty()) {
-                space.projects
+                offerable
             } else {
-                space.projects.filter { it.title.contains(query, ignoreCase = true) }
+                offerable.filter { it.title.contains(query, ignoreCase = true) }
             }
         val leading = pickRecent(order, offered, Project::localId)
         val lifted = leading.mapTo(HashSet()) { it.localId }
         val chosen = edit.draft.projectLocalId
+        val lockActive = space.todayLockUntil?.let { it > now().toEpochMilli() } == true
+        val today = now().atZone(zone).toLocalDate()
+        val lockedToday = lockActive && !edit.draft.isInbox && edit.draft.dueDate == today
         // Everything already spoken for is kept out of the suggestions: the
         // project the draft points at, and every label already on it or already
         // rejected.
@@ -328,14 +574,148 @@ class QuickAddPresenter(
             recentProjects = leading,
             otherProjects = offered.filterNot { it.localId in lifted },
             suggestedProjects =
-                space.appSettings.suggestedProjects(edit.draft.titles, space.projects, setOfNotNull(chosen)),
+                space.appSettings.suggestedProjects(edit.draft.titles, offerable, setOfNotNull(chosen)),
+            todayProjects =
+                if (edit.offerTodayProjects || lockedToday) {
+                    // The project the user was in last leads: the one they opened, or
+                    // opened a task of, or added to most recently on this device.
+                    byRecentActivity(
+                        space.todayProjectLocalIds.mapNotNull { id -> offerable.firstOrNull { it.localId == id } },
+                        touched,
+                        Project::localId,
+                    )
+                } else {
+                    emptyList()
+                },
+            todayLockActive = lockActive,
+            todayPlanIds = space.todayProjectLocalIds.toSet(),
+            lockAllowedIds = lockAllowedIds(space),
+            todayLockConflict = todayLockConflict(edit.draft, space),
+            dueShiftedByLock = edit.dueShiftedByLock,
             autoLabels = space.appSettings.autoLabelNames(edit.draft.titles, space.labels, spokenFor),
             knownLabels = space.labels,
+            bugLabelNames = space.bugLabelNames,
+            bugActive = bugActive,
+            lastProject =
+                order.firstNotNullOfOrNull { id -> offerable.firstOrNull { it.localId == id } }
+                    ?.takeIf { it.localId != chosen },
             projectTitle = space.projects.firstOrNull { it.localId == chosen }?.title,
             holdsInput = edit.draft.holdsInput(edit.opened),
             confirmingDiscard = edit.confirmingDiscard,
         )
     }
+
+    /**
+     * Whether the Today focus lock would refuse the draft as it stands. Advisory:
+     * saving stays possible and the write has the last word, exactly as on the web.
+     */
+    private fun todayLockConflict(
+        draft: QuickAddDraft,
+        space: QuickAddWorkspace,
+    ): Boolean {
+        val dueAt = draft.dueDate.takeUnless { draft.isInbox }?.atStartOfDay(zone)?.toInstant()?.toEpochMilli()
+        return TodayLock.refuses(
+            until = space.todayLockUntil,
+            now = now().toEpochMilli(),
+            before = null,
+            after = TodayLock.Placement(draft.projectLocalId, dueAt, open = true),
+            todayProjects = { lockAllowedIds(space) },
+        )
+    }
+
+    /** Today's plan plus every project marked as exempt from the focus lock. */
+    private fun lockAllowedIds(space: QuickAddWorkspace): Set<Long> =
+        space.todayProjectLocalIds.toSet() + space.projects.filter { it.todayLockExempt }.map { it.localId }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun askForLabels(ask: SuggestionAsk): List<Long> {
+        if (!ask.visible || ask.title.isBlank()) return emptyList()
+        return try {
+            labelSuggestions.suggest(
+                SuggestionRequest(
+                    title = ask.title,
+                    projectLocalId = ask.projectLocalId,
+                    surface = SuggestionSurface.CAPTURE,
+                    // Some of the answer may already be on the draft; ask for enough to fill the row anyway.
+                    limit = SUGGESTION_CANDIDATES,
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: RuntimeException) {
+            Faults.report("quickadd", "Suggesting labels for a title failed", failure)
+            emptyList()
+        }
+    }
+
+    /**
+     * Keeps out of the suggestions every label the sheet already shows another
+     * way: chosen, brought by the project, earned by a title rule, or taken off.
+     */
+    private fun withSuggestedLabels(
+        state: QuickAddUiState,
+        ids: List<Long>,
+    ): QuickAddUiState {
+        if (ids.isEmpty() || !state.visible || state.draft.titleLines.isEmpty()) return state
+        val shown = state.draft.labelNames.toSet() + state.autoLabels + state.draft.rejectedAutoLabels
+        val byId = state.knownLabels.associateBy { it.localId }
+        val offered =
+            ids.mapNotNull { byId[it] }
+                .filter { it.name !in shown }
+                .take(LabelSuggestionRecipe.MAX_SUGGESTIONS)
+        return state.copy(suggestedLabels = offered)
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun askForProjects(ask: ProjectAsk): List<Long> {
+        if (!ask.inbox || ask.title.isBlank()) return emptyList()
+        return try {
+            projectSuggestions.suggest(
+                // Some of the answer may already be offered by a title rule; ask for enough to fill the row anyway.
+                ProjectSuggestionRequest(title = ask.title, limit = SUGGESTION_CANDIDATES),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: RuntimeException) {
+            Faults.report("quickadd", "Suggesting projects for a title failed", failure)
+            emptyList()
+        }
+    }
+
+    /**
+     * Appends the model's projects to the ones a title rule offers, each once,
+     * and only while the draft is still headed for the inbox — the answer may
+     * have been asked before a project was chosen.
+     */
+    private fun withSuggestedProjects(
+        state: QuickAddUiState,
+        ids: List<Long>,
+    ): QuickAddUiState {
+        val stillAsked = state.visible && state.draft.isInbox && state.draft.titleLines.isNotEmpty()
+        if (ids.isEmpty() || !stillAsked) return state
+        val shown = state.suggestedProjects.mapTo(HashSet()) { it.localId }
+        val byId = offeredProjects.associateBy { it.localId }
+        val offered =
+            ids.mapNotNull { byId[it] }
+                .filter { !state.bugActive || it.type == ProjectType.SOFTWARE }
+                .filter { it.localId !in shown }
+                .take(ProjectSuggestionRecipe.MAX_SUGGESTIONS)
+        if (offered.isEmpty()) return state
+        return state.copy(suggestedProjects = state.suggestedProjects + offered)
+    }
+
+    /** What a project suggestion is asked about: the first line, while the draft is headed for the inbox. */
+    private data class ProjectAsk(
+        val inbox: Boolean,
+        val title: String,
+    )
+
+    /** What a label suggestion is asked about: the first line, and where it is going. */
+    private data class SuggestionAsk(
+        val visible: Boolean,
+        val title: String,
+        val projectLocalId: Long?,
+    )
 
     /** The part of the sheet's state the user is changing, as one value. */
     private data class Editing(
@@ -349,6 +729,18 @@ class QuickAddPresenter(
         val projectQuery: String = "",
         /** True while the draft's part of the day is the presenter's guess rather than the user's pick. */
         val dayPartGuessed: Boolean = false,
+        /** The priority the bug shortcut replaced, to be put back when it is switched off. */
+        val priorityBeforeBug: Priority? = null,
+        /** True when the sheet was opened from the Today screen. */
+        val offerTodayProjects: Boolean = false,
+        /** True when the last project chosen moved the date from today to tomorrow under the focus lock. */
+        val dueShiftedByLock: Boolean = false,
+        /** True once the labels of [labelsFor] have been put on the draft. */
+        val labelsSettled: Boolean = false,
+        /** The project whose labels are on the draft; `null` is the inbox. */
+        val labelsFor: Long? = null,
+        /** The labels that project brought, taken off again when the destination changes. */
+        val projectLabels: List<String> = emptyList(),
     )
 
     private companion object {
@@ -358,5 +750,10 @@ class QuickAddPresenter(
          * observing the replica together.
          */
         const val STOP_TIMEOUT_MILLIS = 5_000L
+
+        /** How long typing has to pause before the title is put to the model. */
+        const val SUGGESTION_PAUSE_MILLIS = 300L
+
+        const val SUGGESTION_CANDIDATES = 8
     }
 }

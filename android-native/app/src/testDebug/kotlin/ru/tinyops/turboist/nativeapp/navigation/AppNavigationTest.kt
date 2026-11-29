@@ -3,10 +3,12 @@ package ru.tinyops.turboist.nativeapp.navigation
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -37,7 +40,10 @@ import ru.tinyops.turboist.nativeapp.shell.AppShell
 import ru.tinyops.turboist.nativeapp.shell.BOTTOM_BAR_TAG
 import ru.tinyops.turboist.nativeapp.shell.BottomBarDestinations
 import ru.tinyops.turboist.nativeapp.shell.DrawerCounts
+import ru.tinyops.turboist.nativeapp.shell.QUICK_SWITCHER_BUTTON_TAG
 import ru.tinyops.turboist.nativeapp.shell.StubScreen
+import ru.tinyops.turboist.nativeapp.switcher.RecentRef
+import ru.tinyops.turboist.nativeapp.switcher.SwitcherKind
 import ru.tinyops.turboist.nativeapp.tasks.TaskAddress
 import ru.tinyops.turboist.nativeapp.ui.theme.TurboistTheme
 import kotlin.reflect.KClass
@@ -79,6 +85,9 @@ class AppNavigationTest {
 
     private lateinit var navController: NavHostController
 
+    /** What the shell last handed the quick switcher. */
+    private var switcherSlot: QuickSwitcherSlot? = null
+
     /**
      * Stand-ins for the screens that read the replica.
      *
@@ -110,9 +119,15 @@ class AppNavigationTest {
             // The jump pair is read from a store of the device's own, so the
             // control that draws it stands in for itself; this walk never uses it.
             harpoon = { _, _ -> },
+            // The Today lock reads the replicated preferences; the walk only
+            // checks that it is offered on the Today screen and nowhere else.
+            todayLock = { Box(modifier = Modifier.testTag(TODAY_LOCK_STUB_TAG)) },
             // The capture surface reads the replica for the places a task can go,
             // so it stands in for itself here. Nothing in this walk opens it.
-            quickAdd = { _, _ -> },
+            quickAdd = { _, _, _ -> },
+            // The quick switcher reads the replica too; the walk only records what
+            // the shell hands it — whether it is up, and what is on screen.
+            quickSwitcher = { slot -> switcherSlot = slot },
             // Settings is drawn as its real navigation rows and nothing else.
             // Those rows are the only way to three destinations, so substituting
             // them would remove the very wiring the walk is here to check; the
@@ -254,6 +269,25 @@ class AppNavigationTest {
                 "the navigation bar entry ${destination.name} did not open the destination it names",
             )
         }
+    }
+
+    @Test
+    fun `the Today lock is offered on the Today screen and nowhere else`() {
+        launchShell()
+        val tapBar: (DrawerDestination) -> Unit = { destination ->
+            compose
+                .onNode(
+                    hasText(text(destination.labelRes)) and hasClickAction() and
+                        hasAnyAncestor(hasTestTag(BOTTOM_BAR_TAG)),
+                ).performClick()
+            compose.waitForIdle()
+        }
+
+        tapBar(DrawerDestination.Today)
+        compose.onNodeWithTag(TODAY_LOCK_STUB_TAG).assertExists()
+
+        tapBar(DrawerDestination.Inbox)
+        compose.onNodeWithTag(TODAY_LOCK_STUB_TAG).assertDoesNotExist()
     }
 
     @Test
@@ -498,4 +532,25 @@ class AppNavigationTest {
         )
         compose.onAllNodesWithText(text(R.string.native_stub_argument, 4242L)).onFirst().assertIsDisplayed()
     }
+
+    @Test
+    fun `the top bar button opens the quick switcher, and a result leads to its project`() {
+        launchShell()
+        assertEquals(false, switcherSlot?.open)
+
+        compose.onNodeWithTag(QUICK_SWITCHER_BUTTON_TAG).performClick()
+        compose.waitForIdle()
+        assertEquals(true, switcherSlot?.open)
+
+        compose.runOnIdle {
+            switcherSlot!!.onDismiss()
+            switcherSlot!!.openProject(7)
+        }
+        compose.waitForIdle()
+        assertEquals(false, switcherSlot?.open)
+        assertEquals(RecentRef(SwitcherKind.PROJECT, 7), switcherSlot?.visiting)
+    }
 }
+
+/** Stands in for the Today lock control in the top bar. */
+private const val TODAY_LOCK_STUB_TAG = "today-lock-stub"

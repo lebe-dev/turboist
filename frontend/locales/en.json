@@ -59,6 +59,8 @@
 	"sidebar": {
 		"collapse": "Collapse sidebar",
 		"expand": "Expand sidebar",
+		"showTitlebar": "Show window title bar",
+		"hideTitlebar": "Hide window title bar",
 		"navigation": "Navigation",
 		"navigationDesc": "Workspace navigation menu",
 		"logOut": "Log out",
@@ -100,6 +102,7 @@
 		"subtitle": "Personalise how your workspace looks and behaves.",
 		"tabs": {
 			"general": "General",
+			"shortcuts": "Shortcuts",
 			"menu": "Menu",
 			"labels": "Labels",
 			"inbox": "Inbox",
@@ -112,6 +115,19 @@
 			"backup": "Backup & Restore",
 			"calendars": "Calendar",
 			"logs": "Logs"
+		},
+		"shortcuts": {
+			"heading": "Global Quick Add shortcuts",
+			"description": "These shortcuts work even when Turboist is in the background. Changes apply only on this Mac.",
+			"hint": "Enter a combination such as {example}. Include Command, Control or Option, and use a different combination for each action.",
+			"open": "Open Quick Add",
+			"openWithPaste": "Open Quick Add and paste",
+			"active": "Active",
+			"inactive": "Could not activate this shortcut. Choose another combination or free it and save again.",
+			"configFailed": "Could not read the shortcuts file. Showing defaults; save to replace the file.",
+			"loadFailed": "Could not load shortcuts.",
+			"saveFailed": "Could not save shortcuts.",
+			"saved": "Shortcuts saved."
 		},
 		"menu": {
 			"pinned": {
@@ -382,7 +398,8 @@
 			"confirmLogoutAllTitle": "Log out everywhere?",
 			"confirmLogoutAllDescription": "Every device, including this one, will be signed out. You'll be redirected to the login page.",
 			"revokeFailed": "Failed to revoke session",
-			"loadFailed": "Failed to load sessions"
+			"loadFailed": "Failed to load sessions",
+			"clientDesktop": "Desktop"
 		},
 		"privacy": {
 			"heading": "Public view",
@@ -463,6 +480,7 @@
 		"backup": {
 			"heading": "Backup & Restore",
 			"description": "Download a snapshot of your data or restore it from a previously saved file.",
+			"desktopUnavailable": "Backup and restore are not available in the desktop app yet. Use the web or iOS app to download or restore a backup.",
 			"includeSettings": "Include settings",
 			"includeSettingsHint": "Adds your interface preferences and global app settings to the backup. API tokens and sessions are never included.",
 			"download": "Download backup",
@@ -567,6 +585,28 @@
 			"unsupported": "This browser cannot use passkeys.",
 			"limitReached": "You have reached the passkey limit.",
 			"duplicate": "That device already has a passkey for this account."
+		},
+		"linkTitles": {
+			"heading": "Link titles",
+			"description": "When a new task's title is nothing but an https:// link, the server opens the page, takes its title and rewrites the task through the template, moving the link and the page summary into the description. Tasks created offline are handled once they sync.",
+			"enabled": "Fetch link titles",
+			"template": "Default template",
+			"templateHint": "{titleToken} is the page title, {domainToken} the domain. Empty means “{fallback}”.",
+			"rulesHeading": "Domain rules",
+			"rulesDescription": "A domain also matches its subdomains: youtube.com covers www.youtube.com and m.youtube.com. The most specific match wins.",
+			"empty": "No rules yet.",
+			"domain": "Domain",
+			"domainPlaceholder": "youtube.com",
+			"ruleTemplate": "Template",
+			"ruleTemplatePlaceholder": "Watch “{titleToken}”",
+			"add": "Add rule",
+			"remove": "Remove rule",
+			"save": "Save",
+			"toastSaved": "Link title settings saved",
+			"toastFailed": "Could not save the settings",
+			"toastToggledOn": "Link titles enabled",
+			"toastToggledOff": "Link titles disabled",
+			"toastInvalid": "Every rule needs a domain and a template containing {titleToken}"
 		}
 	},
 	"connect": {
@@ -575,7 +615,9 @@
 		"connect": "Connect",
 		"checking": "Checking…",
 		"invalidUrl": "Enter a full URL starting with http:// or https://",
-		"unreachable": "Could not reach that server. Check the address and try again."
+		"unreachable": "Could not reach that server. Check the address and try again.",
+		"insecure": "The desktop app can connect only over https.",
+		"outdated": "This server is too old for the desktop app. Update the server to a version that supports desktop sessions, then try again."
 	},
 	"auth": {
 		"signIn": "Sign in",
@@ -618,6 +660,7 @@
 		},
 		"postponedTimes": "Postponed {count} times",
 		"inTroikiTitle": "In Troiki system",
+		"openLink": "Open link in a new tab",
 		"complexMarker": "Complex",
 		"complexTooltip": "Marked as a complex task",
 		"autoSortedMarker": "Filed by AI",
@@ -638,6 +681,7 @@
 			"copyJson": "Copy as JSON",
 			"copyId": "Copy ID",
 			"duplicate": "Duplicate",
+			"duplicateTomorrow": "Duplicate for tomorrow",
 			"pin": "Pin",
 			"unpin": "Unpin",
 			"moveToProject": "Move to project…",
@@ -720,6 +764,7 @@
 			"failedMoveToBacklog": "Failed to move to backlog",
 			"failedRemoveFromBacklog": "Failed to remove from backlog",
 			"duplicated": "Duplicated",
+			"duplicatedTomorrow": "Duplicated for tomorrow",
 			"failedDuplicate": "Failed to duplicate task",
 			"moved": "Moved",
 			"movedAndCompleted": "Moved and completed",
@@ -733,6 +778,7 @@
 			"jsonCopied": "Task JSON copied",
 			"failedCopy": "Failed to copy",
 			"failedUndo": "Failed to undo",
+			"confirmDeleteTitle": "Delete task?",
 			"confirmDelete": "Delete \"{title}\"? Subtasks will also be removed.",
 			"decomposed": "Decomposed into {count} task(s)",
 			"failedDecompose": "Failed to decompose task",
@@ -740,7 +786,10 @@
 			"failedApplySubtaskLabels": "Failed to apply labels to subtasks",
 			"blockedCannotComplete": "Cannot complete: this task is blocked by an unfinished task",
 			"blockedNotCompletedOnMove": "Moved, but not completed: the task is still blocked",
-			"idCopied": "Task ID copied"
+			"lockedNotCompletedOnMove": "Moved, but not completed: until midnight only today’s projects can be finished",
+			"idCopied": "Task ID copied",
+			"todayLocked": "Until midnight, today takes only today’s projects and this week’s tasks. Pick another day.",
+			"todayLockedComplete": "Until midnight, only the work of today’s projects can be finished."
 		},
 		"backlogLabel": "In backlog",
 		"blockedTooltip": "Blocked by an unfinished task",
@@ -828,10 +877,14 @@
 			"titlePlaceholder": "Task name (one per line)",
 			"titleAriaLabel": "Task names",
 			"descriptionPlaceholder": "Description",
+			"bugAriaLabel": "File as a bug (bug labels, highest priority)",
 			"descriptionAriaLabel": "Description",
+			"swapFields": "Swap title and description",
 			"autoLabelHint": "Auto-detected from title — will be applied on save",
 			"rejectAutoLabel": "Reject auto-label {name}",
 			"projectSuggestionHint": "Suggested projects:",
+			"todayProjectsHint": "Projects for today:",
+			"todayProjectsAriaLabel": "Today projects",
 			"dueDateAriaLabel": "Due date",
 			"customDateAriaLabel": "Custom date",
 			"pickDateTitle": "Pick a date",
@@ -845,7 +898,8 @@
 				"warningMixed": "Selected tasks span different projects, sections, or contexts — they will all move into the new task's location, and their labels and priority will be replaced.",
 				"inboxDisabled": "Inbox can't host a grouped parent — pick a project",
 				"submit": "Create and group"
-			}
+			},
+			"todayLockedHint": "Until midnight, today takes only today’s projects — or pick another day."
 		}
 	},
 	"project": {
@@ -971,7 +1025,18 @@
 			"emptyDescription": "No tasks are scheduled for today. Enjoy the calm.",
 			"errorLoading": "Failed to load today",
 			"overdueTitle": "Overdue",
-			"dayPartDropHint": "Drop on a part of the day"
+			"dayPartDropHint": "Drop on a part of the day",
+			"lock": {
+				"button": "Lock today to its projects",
+				"tooltip": "Focus lock: until midnight, today takes more work only from the projects already on Today and from this week’s tasks, and only their work can be finished",
+				"activeTooltip": "Until midnight, today takes only today’s projects and this week’s tasks, and only their work can be finished. Other days are unrestricted",
+				"confirmTitle": "Lock today to its projects?",
+				"confirmDescription": "Until midnight, tasks from other projects and from the inbox cannot be taken into today, and only the work of today’s projects can be finished. Tasks planned for this week or dated later this week can still be moved to today, and you can add tasks to any project for other days. The lock cannot be lifted before midnight.",
+				"confirm": "Lock today",
+				"locking": "Locking…",
+				"locked": "Until midnight, today takes only today’s projects and this week’s tasks — and only their work can be finished",
+				"failed": "Failed to lock today"
+			}
 		},
 		"tomorrow": {
 			"emptyTitle": "Nothing for tomorrow",
@@ -1061,7 +1126,24 @@
 			"emptyDescription": "Projects matching the selected filter will appear here.",
 			"filterGeneric": "Generic",
 			"filterSoftware": "Software",
-			"searchPlaceholder": "Search projects…"
+			"searchPlaceholder": "Search projects…",
+			"radar": {
+				"title": "Activity radar",
+				"hint": "tasks completed in the period",
+				"aria": "Radar of project activity: tasks completed in each project in this period and in the previous one",
+				"hidden": "{count} less active projects are only in the list",
+				"trendTooltip": "{previous} in the previous period",
+				"expand": "Show activity radar",
+				"collapse": "Hide activity radar",
+				"errorLoading": "Failed to load project activity",
+				"empty": "No project completed a task in this period (at least 3 projects are needed to draw a radar).",
+				"periodAria": "Stats period",
+				"period": {
+					"week": "Week",
+					"month": "Month",
+					"quarter": "Quarter"
+				}
+			}
 		},
 		"labels": {
 			"title": "Labels",
@@ -1190,6 +1272,7 @@
 			"relationRemove": "Remove relation",
 			"relationSearchPlaceholder": "Search tasks, or enter an ID…",
 			"relationSearchHint": "Type at least 2 characters, or a task ID.",
+			"relationRecent": "Recently opened",
 			"relationSearchFailed": "Search failed",
 			"relationAddFailed": "Failed to add relation",
 			"relationRemoveFailed": "Failed to remove relation",
@@ -1308,9 +1391,70 @@
 		"unsentOpComplete": "Complete task",
 		"unsentOpUncomplete": "Reopen task",
 		"unsentOpCreateInbox": "New inbox task",
+		"unsentOpCreateProject": "New project task",
 		"unsentRetry": "Retry",
 		"unsentRemove": "Remove",
 		"unsentBody": "You have {count} unsent changes. Sign out and discard them?",
-		"unsentDiscard": "Sign out & discard"
+		"unsentDiscard": "Sign out & discard",
+		"contextPending": "Changes from another account are kept: {count} unsent change(s) will be sent when you sign in to that account again."
+	},
+	"quickSwitcher": {
+		"title": "Quick switcher",
+		"description": "Find a task or project, or add a task",
+		"placeholder": "Find a task or project, or add a task…",
+		"clear": "Clear",
+		"recent": "Recent",
+		"recentBadge": "Recently opened",
+		"searching": "Searching…",
+		"empty": "Type to search tasks and projects",
+		"kind": {
+			"project": "Project"
+		},
+		"create": {
+			"inbox": "Add to Inbox: {title}",
+			"today": "Add for today to {project}: {title}"
+		},
+		"toast": {
+			"addedToday": "Task added for today to {project}"
+		},
+		"hint": {
+			"navigate": "navigate",
+			"open": "open",
+			"close": "close"
+		},
+		"open": "Quick switcher ({shortcut})"
+	},
+	"quickAddPanel": {
+		"title": "Quick Add",
+		"titlePlaceholder": "Paste a link or type a task",
+		"descriptionPlaceholder": "Notes (optional)",
+		"destination": "Destination",
+		"recentProjects": "Recent projects",
+		"recentTasks": "Recent tasks — add as a subtask",
+		"todayProjects": "Projects on Today",
+		"otherProjects": "Other projects",
+		"recentProjectOnToday": "{title} · Today",
+		"paste": "Paste",
+		"pasteHint": "Paste from the clipboard",
+		"add": "Add",
+		"close": "Close",
+		"hint": "Cmd+Enter to add, Esc to close",
+		"suggested": "Suggested",
+		"suggestedHint": "Picked by a project rule; choose a project to override it",
+		"pasteEmpty": "The clipboard has no text.",
+		"pasteUnsupported": "The clipboard cannot be read here.",
+		"pasteNeedsChoice": "The clipboard has new content. Your draft was kept.",
+		"replaceDraft": "Replace draft",
+		"keepDraft": "Keep draft",
+		"shareNeedsChoice": "A shared item is waiting. Your draft was kept.",
+		"useShared": "Use shared item",
+		"nothingToAdd": "Type or paste something first.",
+		"saveFailed": "Could not add the task.",
+		"offlineUnavailable": "This capture cannot be saved offline. Retry when connected.",
+		"offlineQueued": "Saved offline. It will sync later.",
+		"signIn": "Open Turboist and sign in to capture.",
+		"searchDestinations": "Search projects and tasks...",
+		"noMatches": "No matches",
+		"clearSearch": "Clear search"
 	}
 }

@@ -647,6 +647,32 @@ func (r *TaskRepo) CascadeWeekToDescendants(ctx context.Context, parentID int64)
 	return nil
 }
 
+// CascadeUnparkToDescendants takes every open descendant of parentID, at any
+// depth, out of the backlog when the parent leaves it for the unplanned state. A
+// subtask left parked would keep showing up in the backlog as a separate row,
+// detached from work that is no longer postponed. Only backlog descendants are
+// touched — a subtask already in the week stays there — and due dates are left
+// alone: parking cleared them already. Completed/cancelled and inbox descendants
+// are skipped for the same reasons as in CascadeBacklogToDescendants.
+func (r *TaskRepo) CascadeUnparkToDescendants(ctx context.Context, parentID int64) error {
+	const op = "repo.tasks.CascadeUnparkToDescendants"
+	now := model.FormatUTC(time.Now())
+	_, err := r.db.ExecContext(ctx,
+		`WITH RECURSIVE descendants(id) AS (
+			SELECT id FROM tasks WHERE parent_id = ?
+			UNION ALL
+			SELECT t.id FROM tasks t JOIN descendants d ON t.parent_id = d.id
+		 )
+		 UPDATE tasks SET plan_state = 'none', updated_at = ?
+		 WHERE id IN (SELECT id FROM descendants) AND status = 'open' AND inbox_id IS NULL
+		   AND plan_state = 'backlog'`,
+		parentID, now)
+	if err != nil {
+		return logErr(ctx, op, fmt.Errorf("cascade unpark: %w", err))
+	}
+	return nil
+}
+
 // OpenChildIDs returns the IDs of parentID's open direct subtasks. Used by
 // CompleteService to cascade completion onto subtasks — one level at a time,
 // since each subtask's own completion (via CompleteService.completeAt) recurses
@@ -1052,7 +1078,7 @@ func (r *TaskRepo) CountWeek(ctx context.Context) (int, error) {
 }
 
 func (r *TaskRepo) CountBacklog(ctx context.Context) (int, error) {
-	return r.scalarCount(ctx, `SELECT COUNT(*) FROM tasks WHERE plan_state = 'backlog' AND status = 'open'`)
+	return r.scalarCount(ctx, `SELECT COUNT(*) FROM tasks t WHERE t.plan_state = 'backlog' AND t.status = 'open'`+topLevelOnly)
 }
 
 func (r *TaskRepo) CountInbox(ctx context.Context) (int, error) {
@@ -1073,6 +1099,36 @@ func (r *TaskRepo) CountPinnedTasks(ctx context.Context) (int, error) {
 
 func (r *TaskRepo) CountPinnedProjects(ctx context.Context) (int, error) {
 	return r.scalarCount(ctx, `SELECT COUNT(*) FROM projects WHERE is_pinned = 1`)
+}
+
+// TodayProjectIDs returns the distinct projects that have an open task due
+// before end — the projects the Today screen shows (today plus overdue). The
+// task excludeTaskID is left out, so a write can ask "which projects are on
+// Today without the task I am changing"; pass 0 to leave nothing out. Tasks
+// with no project (the inbox, a bare context) contribute nothing. Projects marked
+// today_lock_exempt are always part of the answer, so the focus lock lets work in.
+func (r *TaskRepo) TodayProjectIDs(ctx context.Context, end time.Time, excludeTaskID int64) ([]int64, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT project_id FROM tasks
+		  WHERE status = 'open' AND project_id IS NOT NULL
+		    AND due_at IS NOT NULL AND due_at < ? AND id <> ?
+		  UNION
+		 SELECT id FROM projects WHERE today_lock_exempt = 1
+		  ORDER BY 1`,
+		model.FormatUTC(end), excludeTaskID)
+	if err != nil {
+		return nil, fmt.Errorf("today project ids: %w", err)
+	}
+	defer logging.LogClose(ctx, "repo.tasks.TodayProjectIDs", rows)
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("today project ids: scan: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func (r *TaskRepo) scalarCount(ctx context.Context, q string, args ...any) (int, error) {

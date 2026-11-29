@@ -1,9 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	cancelTouchDrag,
+	clearSectionDrag,
+	clearTaskDrag,
 	endTouchDrag,
+	hasDragKind,
+	initPointerDrag,
 	initTouchDrag,
+	readDraggedSection,
+	readDraggedTask,
+	setSectionDrag,
+	setTaskDrag,
 	setTouchDayPartDragListener,
+	setTouchTaskDragListener,
 	updateTouchDrag
 } from './dnd';
 
@@ -50,6 +59,105 @@ afterEach(() => {
 	cancelTouchDrag();
 	document.body.innerHTML = '';
 	vi.useRealTimers();
+});
+
+// jsdom has no DataTransfer either: build a drag event with the pieces the
+// module reads and an optional set of exposed types.
+function dragEvent(types: string[], data: Record<string, string> = {}): DragEvent {
+	const store = new Map(Object.entries(data));
+	const dataTransfer = {
+		types,
+		setData: (type: string, value: string) => store.set(type, value),
+		getData: (type: string) => store.get(type) ?? ''
+	};
+	return { dataTransfer } as unknown as DragEvent;
+}
+
+describe('drag kind', () => {
+	afterEach(() => {
+		clearTaskDrag();
+		clearSectionDrag();
+	});
+
+	it('recognises its own task drag even when the webview hides the custom type', () => {
+		const start = dragEvent([]);
+		setTaskDrag(start, 42);
+		const over = dragEvent([]);
+		expect(hasDragKind(over, 'task')).toBe(true);
+		expect(hasDragKind(over, 'section')).toBe(false);
+		expect(readDraggedTask(over)).toBe(42);
+	});
+
+	it('falls back to the plain text payload on drop', () => {
+		const drop = dragEvent(['text/plain'], { 'text/plain': 'task:7' });
+		expect(readDraggedTask(drop)).toBe(7);
+	});
+
+	it('carries a section through a webview that hides the custom type', () => {
+		setSectionDrag(dragEvent([]), 3);
+		const over = dragEvent([]);
+		expect(hasDragKind(over, 'section')).toBe(true);
+		expect(hasDragKind(over, 'task')).toBe(false);
+		expect(readDraggedSection(over)).toBe(3);
+	});
+
+	it('rejects a plain text payload from another app', () => {
+		const drop = dragEvent(['text/plain'], { 'text/plain': 'hello' });
+		expect(hasDragKind(drop, 'task')).toBe(false);
+		expect(readDraggedTask(drop)).toBeNull();
+	});
+});
+
+// jsdom has no PointerEvent either: a mouse event with the pointer fields the
+// module reads is enough to drive the gesture.
+function pointerEvent(type: string, x: number, y: number, id = 1): PointerEvent {
+	const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+	Object.defineProperty(e, 'pointerId', { value: id });
+	Object.defineProperty(e, 'pointerType', { value: 'mouse' });
+	return e as unknown as PointerEvent;
+}
+
+describe('pointer drag', () => {
+	afterEach(() => {
+		cancelTouchDrag();
+		// Let the click-suppression window from the finished drag expire.
+		vi.advanceTimersByTime(200);
+		document.body.innerHTML = '';
+		vi.useRealTimers();
+	});
+
+	it('carries a row to the row under the pointer', () => {
+		const calls: string[] = [];
+		const off = setTouchTaskDragListener({
+			begin: (id) => calls.push(`begin ${id}`),
+			over: (id, mode) => calls.push(`over ${id}:${mode}`),
+			drop: (id, mode) => calls.push(`drop ${id}:${mode}`)
+		});
+		const target = document.createElement('div');
+		target.dataset.taskId = '2';
+		document.body.appendChild(target);
+		document.elementFromPoint = (x) => (x > 100 ? target : null);
+
+		initPointerDrag(pointerEvent('pointerdown', 10, 10), 1);
+		window.dispatchEvent(pointerEvent('pointermove', 20, 20));
+		window.dispatchEvent(pointerEvent('pointermove', 140, 140));
+		window.dispatchEvent(pointerEvent('pointerup', 140, 140));
+
+		expect(calls).toContain('begin 1');
+		expect(calls).toContain('over 2:nest');
+		expect(calls).toContain('drop 2:nest');
+		expect(document.body.querySelector('.row')?.parentElement).toBeTruthy();
+		off();
+	});
+
+	it('lets a plain click through when the pointer never moves', () => {
+		let clicked = false;
+		window.addEventListener('click', () => (clicked = true), { once: true });
+		initPointerDrag(pointerEvent('pointerdown', 10, 10), 1);
+		window.dispatchEvent(pointerEvent('pointerup', 10, 10));
+		window.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		expect(clicked).toBe(true);
+	});
 });
 
 describe('touch drag', () => {
@@ -113,14 +221,19 @@ describe('touch drag between the phases of a day', () => {
 
 	it('reports the phase under the finger and the one it was let go over', () => {
 		const evening = phase('evening');
-		const { calls, off } = listen();
+		const begin = vi.fn();
+		const over = vi.fn();
+		const drop = vi.fn();
+		const off = setTouchDayPartDragListener({ begin, over, drop });
 		armDragOn(row);
 		document.elementFromPoint = () => evening;
 		updateTouchDrag(touchEvent('touchmove', 20, 40));
 		expect(evening.parentElement!.classList.contains('touch-drag-over')).toBe(true);
 		const result = endTouchDrag(touchEvent('touchend', 20, 40));
 		expect(result).toBeNull();
-		expect(calls).toEqual(['begin 1', 'over evening', 'drop evening']);
+		expect(begin).toHaveBeenCalledWith(1, { x: 10, y: 10 });
+		expect(over).toHaveBeenCalledWith('evening', { x: 20, y: 40 });
+		expect(drop).toHaveBeenCalledWith('evening');
 		off();
 	});
 

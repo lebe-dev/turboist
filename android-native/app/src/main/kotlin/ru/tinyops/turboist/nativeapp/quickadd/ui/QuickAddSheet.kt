@@ -1,57 +1,44 @@
 package ru.tinyops.turboist.nativeapp.quickadd.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,22 +47,30 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import ru.tinyops.turboist.core.model.DayPart
+import ru.tinyops.turboist.core.model.Label
 import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.Project
 import ru.tinyops.turboist.nativeapp.R
@@ -84,15 +79,8 @@ import ru.tinyops.turboist.nativeapp.quickadd.QuickAddPresenter
 import ru.tinyops.turboist.nativeapp.quickadd.QuickAddRequest
 import ru.tinyops.turboist.nativeapp.quickadd.QuickAddUiState
 import ru.tinyops.turboist.nativeapp.quickadd.QuickAddViewModel
-import ru.tinyops.turboist.nativeapp.tasks.ui.DayPartSelector
-import ru.tinyops.turboist.nativeapp.tasks.ui.LabelSelector
-import ru.tinyops.turboist.nativeapp.tasks.ui.PrioritySelector
-import ru.tinyops.turboist.nativeapp.tasks.ui.futureSelectableDates
-import java.time.Instant
+import ru.tinyops.turboist.nativeapp.ui.SnackbarAboveFab
 import java.time.LocalDate
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 /** Every gesture the capture sheet can make. */
 data class QuickAddCallbacks(
@@ -101,10 +89,12 @@ data class QuickAddCallbacks(
     val onKeepEditing: () -> Unit = {},
     val onTitles: (String) -> Unit = {},
     val onDescription: (String) -> Unit = {},
+    val onSwapFields: () -> Unit = {},
     val onPriority: (Priority) -> Unit = {},
     val onDayPart: (DayPart) -> Unit = {},
     val onDueDate: (LocalDate?) -> Unit = {},
     val onLabels: (List<String>) -> Unit = {},
+    val onBug: () -> Unit = {},
     val onRejectAutoLabel: (String) -> Unit = {},
     val onChooseProject: (Long?) -> Unit = {},
     val onPickingProject: (Boolean) -> Unit = {},
@@ -129,11 +119,18 @@ fun QuickAddHost(
     modifier: Modifier = Modifier,
     showButton: Boolean = true,
     projectLocalId: Long? = null,
+    onToday: Boolean = false,
     viewModel: QuickAddViewModel = hiltViewModel(),
 ) {
     val presenter = viewModel.presenter
     val state by presenter.state.collectAsStateWithLifecycle()
     val today by viewModel.today.collectAsStateWithLifecycle()
+
+    // Only the instance on screen answers a capture asked for from outside.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(viewModel, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.serveRequests() }
+    }
 
     QuickAddHost(
         state = state,
@@ -142,7 +139,7 @@ fun QuickAddHost(
         callbacks = quickAddCallbacks(presenter),
         // The button opens on the project on screen, if any: a task written down
         // while looking at a project belongs to it far more often than to the inbox.
-        onOpen = { presenter.open(QuickAddRequest(projectLocalId = projectLocalId)) },
+        onOpen = { presenter.open(QuickAddRequest(projectLocalId = projectLocalId, todayProjects = onToday)) },
         modifier = modifier,
         showButton = showButton,
     )
@@ -168,14 +165,16 @@ fun QuickAddHost(
     val addedToInbox = stringResource(R.string.task_toast_addedToInbox)
     val addedToProject = stringResource(R.string.task_toast_addedToProject)
     val failed = stringResource(R.string.task_toast_failedAdd)
+    val todayLocked = stringResource(R.string.task_toast_todayLocked)
 
-    LaunchedEffect(messages, addedToInbox, addedToProject, failed) {
+    LaunchedEffect(messages, addedToInbox, addedToProject, failed, todayLocked) {
         messages.collect { message ->
             snackbars.showSnackbar(
                 when (message) {
                     QuickAddMessage.ADDED_TO_INBOX -> addedToInbox
                     QuickAddMessage.ADDED_TO_PROJECT -> addedToProject
                     QuickAddMessage.FAILED -> failed
+                    QuickAddMessage.TODAY_LOCKED -> todayLocked
                 },
             )
         }
@@ -199,7 +198,16 @@ fun QuickAddHost(
                 )
             }
         }
-        SnackbarHost(hostState = snackbars, modifier = Modifier.align(Alignment.BottomCenter))
+        // What was just written down is said above the button rather than across
+        // it: adding one thing is how the next one starts, and a message covering
+        // the button would be in the way of exactly that. A screen that leaves
+        // the button out still answers a share, so the message then stays on the
+        // bottom edge with nothing to keep clear of.
+        SnackbarAboveFab(
+            hostState = snackbars,
+            fabShown = showButton,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 
     if (state.visible) {
@@ -217,10 +225,12 @@ fun quickAddCallbacks(presenter: QuickAddPresenter): QuickAddCallbacks =
             onKeepEditing = presenter::keepEditing,
             onTitles = presenter::setTitles,
             onDescription = presenter::setDescription,
+            onSwapFields = presenter::swapFields,
             onPriority = presenter::setPriority,
             onDayPart = presenter::setDayPart,
             onDueDate = presenter::setDueDate,
             onLabels = presenter::setLabels,
+            onBug = presenter::toggleBug,
             onRejectAutoLabel = presenter::rejectAutoLabel,
             onChooseProject = presenter::chooseProject,
             onPickingProject = presenter::setPickingProject,
@@ -288,7 +298,7 @@ fun QuickAddSheetContent(
     modifier: Modifier = Modifier,
 ) {
     if (state.pickingProject) {
-        ProjectPicker(state = state, callbacks = callbacks, modifier = modifier)
+        ProjectPicker(state = state, today = today, callbacks = callbacks, modifier = modifier)
     } else {
         QuickAddFields(state = state, today = today, callbacks = callbacks, modifier = modifier)
     }
@@ -329,95 +339,128 @@ private fun QuickAddFields(
     LaunchedEffect(Unit) { focus.requestFocus() }
     val titleLabel = stringResource(R.string.dialog_quickAdd_titleAriaLabel)
     val descriptionLabel = stringResource(R.string.dialog_quickAdd_descriptionAriaLabel)
+    val swapLabel = stringResource(R.string.dialog_quickAdd_swapFields)
+    var panel by rememberSaveable { mutableStateOf<QuickAddPanel?>(null) }
+    val keyboard = LocalSoftwareKeyboardController.current
 
-    Column(
-        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        // The title is the one thing the sheet is opened for, so it is written
-        // large and without a box: a field that looks like a form asks to be
-        // filled in, a line that looks like a heading asks to be written.
-        TextField(
-            value = state.draft.titles,
-            onValueChange = callbacks.onTitles,
-            placeholder = { Text(stringResource(R.string.dialog_quickAdd_titlePlaceholder)) },
-            textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium),
-            colors = borderlessFieldColors(),
-            visualTransformation = HiddenTitleTail,
+    // The sheet is anchored to the bottom, so any change in its content height moves
+    // its top edge. Chips that appear while typing (auto labels, project
+    // suggestions) would make the whole sheet jump up and down, so the content
+    // always takes the full height it is offered and grows inside it instead.
+    Column(modifier = modifier.fillMaxWidth().fillMaxHeight()) {
+        Column(
             modifier =
                 Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
-                    .focusRequester(focus)
-                    .semantics { contentDescription = titleLabel },
-        )
-
-        TextField(
-            value = state.draft.description,
-            onValueChange = callbacks.onDescription,
-            placeholder = { Text(stringResource(R.string.dialog_quickAdd_descriptionPlaceholder)) },
-            textStyle = MaterialTheme.typography.bodyLarge,
-            colors = borderlessFieldColors(),
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
-                    .semantics { contentDescription = descriptionLabel },
-        )
-
-        AutoLabelChips(names = state.autoLabels, onReject = callbacks.onRejectAutoLabel)
-        SuggestedProjectChips(projects = state.suggestedProjects, onChoose = callbacks.onChooseProject)
-
-        // Where the task goes and when it is for are the two facts a capture
-        // most often settles, so they sit together on one line under the text.
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            DestinationChip(projectTitle = state.projectTitle, onPick = { callbacks.onPickingProject(true) })
-            // A date is a plan, and the inbox holds what has not been planned
-            // yet, so scheduling is offered only once the task has a home. The
-            // same rule hides these controls in the web client.
-            if (!state.draft.isInbox) {
-                DueDateChips(dueDate = state.draft.dueDate, today = today, onPick = callbacks.onDueDate)
+            // The title is the one thing the sheet is opened for, so it is written
+            // large and without a box: a field that looks like a form asks to be
+            // filled in, a line that looks like a heading asks to be written. The
+            // description follows it as prose.
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TextField(
+                        value = state.draft.titles,
+                        onValueChange = callbacks.onTitles,
+                        placeholder = { Text(stringResource(R.string.dialog_quickAdd_titlePlaceholder)) },
+                        textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium),
+                        colors = borderlessFieldColors(),
+                        visualTransformation = HiddenTitleTail,
+                        keyboardOptions = TEXT_KEYBOARD,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp)
+                                .focusRequester(focus)
+                                .semantics { contentDescription = titleLabel },
+                    )
+
+                    TextField(
+                        value = state.draft.description,
+                        onValueChange = callbacks.onDescription,
+                        placeholder = { Text(stringResource(R.string.dialog_quickAdd_descriptionPlaceholder)) },
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        colors = borderlessFieldColors(),
+                        keyboardOptions = TEXT_KEYBOARD,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp)
+                                .semantics { contentDescription = descriptionLabel },
+                    )
+                }
+
+                // Exchanges the two fields above: a thought written into the wrong
+                // one moves without being retyped, exactly as it stands, and the
+                // same button puts it back.
+                IconButton(
+                    onClick = callbacks.onSwapFields,
+                    modifier =
+                        Modifier
+                            .padding(top = 4.dp, end = 4.dp)
+                            .semantics { contentDescription = swapLabel },
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.SwapVert,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
+
+            AutoLabelChips(names = state.autoLabels, onReject = callbacks.onRejectAutoLabel)
+            SuggestedLabelChips(
+                labels = state.suggestedLabels,
+                onAdd = { label -> callbacks.onLabels(state.draft.labelNames + label.name) },
+            )
+            SuggestedProjectChips(projects = state.suggestedProjects, onChoose = callbacks.onChooseProject)
+
+            // Where the task goes and when it is for are one decision while the
+            // focus lock is on, so they sit in one card that explains the lock.
+            PlacementCard(state = state, today = today, callbacks = callbacks)
         }
 
-        HorizontalDivider(
-            color = MaterialTheme.colorScheme.outlineVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        // Priority, part of the day and labels are set less often than the title,
+        // so they wait in a bar pinned above the keyboard: each shows its value and
+        // opens its editor on a tap. The save button lives there too, so it never
+        // scrolls out of reach.
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        AttributePanel(panel = panel, state = state, callbacks = callbacks, onClose = { panel = null })
+        AttributeBar(
+            state = state,
+            open = panel,
+            onToggle = { target ->
+                if (panel != target) keyboard?.hide()
+                panel = if (panel == target) null else target
+            },
+            onBug = callbacks.onBug,
+            onSubmit = callbacks.onSubmit,
+            submitDescription = submitLabel(state.draft.titleLines.size),
         )
-
-        PrioritySelector(priority = state.draft.priority, onSelect = callbacks.onPriority)
-        DayPartSelector(dayPart = state.draft.dayPart, onSelect = callbacks.onDayPart)
-        LabelSelector(
-            known = state.knownLabels,
-            selected = state.draft.labelNames,
-            onChange = callbacks.onLabels,
-            recentOrder = state.recentLabelOrder,
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = callbacks.onDismiss) { Text(stringResource(R.string.common_cancel)) }
-            Button(
-                onClick = callbacks.onSubmit,
-                enabled = state.draft.canSubmit && !state.submitting,
-                contentPadding = PaddingValues(start = 16.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.ArrowUpward,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(submitLabel(state.draft.titleLines.size), modifier = Modifier.padding(start = 8.dp))
-            }
-        }
     }
 }
+
+/** The editors the bar above the keyboard can open, one at a time. */
+internal enum class QuickAddPanel { PRIORITY, DAY_PART, LABELS }
+
+/**
+ * Tells the keyboard exactly what these fields hold: free multi-line prose, so it
+ * capitalises sentences, corrects words and may offer proofreading. Left implicit,
+ * a keyboard has to guess from the defaults.
+ */
+private val TEXT_KEYBOARD =
+    KeyboardOptions(
+        capitalization = KeyboardCapitalization.Sentences,
+        autoCorrectEnabled = true,
+        keyboardType = KeyboardType.Text,
+    )
 
 /** A text field drawn as bare text on the sheet: no box, no underline. */
 @Composable
@@ -439,6 +482,42 @@ private fun submitLabel(lines: Int): String =
     } else {
         stringResource(R.string.dialog_quickAdd_submitSingle)
     }
+
+/**
+ * The labels the on-device model thinks the title calls for.
+ *
+ * Unlike the labels a rule earns these are not on the task until tapped: a
+ * model that is right four times out of five is still wrong the fifth, and a
+ * label the user never chose is worse than one they had to pick themselves.
+ * Tapping one moves it onto the draft, where it shows on the labels button
+ * like any other choice.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SuggestedLabelChips(
+    labels: List<Label>,
+    onAdd: (Label) -> Unit,
+) {
+    if (labels.isEmpty()) return
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Text(
+            text = stringResource(R.string.native_labelSuggest_suggested),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (label in labels) {
+                val add = stringResource(R.string.native_labelSuggest_add, label.name)
+                SuggestionChip(
+                    onClick = { onAdd(label) },
+                    label = { Text(label.name) },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    modifier = Modifier.semantics { contentDescription = add },
+                )
+            }
+        }
+    }
+}
 
 /**
  * The labels the title has earned, each with a way to take it off.
@@ -524,171 +603,6 @@ private fun SuggestedProjectChips(
             }
         }
     }
-}
-
-/** Where the task is going, and the way to change it. */
-@Composable
-private fun DestinationChip(
-    projectTitle: String?,
-    onPick: () -> Unit,
-) {
-    val name = projectTitle ?: stringResource(R.string.nav_inbox)
-    AssistChip(
-        onClick = onPick,
-        label = { Text(name) },
-        leadingIcon = {
-            Icon(
-                imageVector = if (projectTitle == null) Icons.Outlined.Inbox else Icons.Outlined.Folder,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        },
-        trailingIcon = { Icon(Icons.Filled.ArrowDropDown, contentDescription = null) },
-        border = null,
-        colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        modifier = Modifier.semantics { contentDescription = name },
-    )
-}
-
-/** Today, tomorrow, or a day off the calendar. Tapping the day already set clears it. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DueDateChips(
-    dueDate: LocalDate?,
-    today: LocalDate,
-    onPick: (LocalDate?) -> Unit,
-) {
-    var picking by remember { mutableStateOf(false) }
-    val tomorrow = today.plusDays(1)
-    val custom = dueDate?.takeIf { it != today && it != tomorrow }
-
-    DayChip(stringResource(R.string.common_today), dueDate == today) { onPick(today) }
-    DayChip(stringResource(R.string.common_tomorrow), dueDate == tomorrow) { onPick(tomorrow) }
-    DayChip(
-        text =
-            custom?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
-                ?: stringResource(R.string.dialog_quickAdd_pickDateTitle),
-        selected = custom != null,
-    ) { picking = true }
-
-    if (!picking) return
-    // The picker speaks in UTC midnights, so the day is read back at that offset
-    // and only then handed on, to a caller that knows the user's own zone.
-    val state =
-        rememberDatePickerState(
-            initialSelectedDateMillis = dueDate?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli(),
-            selectableDates = remember(today) { futureSelectableDates(today) },
-        )
-    DatePickerDialog(
-        onDismissRequest = { picking = false },
-        confirmButton = {
-            TextButton(
-                enabled =
-                    state.selectedDateMillis?.let {
-                        !Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().isBefore(today)
-                    } == true,
-                onClick = {
-                    picking = false
-                    val picked = state.selectedDateMillis ?: return@TextButton
-                    onPick(Instant.ofEpochMilli(picked).atZone(ZoneOffset.UTC).toLocalDate())
-                },
-            ) { Text(stringResource(R.string.common_save)) }
-        },
-        dismissButton = {
-            TextButton(onClick = { picking = false }) { Text(stringResource(R.string.common_cancel)) }
-        },
-    ) {
-        DatePicker(state = state)
-    }
-}
-
-@Composable
-private fun DayChip(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(text) },
-        modifier = Modifier.semantics { contentDescription = text },
-    )
-}
-
-/**
- * Where the task can go.
- *
- * The inbox leads, because it is the answer for anything not yet decided. The
- * places this device filed work into lately come next, lifted out of the main
- * list so nothing is offered twice, and everything else follows in the order the
- * project list is kept in.
- */
-@Composable
-private fun ProjectPicker(
-    state: QuickAddUiState,
-    callbacks: QuickAddCallbacks,
-    modifier: Modifier = Modifier,
-) {
-    val searchLabel = stringResource(R.string.dialog_quickAdd_searchProjectsPlaceholder)
-    Column(modifier = modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = state.projectQuery,
-            onValueChange = callbacks.onProjectQuery,
-            placeholder = { Text(searchLabel) },
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .semantics { contentDescription = searchLabel },
-        )
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
-            contentPadding = PaddingValues(bottom = 24.dp),
-        ) {
-            item {
-                PickerRow(title = stringResource(R.string.nav_inbox)) { callbacks.onChooseProject(null) }
-            }
-            if (state.recentProjects.isNotEmpty()) {
-                item { PickerHeading(stringResource(R.string.native_quickAdd_recentProjects)) }
-                items(state.recentProjects, key = { "recent-${it.localId}" }) { project ->
-                    PickerRow(project.title) { callbacks.onChooseProject(project.localId) }
-                }
-                item { HorizontalDivider() }
-            }
-            items(state.otherProjects, key = { it.localId }) { project ->
-                PickerRow(project.title) { callbacks.onChooseProject(project.localId) }
-            }
-            if (state.recentProjects.isEmpty() && state.otherProjects.isEmpty()) {
-                item { PickerHeading(stringResource(R.string.dialog_quickAdd_noMatches)) }
-            }
-        }
-        TextButton(
-            onClick = { callbacks.onPickingProject(false) },
-            modifier = Modifier.align(Alignment.End).padding(horizontal = 8.dp, vertical = 4.dp),
-        ) { Text(stringResource(R.string.common_cancel)) }
-    }
-}
-
-@Composable
-private fun PickerHeading(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-    )
-}
-
-@Composable
-private fun PickerRow(
-    title: String,
-    onClick: () -> Unit,
-) {
-    ListItem(
-        headlineContent = { Text(title) },
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).semantics { contentDescription = title },
-    )
 }
 
 /** How much of the accent the auto-label chips are filled with. The web's `bg-primary/5`. */

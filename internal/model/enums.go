@@ -157,11 +157,12 @@ const (
 	ClientIOS     ClientKind = "ios"
 	ClientCLI     ClientKind = "cli"
 	ClientAndroid ClientKind = "android"
+	ClientDesktop ClientKind = "desktop"
 )
 
 func (c ClientKind) IsValid() bool {
 	switch c {
-	case ClientWeb, ClientIOS, ClientCLI, ClientAndroid:
+	case ClientWeb, ClientIOS, ClientCLI, ClientAndroid, ClientDesktop:
 		return true
 	}
 	return false

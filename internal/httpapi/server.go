@@ -1,14 +1,17 @@
 package httpapi
 
 import (
+	"errors"
 	"log/slog"
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/compress"
 	"github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/lebe-dev/turboist/internal/auth"
 	"github.com/lebe-dev/turboist/internal/config"
 	"github.com/lebe-dev/turboist/internal/logging"
+	"github.com/lebe-dev/turboist/internal/model"
 	"github.com/lebe-dev/turboist/internal/repo"
 	"github.com/lebe-dev/turboist/internal/service"
 	"github.com/lebe-dev/turboist/internal/service/events"
@@ -84,8 +87,9 @@ type VersionResponse struct {
 // PublicConfigResponse is the body of GET /api/config: what the SPA needs
 // before anybody has signed in.
 type PublicConfigResponse struct {
-	Sentry   PublicSentryConfig   `json:"sentry"`
-	Passkeys PublicPasskeysConfig `json:"passkeys"`
+	Sentry       PublicSentryConfig       `json:"sentry"`
+	Passkeys     PublicPasskeysConfig     `json:"passkeys"`
+	Capabilities PublicCapabilitiesConfig `json:"capabilities"`
 }
 
 // PublicSentryConfig tells the SPA how to start Sentry; a blank DSN leaves it off.
@@ -98,6 +102,17 @@ type PublicSentryConfig struct {
 type PublicPasskeysConfig struct {
 	Enabled   bool `json:"enabled"`
 	Available bool `json:"available"`
+}
+
+// PublicCapabilitiesConfig advertises optional server features so a native
+// client can check support before offering them. Boolean fields are additive:
+// an absent field means the server predates the feature, and false means the
+// feature is unavailable on this instance.
+type PublicCapabilitiesConfig struct {
+	DesktopSessions bool `json:"desktopSessions"`
+	// LinkPreview advertises POST /api/v1/link-preview: a client may ask for the
+	// title and description of a link before creating the task.
+	LinkPreview bool `json:"linkPreview"`
 }
 
 // NewApp creates a Fiber app with the custom error handler and standard middleware.
@@ -117,7 +132,26 @@ func NewApp(deps Deps) *fiber.App {
 	if deps.Log != nil {
 		app.Use(AccessLogMiddleware(deps.Log))
 	}
+	app.Use(compress.New(compress.Config{
+		Next:  skipCompression,
+		Level: compress.LevelBestSpeed,
+	}))
 	return app
+}
+
+// eventStreamPath is the SSE endpoint; see skipCompression.
+const eventStreamPath = "/api/v1/events"
+
+// skipCompression keeps the SSE stream out of the compressor: compression
+// buffers its output, so events would wait in the buffer instead of reaching
+// the browser as they happen. Everything else — the JSON API and the SPA's
+// assets — is compressed for clients that accept it. The SPA is used mostly
+// from a phone, and a reverse proxy in front of the server cannot be relied on
+// to do it (nginx compresses only text/html unless told otherwise).
+// The fastest level is used: the bulk of the saving comes at any level, and
+// these are dynamic responses compressed on every request.
+func skipCompression(c fiber.Ctx) bool {
+	return c.Path() == eventStreamPath
 }
 
 // RegisterRoutes wires the public endpoints and returns the authenticated API
@@ -155,8 +189,15 @@ func RegisterRoutes(app *fiber.App, deps Deps) fiber.Router {
 				Enabled:   deps.PasskeyRepo != nil,
 				Available: passkeysAvailable,
 			},
+			Capabilities: PublicCapabilitiesConfig{
+				DesktopSessions: true,
+				LinkPreview:     true,
+			},
 		})
 	})
+	// Desktop clients relay browser error envelopes here because the webview
+	// may only talk to its pinned origin; the server forwards them to Sentry.
+	app.Post("/api/sentry-tunnel", sentryTunnelHandler(deps.SentryFrontendDSN))
 	return app.Group(
 		"/api/v1",
 		SetupCheckMiddleware(deps.UserRepo),
@@ -168,30 +209,49 @@ func RegisterRoutes(app *fiber.App, deps Deps) fiber.Router {
 	)
 }
 
+// resolveAppError maps an error returned by a handler to the AppError the
+// response is rendered from. Both the central error handler and the Sentry
+// middleware go through it, so what is reported is what the client actually
+// received: a refusal the API answers as a 4xx is never reported as a 500.
+func resolveAppError(err error) *AppError {
+	// The Today focus lock is asked deep inside services that many handlers call
+	// and wrap as an internal error. A refusal is never a server fault, so
+	// whichever path it came up through, it is answered as the lock's 409.
+	var locked *service.TodayLockedError
+	if errors.As(err, &locked) {
+		return ErrTodayLocked(model.FormatUTC(locked.Until), locked.ProjectID)
+	}
+	var appErr *AppError
+	if errors.As(err, &appErr) {
+		if appErr != nil {
+			return appErr
+		}
+		// A typed nil *AppError is still a failed request, but it carries no
+		// cause worth keeping (calling Error on it would panic).
+		return &AppError{HTTPStatus: 500, Code: CodeInternalError, Message: "unexpected server error"}
+	}
+	var fiberErr *fiber.Error
+	if errors.As(err, &fiberErr) && fiberErr != nil {
+		code := CodeInternalError
+		if fiberErr.Code == fiber.StatusNotFound {
+			code = CodeNotFound
+		}
+		return &AppError{HTTPStatus: fiberErr.Code, Code: code, Message: fiberErr.Message}
+	}
+	return &AppError{
+		HTTPStatus: 500,
+		Code:       CodeInternalError,
+		Message:    "unexpected server error",
+		Internal:   err,
+	}
+}
+
 func makeErrorHandler(log *slog.Logger) fiber.ErrorHandler {
 	return func(c fiber.Ctx, err error) error {
-		var appErr *AppError
-		switch e := err.(type) {
-		case nil:
+		if err == nil {
 			return nil
-		case *AppError:
-			if e != nil {
-				appErr = e
-			}
-		case *fiber.Error:
-			if e != nil {
-				code := CodeInternalError
-				if e.Code == 404 {
-					code = CodeNotFound
-				}
-				appErr = &AppError{HTTPStatus: e.Code, Code: code, Message: e.Message}
-			}
-		default:
-			appErr = &AppError{HTTPStatus: 500, Code: CodeInternalError, Message: "unexpected server error", Internal: err}
 		}
-		if appErr == nil {
-			appErr = &AppError{HTTPStatus: 500, Code: CodeInternalError, Message: "unexpected server error"}
-		}
+		appErr := resolveAppError(err)
 		ctx := c.Context()
 		reqLog := logging.FromContext(ctx)
 		if log != nil && appErr.HTTPStatus >= 500 && appErr.Internal != nil {

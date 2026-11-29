@@ -16,13 +16,13 @@ When a project is assigned to a category, the priority of all its open tasks (ro
 
 ## Rules
 
-1. **Important** — projects can be assigned at any time, as long as fewer than 3 are placed there.
-2. **Medium** — each completion of a task inside an Important project opens +1 slot in Medium.
-3. **Rest** — each completion of a task inside a Medium project opens +1 slot in Rest.
+1. **Important** - projects can be assigned at any time, as long as fewer than 3 are placed there.
+2. **Medium** - each completion of a task inside an Important project opens +1 slot in Medium.
+3. **Rest** - each completion of a task inside a Medium project opens +1 slot in Rest.
 4. Important does **not** affect Rest directly. The chain is: Important → Medium → Rest.
-5. Removing a project from a category frees the slot but does **not** open a slot in the next category — only completion does.
+5. Removing a project from a category frees the slot but does **not** open a slot in the next category - only completion does.
 6. Earned capacity accumulates and never expires.
-7. Capacity grants are idempotent per task (`tasks.troiki_capacity_granted`) — re-completing a task does not yield extra capacity.
+7. Capacity grants are idempotent per task (`tasks.troiki_capacity_granted`) - re-completing a task does not yield extra capacity.
 
 ## Initial State (initial fill)
 
@@ -47,4 +47,4 @@ Pressing **Reset the system** (visible in place of Start once a cycle is running
 - Zeroes earned Medium and Rest capacity (`users.troiki_medium_capacity = 0`, `troiki_rest_capacity = 0`).
 - Flips the cycle flag back (`users.troiki_started = 0`).
 
-Task priorities are intentionally left untouched — a reset clears the *cycle*, not the user's backlog. The operation is idempotent: calling Reset on an already-reset system is a no-op.
+Task priorities are intentionally left untouched - a reset clears the *cycle*, not the user's backlog. The operation is idempotent: calling Reset on an already-reset system is a no-op.

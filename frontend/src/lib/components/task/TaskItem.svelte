@@ -33,7 +33,8 @@
 	import PostponeBadge from './PostponeBadge.svelte';
 	import TaskActionsMenu from './TaskActionsMenu.svelte';
 	import MarkdownText from '$lib/components/MarkdownText.svelte';
-	import { stripMarkdownSyntax } from '$lib/utils/markdown';
+	import ExternalLinkButton from '$lib/components/ExternalLinkButton.svelte';
+	import { parseSoleLink, stripMarkdownSyntax } from '$lib/utils/markdown';
 	import { SUBTASK_COLLAPSE_KEY, type SubtaskCollapseCtx } from '$lib/context/subtaskCollapse';
 	import { DAY_PART_DRAG_KEY, DEPENDENCY_DRAG_KEY } from '$lib/context/dependencyDrag';
 	import type { DependencyDrag } from '$lib/hooks/useDependencyDrag.svelte';
@@ -46,9 +47,11 @@
 		hasDragKind,
 		readDraggedTask,
 		initTouchDrag,
+		initPointerDrag,
 		updateTouchDrag,
 		endTouchDrag
 	} from '$lib/utils/dnd';
+	import { isDesktopPlatform } from '$lib/native/platform';
 
 	let {
 		task,
@@ -107,6 +110,11 @@
 			!taskSelectionStore.mode &&
 			(!dependencyDrag || (task.status === 'open' && !forceCompleted))
 	);
+	// WKWebView drops the HTML5 drag events, so the desktop shell carries rows
+	// with pointer events instead of the native drag API.
+	const desktop = isDesktopPlatform();
+	const nativeDragSource = $derived(dragSource && !desktop);
+	const pointerDragSource = $derived(dragSource && desktop);
 	const subtaskDropTarget = $derived(!!dependencyDrag && draggable && !taskSelectionStore.mode);
 	const subtaskDropHovered = $derived(dependencyDrag?.hover?.targetId === task.id);
 	const subtaskDropMode = $derived(dependencyDrag?.hover?.mode ?? null);
@@ -137,7 +145,7 @@
 	function onTaskDragStart(e: DragEvent) {
 		setTaskDrag(e, task.id);
 		dependencyDrag?.begin(task.id);
-		dayPartDrag?.begin(task.id);
+		dayPartDrag?.begin(task.id, { x: e.clientX, y: e.clientY });
 	}
 
 	function onTaskDragEnd() {
@@ -146,6 +154,10 @@
 		// A drop has already ended the gesture; this covers a release anywhere else.
 		dependencyDrag?.cancel();
 		dayPartDrag?.cancel();
+	}
+
+	function onTaskPointerDown(e: PointerEvent) {
+		initPointerDrag(e, task.id);
 	}
 
 	// Which of the two gestures the pointer is currently over this row for, from
@@ -287,6 +299,7 @@
 	const taskHref = $derived(resolve('/(app)/task/[id]', { id: String(task.id) }));
 	const description = $derived(task.description?.trim() ?? '');
 	const descriptionPreview = $derived(stripMarkdownSyntax(description));
+	const descriptionLink = $derived(parseSoleLink(description));
 	const descriptionExpandable = $derived(description.length > 100);
 	const isRecurring = $derived(!!task.recurrenceRule || task.sourceTaskId !== null);
 	const showTroikiBadge = $derived(
@@ -381,12 +394,13 @@
 	class:opacity-40={dependencySource || dayPartSource}
 	style:padding-left={onToggleCollapse ? `${depth * 1.5 + 0.25}rem` : `${depth * 1.5 + 0.75}rem`}
 	data-task-id={task.id}
-	draggable={dragSource}
-	ondragstart={dragSource ? onTaskDragStart : undefined}
-	ondragend={dragSource ? onTaskDragEnd : undefined}
+	draggable={nativeDragSource}
+	ondragstart={nativeDragSource ? onTaskDragStart : undefined}
+	ondragend={nativeDragSource ? onTaskDragEnd : undefined}
 	ondragover={subtaskDropTarget ? onDependencyDragOver : reparentEnabled ? onChildDragOver : undefined}
 	ondragleave={subtaskDropTarget ? onDependencyDragLeave : reparentEnabled ? onChildDragLeave : undefined}
 	ondrop={subtaskDropTarget ? onDependencyDrop : reparentEnabled ? onChildDrop : undefined}
+	onpointerdown={pointerDragSource ? onTaskPointerDown : undefined}
 	ontouchstart={dragSource ? onTaskTouchStart : undefined}
 	ontouchmove={draggable && !taskSelectionStore.mode ? onTaskTouchMove : undefined}
 	ontouchend={draggable && !taskSelectionStore.mode ? onTaskTouchEnd : undefined}
@@ -461,7 +475,8 @@
 		<div class="flex items-center gap-2">
 			<a
 				href={taskHref}
-				class="min-w-0 flex-1 break-words text-sm leading-snug md:truncate"
+				draggable={false}
+				class="min-w-0 flex-1 break-words text-sm leading-snug"
 				class:font-medium={!checked}
 				class:line-through={checked}
 				class:text-muted-foreground={checked || depth > 0}
@@ -480,7 +495,11 @@
 			{/if}
 		</div>
 
-		{#if descriptionPreview && !hideDescription}
+		{#if descriptionLink && !hideDescription}
+			<div class="min-w-0">
+				<ExternalLinkButton link={descriptionLink} compact />
+			</div>
+		{:else if descriptionPreview && !hideDescription}
 			<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
 			<p
 				class="[overflow-wrap:anywhere] text-xs text-muted-foreground/70"

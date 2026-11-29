@@ -28,7 +28,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -42,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -66,14 +66,15 @@ import ru.tinyops.turboist.nativeapp.projects.ProjectMessage
 import ru.tinyops.turboist.nativeapp.tasks.DependencyAdded
 import ru.tinyops.turboist.nativeapp.tasks.TaskListRow
 import ru.tinyops.turboist.nativeapp.tasks.ui.CompletedToggle
+import ru.tinyops.turboist.nativeapp.tasks.ui.ListPlacement
 import ru.tinyops.turboist.nativeapp.tasks.ui.SubtaskDependencies
-import ru.tinyops.turboist.nativeapp.tasks.ui.SubtaskDetachZone
 import ru.tinyops.turboist.nativeapp.tasks.ui.SubtaskDragMarks
+import ru.tinyops.turboist.nativeapp.tasks.ui.SubtaskDragPanel
 import ru.tinyops.turboist.nativeapp.tasks.ui.SubtaskDragState
-import ru.tinyops.turboist.nativeapp.tasks.ui.SubtaskDragTooltip
 import ru.tinyops.turboist.nativeapp.tasks.ui.TaskRow
 import ru.tinyops.turboist.nativeapp.tasks.ui.subtaskDragFade
 import ru.tinyops.turboist.nativeapp.tasks.ui.subtaskDragSource
+import ru.tinyops.turboist.nativeapp.ui.ListRowType
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -94,6 +95,7 @@ data class ProjectBoardCallbacks(
     val onTogglePin: () -> Unit,
     val onSetTroiki: (TroikiCategory?) -> Unit,
     val onSetPrivate: (Boolean) -> Unit,
+    val onSetTodayLockExempt: (Boolean) -> Unit,
     val onDelete: () -> Unit,
     /** A task was dropped onto another's edge: the first now waits for the second. */
     val onMakeDependent: (draggedLocalId: Long, targetLocalId: Long) -> Unit = { _, _ -> },
@@ -177,6 +179,7 @@ fun ProjectScreen(
                     ProjectHeader(
                         state = state,
                         onRename = { renamingProject = true },
+                        onAddTask = { state.columns.firstOrNull { it.sectionLocalId == null }?.let { addingTo = it } },
                         onAddSection = { addingSection = true },
                         onDelete = { deletingProject = true },
                         callbacks = callbacks,
@@ -261,6 +264,7 @@ fun ProjectScreen(
                     onTogglePin = presenter::togglePin,
                     onSetTroiki = presenter::setTroikiCategory,
                     onSetPrivate = presenter::setPrivate,
+                    onSetTodayLockExempt = presenter::setTodayLockExempt,
                     // Deleting the project takes the screen with it: what it was
                     // showing no longer exists anywhere.
                     onDelete = {
@@ -282,6 +286,7 @@ fun ProjectScreen(
 private fun ProjectHeader(
     state: ProjectBoardUiState,
     onRename: () -> Unit,
+    onAddTask: () -> Unit,
     onAddSection: () -> Unit,
     onDelete: () -> Unit,
     callbacks: ProjectBoardCallbacks,
@@ -334,6 +339,7 @@ private fun ProjectHeader(
                 state = state,
                 onDismiss = { open = false },
                 onRename = onRename,
+                onAddTask = onAddTask,
                 onAddSection = onAddSection,
                 onDelete = onDelete,
                 callbacks = callbacks,
@@ -357,6 +363,7 @@ private fun ProjectActionsMenu(
     state: ProjectBoardUiState,
     onDismiss: () -> Unit,
     onRename: () -> Unit,
+    onAddTask: () -> Unit,
     onAddSection: () -> Unit,
     onDelete: () -> Unit,
     callbacks: ProjectBoardCallbacks,
@@ -366,6 +373,10 @@ private fun ProjectActionsMenu(
         MenuItem(stringResource(R.string.dialog_project_editTitle)) {
             onDismiss()
             onRename()
+        }
+        MenuItem(stringResource(R.string.task_addTask)) {
+            onDismiss()
+            onAddTask()
         }
         MenuItem(stringResource(R.string.project_addSection)) {
             onDismiss()
@@ -382,6 +393,18 @@ private fun ProjectActionsMenu(
         ) {
             onDismiss()
             callbacks.onSetPrivate(!project.isPrivate)
+        }
+        MenuItem(
+            stringResource(
+                if (project.todayLockExempt) {
+                    R.string.native_project_todayLockExemptOff
+                } else {
+                    R.string.native_project_todayLockExemptOn
+                },
+            ),
+        ) {
+            onDismiss()
+            callbacks.onSetTodayLockExempt(!project.todayLockExempt)
         }
         HorizontalDivider()
         if (project.status == ProjectStatus.OPEN) {
@@ -454,6 +477,7 @@ private fun BoardBody(
     onMoveTask: (Task) -> Unit,
 ) {
     val drag = remember { SubtaskDragState() }
+    val placement = remember { ListPlacement() }
     val dependencies =
         SubtaskDependencies(
             enabled = true,
@@ -470,29 +494,36 @@ private fun BoardBody(
     PullToRefreshBox(
         isRefreshing = state.refreshing,
         onRefresh = callbacks.onRefresh,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().onPlaced { placement.coordinates = it },
     ) {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             for (column in state.columns) {
-                item(key = "heading-" + column.key) {
-                    ColumnHeading(
-                        column = column,
-                        onAdd = { onAddTo(column) },
-                        onRename = { onRename(column) },
-                        onDelete = { onDelete(column) },
-                        onMoveEarlier = { column.sectionLocalId?.let(callbacks.onMoveSectionEarlier) },
-                        onMoveLater = { column.sectionLocalId?.let(callbacks.onMoveSectionLater) },
-                    )
+                // The project's own column has no heading: it is just where work
+                // goes when no column was chosen, and adding to it is the project
+                // menu's job.
+                if (column.sectionLocalId != null) {
+                    item(key = "heading-" + column.key, contentType = ListRowType.HEADING) {
+                        ColumnHeading(
+                            column = column,
+                            onAdd = { onAddTo(column) },
+                            onRename = { onRename(column) },
+                            onDelete = { onDelete(column) },
+                            onMoveEarlier = { column.sectionLocalId?.let(callbacks.onMoveSectionEarlier) },
+                            onMoveLater = { column.sectionLocalId?.let(callbacks.onMoveSectionLater) },
+                        )
+                    }
                 }
-                if (column.isEmpty) {
-                    item(key = "empty-" + column.key) { ColumnNote(stringResource(R.string.section_noTasks)) }
+                if (column.isEmpty && (column.sectionLocalId != null || state.isEmpty)) {
+                    item(key = "empty-" + column.key, contentType = ListRowType.NOTE) {
+                        ColumnNote(stringResource(R.string.section_noTasks))
+                    }
                 }
-                items(column.open, key = { "task-" + it.task.localId }) { row ->
+                items(column.open, key = { "task-" + it.task.localId }, contentType = { ListRowType.TASK }) { row ->
                     BoardTaskRow(row, zone, today, callbacks, onMoveTask, drag, dependencies)
                 }
                 if (column.done.isNotEmpty()) {
                     val expanded = shownDone[column.key] == true
-                    item(key = "done-" + column.key) {
+                    item(key = "done-" + column.key, contentType = ListRowType.TOGGLE) {
                         CompletedToggle(
                             text = stringResource(R.string.native_project_finished),
                             count = column.done.size,
@@ -501,27 +532,26 @@ private fun BoardBody(
                         )
                     }
                     if (expanded) {
-                        items(column.done, key = { "done-task-" + it.task.localId }) { row ->
+                        items(
+                            column.done,
+                            key = { "done-task-" + it.task.localId },
+                            contentType = { ListRowType.TASK },
+                        ) { row ->
                             BoardTaskRow(row, zone, today, callbacks, onMoveTask, drag, dependencies)
                         }
                     }
                 }
             }
         }
-        // Over the list rather than in it, so appearing never pushes the rows out
-        // from under the finger; and only for a subtask, the one thing it can lift.
-        val dragged = drag.draggedLocalId
-        if (dragged != null && state.canDetach(dragged)) {
-            Surface(
-                tonalElevation = 3.dp,
-                shadowElevation = 6.dp,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-            ) {
-                SubtaskDetachZone(drag, modifier = Modifier.padding(bottom = 8.dp))
-            }
-        }
+        // The one thing a drag opens: the action panel, beside the carried row.
+        SubtaskDragPanel(
+            drag = drag,
+            dependencies = dependencies,
+            rows = rows,
+            placement = placement,
+            modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 12.dp),
+        )
     }
-    SubtaskDragTooltip(drag, rows, dependencies)
 }
 
 @Composable

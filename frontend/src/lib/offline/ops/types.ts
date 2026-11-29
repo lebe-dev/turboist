@@ -30,6 +30,12 @@ export type NowFn = () => string;
  */
 export interface OfflineOp {
 	readonly type: OfflineOpType;
+	/**
+	 * True when the op creates a task. The enqueue path then mints a negative
+	 * `tmpId` before synthesis, and the replay engine records the tmpId -> server
+	 * id mapping once the create succeeds.
+	 */
+	readonly createsTask?: boolean;
 	match(path: string, method: string, body: unknown): Record<string, unknown> | null;
 	/**
 	 * Optional pre-enqueue check, run by `tryEnqueue` before anything is synthesized

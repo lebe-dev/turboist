@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import ru.tinyops.turboist.core.model.AutoLabelRule
+import ru.tinyops.turboist.core.model.LinkTitleRule
 import ru.tinyops.turboist.core.model.ProjectSuggestionRule
 import ru.tinyops.turboist.core.network.ServerUrl
 import ru.tinyops.turboist.core.network.dto.PatchUserSettingsRequest
@@ -39,6 +40,14 @@ class WriteRepoSettingsActions
         override suspend fun putProjectSuggestions(rules: List<ProjectSuggestionRule>) {
             settings.putProjectSuggestions(rules)
         }
+
+        override suspend fun putLinkTitles(
+            enabled: Boolean?,
+            template: String?,
+            rules: List<LinkTitleRule>?,
+        ) {
+            settings.putLinkTitles(enabled = enabled, template = template, rules = rules)
+        }
     }
 
 /** The device's own choices, stored and applied. */
@@ -59,6 +68,10 @@ class StoredDeviceOptionActions
             // back and reads the stored answer, while the reverse order would
             // leave a scheduled job obeying a choice nothing remembers.
             metered.apply(allowed)
+        }
+
+        override suspend fun setSendErrorReports(allowed: Boolean) {
+            store.setSendErrorReports(allowed)
         }
     }
 

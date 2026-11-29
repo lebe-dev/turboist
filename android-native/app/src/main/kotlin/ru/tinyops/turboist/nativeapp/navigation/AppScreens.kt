@@ -23,6 +23,8 @@ import ru.tinyops.turboist.nativeapp.settings.SettingsSection
 import ru.tinyops.turboist.nativeapp.settings.ui.SettingsDestinations
 import ru.tinyops.turboist.nativeapp.settings.ui.SettingsScreen
 import ru.tinyops.turboist.nativeapp.settings.ui.SettingsSectionScreen
+import ru.tinyops.turboist.nativeapp.switcher.RecentRef
+import ru.tinyops.turboist.nativeapp.switcher.ui.QuickSwitcherHost
 import ru.tinyops.turboist.nativeapp.tasks.TaskAddress
 import ru.tinyops.turboist.nativeapp.tasks.ui.CompletedScreen
 import ru.tinyops.turboist.nativeapp.tasks.ui.InboxScreen
@@ -32,6 +34,7 @@ import ru.tinyops.turboist.nativeapp.tasks.ui.TodayScreen
 import ru.tinyops.turboist.nativeapp.tasks.ui.TomorrowScreen
 import ru.tinyops.turboist.nativeapp.tasks.ui.WeekScreen
 import ru.tinyops.turboist.nativeapp.templates.ui.TemplatesScreen
+import ru.tinyops.turboist.nativeapp.todaylock.ui.TodayLockControl
 import ru.tinyops.turboist.nativeapp.troiki.ui.TroikiScreen
 import ru.tinyops.turboist.nativeapp.unsent.ui.UnsentChangesScreen
 
@@ -182,21 +185,54 @@ class AppScreens(
         HarpoonAction(current = current, onOpen = open)
     },
     /**
+     * The Today focus lock, in the top bar while the Today screen is up. It reads
+     * the replicated preferences and queues a write, so a check about navigation
+     * puts a stand-in here.
+     */
+    val todayLock: @Composable () -> Unit = { TodayLockControl() },
+    /**
      * The capture surface — the button that opens it and the sheet it opens —
      * drawn over whichever screen is on top. It is an entry here rather than a
      * fixture of the shell so a check about navigation can compose the shell
      * without a database and a sync engine behind it.
      *
-     * It is told whether to draw its button and which project is on screen, so
+     * It is told whether to draw its button, which project is on screen and whether the
+     * Today screen is (which then leads the sheet with its projects), so
      * a task captured from a project's page lands in that project rather than
      * in the inbox. It stays composed either way: a share from another app
      * opens the sheet without anyone touching the button, so a screen that does
      * not want the button — one that has a control of its own in the same
      * corner — must not take the sheet down with it.
      */
-    val quickAdd: @Composable (Boolean, Long?) -> Unit = { showButton, projectLocalId ->
-        QuickAddHost(showButton = showButton, projectLocalId = projectLocalId)
+    val quickAdd: @Composable (Boolean, Long?, Boolean) -> Unit = { showButton, projectLocalId, onToday ->
+        QuickAddHost(showButton = showButton, projectLocalId = projectLocalId, onToday = onToday)
     },
+    /**
+     * The quick switcher — find a task or project, or file what was typed — drawn
+     * over whichever screen is on top. Composed always, because it also remembers
+     * every task and project the user opens, whichever way they got there.
+     */
+    val quickSwitcher: @Composable (QuickSwitcherSlot) -> Unit = { slot ->
+        QuickSwitcherHost(
+            open = slot.open,
+            onDismiss = slot.onDismiss,
+            visiting = slot.visiting,
+            onOpenTask = slot.openTask,
+            onOpenProject = slot.openProject,
+        )
+    },
+)
+
+/**
+ * What the shell hands the quick switcher: whether it is up, how to put it away,
+ * what is on screen (to remember as recently opened), and where a result leads.
+ */
+data class QuickSwitcherSlot(
+    val open: Boolean,
+    val onDismiss: () -> Unit,
+    val visiting: RecentRef?,
+    val openTask: (Long) -> Unit,
+    val openProject: (Long) -> Unit,
 )
 
 /**

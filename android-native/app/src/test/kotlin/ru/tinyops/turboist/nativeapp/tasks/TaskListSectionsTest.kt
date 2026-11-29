@@ -1,6 +1,7 @@
 package ru.tinyops.turboist.nativeapp.tasks
 
 import ru.tinyops.turboist.core.model.DayPart
+import ru.tinyops.turboist.core.model.TaskStatus
 import ru.tinyops.turboist.core.model.view.RelativeDay
 import ru.tinyops.turboist.nativeapp.R
 import java.time.LocalDate
@@ -66,6 +67,19 @@ class TaskListSectionsTest {
         val section = overdueSection(listOf(task(1)), titles)
 
         assertEquals(SectionHeading.Overdue, section?.heading)
+        assertEquals(listOf(1L), section?.rows?.map { it.task.localId })
+    }
+
+    @Test
+    fun `a day with nothing finished has no finished block at all`() {
+        assertNull(completedTodaySection(emptyList(), titles))
+    }
+
+    @Test
+    fun `the finished block starts folded so it leaves the open day its room`() {
+        val section = completedTodaySection(listOf(task(1, status = TaskStatus.COMPLETED)), titles)
+
+        assertEquals(true, section?.foldedByDefault)
         assertEquals(listOf(1L), section?.rows?.map { it.task.localId })
     }
 
@@ -191,5 +205,37 @@ class TaskListSectionsTest {
         val second = dayPartSections(listOf(task(2, dayPart = DayPart.MORNING)), titles, DayPart.EVENING)
 
         assertEquals(first.single().key, second.single().key)
+    }
+
+    @Test
+    fun `the first day of the following week gets a divider and the days before it do not`() {
+        val nextMonday = LocalDate.of(2026, 3, 16)
+        val sections =
+            withNextWeekDivider(
+                dueDaySections(
+                    listOf(
+                        task(1, dueAt = noon(LocalDate.of(2026, 3, 15))),
+                        task(2, dueAt = noon(nextMonday)),
+                        task(3, dueAt = noon(nextMonday.plusDays(2))),
+                    ),
+                    titles,
+                    zone,
+                    LocalDate.of(2026, 3, 15),
+                ),
+                nextMonday,
+            )
+
+        assertEquals(listOf(null, R.string.page_nextWeek_nextWeekTitle, null), sections.map { it.dividerRes })
+    }
+
+    @Test
+    fun `no divider is added when nothing falls in the following week`() {
+        val sections =
+            withNextWeekDivider(
+                dueDaySections(listOf(task(1, dueAt = noon(today)), task(2)), titles, zone, today),
+                null,
+            )
+
+        assertTrue(sections.all { it.dividerRes == null })
     }
 }

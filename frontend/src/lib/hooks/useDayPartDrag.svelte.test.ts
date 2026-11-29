@@ -64,10 +64,13 @@ describe('useDayPartDrag', () => {
 
 	it('cancel ends the gesture without a move', () => {
 		const { drag, onMove } = setup();
-		drag.begin(1);
+		drag.begin(1, { x: 10, y: 20 });
+		drag.movePointer({ x: 30, y: 40 });
+		expect(drag.pointer).toEqual({ x: 30, y: 40 });
 		drag.over('afternoon');
 		drag.cancel();
 		expect(drag.draggedId).toBeNull();
+		expect(drag.pointer).toBeNull();
 		expect(drag.landing).toBeNull();
 		expect(onMove).not.toHaveBeenCalled();
 	});

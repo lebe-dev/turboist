@@ -8,7 +8,7 @@ export type DayPart = 'none' | 'morning' | 'afternoon' | 'evening';
 // BannerDayPart scopes the Today banner to one day phase; '' means all day.
 export type BannerDayPart = '' | 'morning' | 'afternoon' | 'evening';
 export type PlanState = 'none' | 'week' | 'backlog';
-export type ClientKind = 'web' | 'ios' | 'android' | 'cli';
+export type ClientKind = 'web' | 'ios' | 'android' | 'cli' | 'desktop';
 export type TroikiCategory = 'important' | 'medium' | 'rest';
 
 // Color palette is open-ended on the backend; alias for clarity.
@@ -110,6 +110,8 @@ export interface Project {
 	isPrivate: boolean;
 	labels: Label[];
 	troikiCategory: TroikiCategory | null;
+	/** Marked as always allowed on Today while the focus lock runs. */
+	todayLockExempt?: boolean;
 	createdAt: string;
 	updatedAt: string;
 }
@@ -208,7 +210,8 @@ export interface TaskRelation {
 }
 
 /** Why a task cannot be made a blocker of another (GET …/relations/blocker-check). */
-export type BlockerRefusalReason = 'relation_self' | 'not_found' | 'relation_exists' | 'relation_cycle';
+export type BlockerRefusalReason =
+	'relation_self' | 'not_found' | 'relation_exists' | 'relation_cycle';
 
 export interface BlockerCheckResult {
 	refused: { taskId: number; reason: BlockerRefusalReason }[];
@@ -306,6 +309,27 @@ export interface LabelStatsResponse {
 	items: LabelStatsItem[];
 }
 
+// ProjectStatsPeriodStats holds one window's counters for a single project:
+// tasks completed inside the window and inside the equally long window right
+// before it (the comparison outline on the radar).
+export interface ProjectStatsPeriodStats {
+	completed: number;
+	previousCompleted: number;
+}
+
+export interface ProjectStatsItem {
+	projectId: number;
+	periods: Record<LabelStatsPeriod, ProjectStatsPeriodStats>;
+}
+
+// ProjectStatsResponse backs the activity radar on the /projects page. Only
+// projects with a completion in the widest window pair are present; the client
+// joins them to the project list it already holds.
+export interface ProjectStatsResponse {
+	ranges: Record<LabelStatsPeriod, LabelStatsRange>;
+	items: ProjectStatsItem[];
+}
+
 // WeekSummaryResponse backs the /week/summary review page. `completed` carries
 // every task completed in the current week (incl. subtasks and recurrence
 // snapshots); the page derives the by-priority/project/context breakdowns from
@@ -374,6 +398,24 @@ export interface UserSettings {
 	maxPinnedTasks: number;
 	/** Max simultaneously pinned projects (1..50). Independent of maxPinnedTasks. */
 	maxPinnedProjects: number;
+	/**
+	 * When the Today focus lock ends (ISO-8601 UTC), or null if it was never turned
+	 * on. A moment already past means no lock runs. Read-only: set through
+	 * `POST /api/v1/today/lock`, never through a settings PATCH.
+	 */
+	todayLockUntil?: string | null;
+}
+
+/** Answer of `GET /api/v1/today/lock`: the running lock and who may still enter Today. */
+export interface TodayLockState {
+	active: boolean;
+	lockedUntil: string | null;
+	projectIds: number[];
+}
+
+/** Answer of `POST /api/v1/today/lock`. */
+export interface TodayLockResponse {
+	lockedUntil: string;
 }
 
 export type HarpoonKind = 'task' | 'project';
@@ -548,10 +590,40 @@ export interface InboxProcessingSettings {
 	paused: boolean;
 }
 
+export interface LinkTitleRule {
+	// Bare domain; matches itself and every subdomain (youtube.com → m.youtube.com).
+	domain: string;
+	// Must contain {title}; {domain} is optional.
+	template: string;
+}
+
+export interface LinkTitlesSettings {
+	enabled: boolean;
+	// Empty string = the built-in default for the user's language.
+	template: string;
+	rules: LinkTitleRule[];
+}
+
+/**
+ * Page metadata for one link, read before a task is created.
+ *
+ * `title` already carries the configured link-title template, `description` is
+ * the page summary only and `fallback` marks a host-and-path title used when
+ * the page had no usable title.
+ */
+export interface LinkPreviewResponse {
+	url: string;
+	title: string;
+	description: string;
+	fallback: boolean;
+}
+
 export interface AppSettings {
 	autoLabels: AutoLabelRule[];
 	projectSuggestions: ProjectSuggestionRule[];
 	inboxProcessing: InboxProcessingSettings;
+	// Absent in payloads from servers older than the feature.
+	linkTitles?: LinkTitlesSettings;
 }
 
 export interface InboxProcessingRunSummary {

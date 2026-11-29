@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { handleExternalLinkClick } from '$lib/native/externalLinks';
 	import type { InlineSegment } from '$lib/utils/markdown';
 	import Self from './MarkdownInline.svelte';
 
@@ -20,6 +21,10 @@
 			target="_blank"
 			rel="noopener noreferrer"
 			class={linkClass}
-			onclick={(e) => e.stopPropagation()}>{seg.text}</a
+			onclick={(e) => {
+				e.stopPropagation();
+				handleExternalLinkClick(e);
+			}}
+			onauxclick={handleExternalLinkClick}>{seg.text}</a
 		>{/if}
 {/each}

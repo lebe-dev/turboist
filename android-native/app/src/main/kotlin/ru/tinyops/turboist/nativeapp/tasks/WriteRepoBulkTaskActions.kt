@@ -28,13 +28,25 @@ class WriteRepoBulkTaskActions
     ) : BulkTaskActions {
         override suspend fun complete(taskLocalIds: List<Long>): BulkChange {
             val written = tasks.bulkComplete(taskLocalIds)
-            return BulkChange(changed = written.accepted.size, leftBlocked = written.refused.size)
+            // A task of a project the Today focus lock keeps out of the day was
+            // left open: it is not this day's work, so it reads as "not theirs"
+            // rather than as something to retry.
+            return BulkChange(
+                changed = written.accepted.size,
+                leftBlocked = written.refused.size,
+                leftLocked = written.todayLocked.size,
+            )
         }
 
         override suspend fun move(
             taskLocalIds: List<Long>,
             destination: TaskDestination,
-        ): BulkChange = BulkChange(tasks.bulkMove(taskLocalIds, destination).accepted.size)
+        ): BulkChange {
+            val written = tasks.bulkMove(taskLocalIds, destination)
+            // A task the Today focus lock keeps out of the destination was left
+            // where it is: nothing to retry today, so it reads as "not theirs".
+            return BulkChange(changed = written.accepted.size, leftLocked = written.todayLocked.size)
+        }
 
         override suspend fun prioritise(
             taskLocalIds: List<Long>,
@@ -47,7 +59,26 @@ class WriteRepoBulkTaskActions
         override suspend fun plan(
             taskLocalIds: List<Long>,
             state: PlanState,
-        ): BulkChange = BulkChange(eachRemaining(taskLocalIds) { tasks.plan(it, state) })
+        ): BulkChange {
+            var changed = 0
+            var capped = 0
+            // One request per task, so the budget is spent one task at a time:
+            // the ones that fit go, and the ones that do not are counted rather
+            // than thrown, for the same reason a blocked completion is counted.
+            for (taskLocalId in taskLocalIds.distinct()) {
+                try {
+                    tasks.plan(taskLocalId, state)
+                    changed++
+                } catch (refusal: WriteRefused) {
+                    when (refusal) {
+                        is WriteRefused.RowMissing -> continue
+                        is WriteRefused.PlanLimitReached -> capped++
+                        else -> throw refusal
+                    }
+                }
+            }
+            return BulkChange(changed = changed, leftCapped = capped)
+        }
 
         /**
          * Deletes the selection, one task at a time.

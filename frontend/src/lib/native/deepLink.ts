@@ -1,6 +1,6 @@
 import { App } from '@capacitor/app';
 import type { URLOpenListenerEvent } from '@capacitor/app';
-import { isNativePlatform } from './platform';
+import { isCapacitorPlatform } from './platform';
 
 // Native deep links. The iOS lock-screen widget (frontend/ios/App/TurboistWidget)
 // opens the app with the custom URL `turboist://quick-add`; here we turn that into
@@ -18,7 +18,14 @@ import { isNativePlatform } from './platform';
 const QUICK_ADD_HOST = 'quick-add';
 
 let pendingQuickAdd = false;
+let pendingPrefill: QuickAddPrefill | null = null;
 let appLayoutReady = false;
+
+/** What a share (PWA share target) puts into QuickAdd. */
+export interface QuickAddPrefill {
+	title: string;
+	description: string;
+}
 
 function isQuickAddUrl(url: string): boolean {
 	try {
@@ -50,6 +57,24 @@ export function markAppLayoutGone(): void {
 	appLayoutReady = false;
 }
 
+// Opens QuickAdd prefilled — right away when the (app) layout is mounted, or once
+// it mounts (a share that cold-started the app arrives before it).
+export function requestQuickAdd(prefill: QuickAddPrefill): void {
+	if (appLayoutReady) {
+		window.dispatchEvent(new CustomEvent('turboist:quick-add', { detail: prefill }));
+		return;
+	}
+	pendingPrefill = prefill;
+}
+
+// Returns the prefill a share stashed before the layout was ready, clearing it
+// so it is applied exactly once.
+export function consumePendingQuickAddPrefill(): QuickAddPrefill | null {
+	const p = pendingPrefill;
+	pendingPrefill = null;
+	return p;
+}
+
 // Returns whether a deep link asked for QuickAdd before the layout was ready,
 // clearing the flag so it fires exactly once.
 export function consumePendingQuickAdd(): boolean {
@@ -59,7 +84,7 @@ export function consumePendingQuickAdd(): boolean {
 }
 
 export async function initDeepLinks(): Promise<void> {
-	if (!isNativePlatform()) return;
+	if (!isCapacitorPlatform()) return;
 
 	await App.addListener('appUrlOpen', (event: URLOpenListenerEvent) => {
 		if (isQuickAddUrl(event.url)) fireQuickAdd();

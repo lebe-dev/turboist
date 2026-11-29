@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import ru.tinyops.turboist.core.model.Label
 import ru.tinyops.turboist.core.model.Project
 import ru.tinyops.turboist.core.model.ProjectStatus
+import ru.tinyops.turboist.core.model.ProjectType
 import ru.tinyops.turboist.core.sync.write.NewTask
 import ru.tinyops.turboist.core.sync.write.TaskDestination
 import ru.tinyops.turboist.nativeapp.labels.RecentLabels
@@ -26,15 +27,23 @@ data class CreateCall(
 class RecordingQuickAddActions(
     /** The call, counting from one, at which every further create fails. */
     var failFrom: Int = Int.MAX_VALUE,
+    /** What a failing create throws: a broken write path, or a refusal the device repeats. */
+    var failure: Exception = IllegalStateException("the write path is unavailable"),
 ) : QuickAddActions {
     val calls = mutableListOf<CreateCall>()
+
+    /** The local ids handed back, in the order the writes were asked for. */
+    val createdIds = mutableListOf<Long>()
 
     override suspend fun create(
         destination: TaskDestination,
         task: NewTask,
-    ) {
-        if (calls.size + 1 >= failFrom) throw IllegalStateException("the write path is unavailable")
+    ): Long {
+        if (calls.size + 1 >= failFrom) throw failure
         calls += CreateCall(destination, task)
+        val localId = createdIds.size + 1L
+        createdIds += localId
+        return localId
     }
 }
 
@@ -55,6 +64,29 @@ class FakeRecentProjects(
 
     override suspend fun clear() {
         order.value = emptyList()
+    }
+}
+
+/** The record of when each project was last worked with, in memory. */
+class FakeProjectActivity(
+    initial: Map<Long, Long> = emptyMap(),
+) : ProjectActivity {
+    private val activity = MutableStateFlow(initial)
+
+    /** The record as it stands, for a case that asserts about it. */
+    val touched: Map<Long, Long> get() = activity.value
+
+    override fun observe(): Flow<Map<Long, Long>> = activity
+
+    override suspend fun touch(
+        projectLocalId: Long,
+        at: Long,
+    ) {
+        activity.value = withProjectActivity(activity.value, projectLocalId, at)
+    }
+
+    override suspend fun clear() {
+        activity.value = emptyMap()
     }
 }
 
@@ -88,6 +120,7 @@ fun project(
     serverId: Long? = localId,
     status: ProjectStatus = ProjectStatus.OPEN,
     isPinned: Boolean = false,
+    type: ProjectType = ProjectType.GENERIC,
 ): Project =
     Project(
         localId = localId,
@@ -95,6 +128,7 @@ fun project(
         contextLocalId = 1,
         title = title,
         status = status,
+        type = type,
         isPinned = isPinned,
         createdAt = 0,
         updatedAt = 0,

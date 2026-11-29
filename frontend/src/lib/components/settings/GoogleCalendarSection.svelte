@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { handleExternalLinkClick } from '$lib/native/externalLinks';
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import CalendarBlankIcon from 'phosphor-svelte/lib/CalendarBlank';
@@ -237,6 +238,8 @@
 								{/if}
 								<a
 									href={googleCredentialsUrl}
+									onclick={handleExternalLinkClick}
+									onauxclick={handleExternalLinkClick}
 									target="_blank"
 									rel="noreferrer"
 									class="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-2"

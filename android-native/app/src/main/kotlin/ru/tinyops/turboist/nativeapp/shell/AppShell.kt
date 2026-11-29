@@ -3,18 +3,22 @@ package ru.tinyops.turboist.nativeapp.shell
 import android.content.Intent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -32,15 +36,21 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -60,12 +70,16 @@ import ru.tinyops.turboist.nativeapp.navigation.DrawerDestination
 import ru.tinyops.turboist.nativeapp.navigation.LabelsRoute
 import ru.tinyops.turboist.nativeapp.navigation.PendingTaskLinks
 import ru.tinyops.turboist.nativeapp.navigation.ProjectRoute
+import ru.tinyops.turboist.nativeapp.navigation.QuickSwitcherSlot
 import ru.tinyops.turboist.nativeapp.navigation.RouteTitles
 import ru.tinyops.turboist.nativeapp.navigation.SettingsChildRoutes
 import ru.tinyops.turboist.nativeapp.navigation.SettingsRoute
 import ru.tinyops.turboist.nativeapp.navigation.TaskLinkRoute
 import ru.tinyops.turboist.nativeapp.navigation.TaskRoute
 import ru.tinyops.turboist.nativeapp.navigation.TemplatesRoute
+import ru.tinyops.turboist.nativeapp.navigation.TodayRoute
+import ru.tinyops.turboist.nativeapp.switcher.RecentRef
+import ru.tinyops.turboist.nativeapp.switcher.SwitcherKind
 import ru.tinyops.turboist.nativeapp.sync.SyncStatus
 
 /**
@@ -81,6 +95,9 @@ private val PermanentDrawerBreakpoint = 840.dp
  * take a fifth of it.
  */
 private val ExpandedTopBarHeight = 120.dp
+
+/** Past this share of its travel the bar counts as collapsed. */
+private const val HALF = 0.5f
 
 /**
  * The places the navigation bar offers on a phone, in its order. They are the
@@ -201,10 +218,16 @@ fun AppShell(
     val open: (DrawerDestination) -> Unit = { destination ->
         val start = navController.graph.findStartDestination()
         val isStart = start.hasRoute(destination.route::class)
-        navController.navigate(destination.route) {
-            popUpTo(start.id) { saveState = !isStart }
-            launchSingleTop = true
-            restoreState = !isStart
+        // The destination is already in the stack with a detail screen opened over it
+        // (a project from the Projects list): restoring the saved state would bring that
+        // very screen back, so the tap would do nothing. Return to the list instead.
+        val returned = !isStart && navController.popBackStack(destination.route::class, inclusive = false)
+        if (!returned) {
+            navController.navigate(destination.route) {
+                popUpTo(start.id) { saveState = !isStart }
+                launchSingleTop = true
+                restoreState = !isStart
+            }
         }
     }
 
@@ -271,7 +294,10 @@ fun AppShell(
                                 selected = { currentDestination.isOn(it) },
                                 onSelect = { destination ->
                                     open(destination)
-                                    scope.launch { drawerState.close() }
+                                    // The screen is already on its way in; letting the
+                                    // drawer slide away over it reads as part of the
+                                    // screen change, so it is put away at once.
+                                    scope.launch { drawerState.snapTo(DrawerValue.Closed) }
                                 },
                                 onSignOut = onSignOut,
                                 dailyPlanEnabled = dailyPlanEnabled,
@@ -280,11 +306,11 @@ fun AppShell(
                                 selectedTask = openTask,
                                 onOpenProject = { localId ->
                                     openPinnedProject(localId)
-                                    scope.launch { drawerState.close() }
+                                    scope.launch { drawerState.snapTo(DrawerValue.Closed) }
                                 },
                                 onOpenTask = { localId ->
                                     openPinnedTask(localId)
-                                    scope.launch { drawerState.close() }
+                                    scope.launch { drawerState.snapTo(DrawerValue.Closed) }
                                 },
                             )
                         }
@@ -333,11 +359,16 @@ private fun ShellScaffold(
     // The title shrinks into the bar as a list scrolls under it and comes back
     // at the top, which is what keeps a large title from costing a list its rows.
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    // A screen with a create button of its own in the bottom corner keeps that
-    // corner: the capture button would be drawn over it and hide it.
-    val screenOwnsCorner =
-        currentDestination?.hasRoute(LabelsRoute::class) == true ||
-            currentDestination?.hasRoute(TemplatesRoute::class) == true
+    // Which half of its travel the bar is in, as a value that changes twice per
+    // scroll rather than on every frame of it: read directly, the fraction would
+    // recompose the whole bar on each frame the list moves it.
+    val barState = scrollBehavior.state
+    val collapsed by remember(barState) { derivedStateOf { barState.collapsedFraction >= HALF } }
+    var switcherOpen by rememberSaveable { mutableStateOf(false) }
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val captureButton = currentDestination.allowsCaptureButton() && !screenOwnsChrome && !chrome.selectionActive
+    // The Today screen leads the capture sheet with its projects and carries the focus lock.
+    val onTodayScreen = currentDestination?.hasRoute(TodayRoute::class) == true
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         // A screen that draws its own bar insets it from the status bar itself;
@@ -370,6 +401,31 @@ private fun ShellScaffold(
                     }
                 }
                 val actions: @Composable RowScope.() -> Unit = {
+                    // Picking several tasks used to hide behind a swipe on a row;
+                    // the bar is where it can be found without knowing the gesture.
+                    val beginSelection = chrome.beginSelection
+                    if (beginSelection != null && !chrome.selectionActive) {
+                        IconButton(
+                            onClick = beginSelection,
+                            modifier = Modifier.testTag(SELECT_TASKS_BUTTON_TAG),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Checklist,
+                                contentDescription = stringResource(R.string.native_selection_begin),
+                            )
+                        }
+                    }
+                    // There are no hotkeys on a phone, so the quick switcher has a
+                    // button of its own in every screen's bar.
+                    IconButton(
+                        onClick = { switcherOpen = true },
+                        modifier = Modifier.testTag(QUICK_SWITCHER_BUTTON_TAG),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ManageSearch,
+                            contentDescription = stringResource(R.string.quickSwitcher_title),
+                        )
+                    }
                     // How current the screen is sits with the screen's own
                     // controls: it is a fact about what is on screen, and
                     // drawing it in the bar means it never pushes the list.
@@ -404,8 +460,12 @@ private fun ShellScaffold(
                         colors = colors,
                     )
                 } else {
+                    // On Today the focus lock sits right after the title, as on the
+                    // web: it belongs to the day it locks.
                     LargeTopAppBar(
-                        title = { Text(text = title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        title = {
+                            TitleWithLock(title = title, lock = onTodayScreen, collapsed = collapsed, screens = screens)
+                        },
                         navigationIcon = navigationIcon,
                         actions = actions,
                         expandedHeight = ExpandedTopBarHeight,
@@ -426,7 +486,16 @@ private fun ShellScaffold(
         // sheet it raises has to survive moving between destinations.
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             AppNavHost(navController = navController, screens = screens)
-            screens.quickAdd(!screenOwnsChrome && !screenOwnsCorner && !chrome.selectionActive, openProject)
+            screens.quickAdd(captureButton, openProject, onTodayScreen)
+            screens.quickSwitcher(
+                QuickSwitcherSlot(
+                    open = switcherOpen,
+                    onDismiss = { switcherOpen = false },
+                    visiting = visitingRef(currentDestination, currentEntry),
+                    openTask = { localId -> navController.navigate(TaskRoute(localId)) },
+                    openProject = { localId -> navController.navigate(ProjectRoute(localId)) },
+                ),
+            )
         }
     }
 }
@@ -463,6 +532,36 @@ private fun BottomBar(
     }
 }
 
+/** Tag of the quick switcher's button in the top bar. */
+const val QUICK_SWITCHER_BUTTON_TAG: String = "quick-switcher-button"
+
+/** Tags the top bar button that starts picking several tasks. */
+const val SELECT_TASKS_BUTTON_TAG: String = "select-tasks-button"
+
+/** The task or project on screen, as the quick switcher remembers it; `null` for anything else. */
+private fun visitingRef(
+    destination: NavDestination?,
+    entry: NavBackStackEntry?,
+): RecentRef? =
+    when {
+        entry == null || destination == null -> null
+        destination.hasRoute(TaskRoute::class) -> RecentRef(SwitcherKind.TASK, entry.toRoute<TaskRoute>().taskLocalId)
+        destination.hasRoute(ProjectRoute::class) ->
+            RecentRef(SwitcherKind.PROJECT, entry.toRoute<ProjectRoute>().projectLocalId)
+        else -> null
+    }
+
+/**
+ * Whether the capture button may be drawn over this destination. A screen with a
+ * create button of its own in the bottom corner keeps that corner, and settings
+ * is not a place for capturing tasks.
+ */
+private fun NavDestination?.allowsCaptureButton(): Boolean {
+    if (this == null) return true
+    val ownsCorner = hasRoute(LabelsRoute::class) || hasRoute(TemplatesRoute::class)
+    return !ownsCorner && !hasRoute(SettingsRoute::class) && !isUnderSettings()
+}
+
 /** True for a destination reached only through settings. */
 private fun NavDestination?.isUnderSettings(): Boolean = this != null && SettingsChildRoutes.any { hasRoute(it) }
 
@@ -479,3 +578,30 @@ private fun titleResFor(destination: NavDestination?): Int =
         .firstOrNull { (routeClass, _) -> destination?.hasRoute(routeClass) == true }
         ?.value
         ?: R.string.native_app_name
+
+/**
+ * A screen title with the focus lock control right after it, when [lock] says so.
+ *
+ * The large bar composes its title twice, once per row, and only fades between
+ * them. The lock is drawn in the row on show alone, so a tap on it, the question
+ * it asks and its tooltip each exist once. The rows are told apart by the text
+ * style the bar hands each: the expanded row's is the larger.
+ */
+@Composable
+private fun TitleWithLock(
+    title: String,
+    lock: Boolean,
+    collapsed: Boolean,
+    screens: AppScreens,
+) {
+    val expandedRow = LocalTextStyle.current.fontSize > MaterialTheme.typography.titleLarge.fontSize
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (lock && expandedRow != collapsed) screens.todayLock()
+    }
+}

@@ -2,17 +2,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api/errors';
 
 const initMock = vi.fn();
+const systemInfoMock = vi.hoisted(() => vi.fn());
+const platform = vi.hoisted(() => ({ current: 'web' as 'web' | 'ios' | 'desktop' }));
+const serverUrl = vi.hoisted(() => ({ current: '' }));
 
 vi.mock('@sentry/sveltekit', () => ({
 	init: (...args: unknown[]) => initMock(...args)
 }));
 
 vi.mock('$lib/native/platform', () => ({
-	isNativePlatform: () => false
+	isNativePlatform: () => platform.current !== 'web',
+	getPlatform: () => platform.current
 }));
 
 vi.mock('$lib/native/serverUrl', () => ({
-	getServerUrl: () => ''
+	getServerUrl: () => serverUrl.current
+}));
+
+vi.mock('$lib/native/fetch', () => ({
+	platformFetch: () => globalThis.fetch
+}));
+
+vi.mock('$lib/native/desktopIpc', () => ({
+	tauriDesktopIpc: { systemInfo: systemInfoMock }
 }));
 
 describe('initSentry beforeSend', () => {
@@ -33,6 +45,8 @@ describe('initSentry beforeSend', () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		vi.resetModules();
+		platform.current = 'web';
+		serverUrl.current = '';
 	});
 
 	it('drops offline network_error reports so nothing is sent to Sentry while offline', async () => {
@@ -71,6 +85,8 @@ describe('initSentry singleflight', () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		vi.resetModules();
+		platform.current = 'web';
+		serverUrl.current = '';
 	});
 
 	function stubConfigFetch(body: unknown): ReturnType<typeof vi.fn> {
@@ -119,5 +135,68 @@ describe('initSentry singleflight', () => {
 		await expect(initSentry()).resolves.toBeUndefined();
 		await expect(initSentry()).resolves.toBeUndefined();
 		expect(initMock).not.toHaveBeenCalled();
+	});
+});
+
+describe('initSentry desktop scope', () => {
+	beforeEach(() => {
+		initMock.mockClear();
+		systemInfoMock.mockReset();
+		platform.current = 'desktop';
+		serverUrl.current = 'https://todo.example.com';
+		vi.stubGlobal('__APP_VERSION__', 'test');
+		vi.stubGlobal(
+			'fetch',
+			vi.fn().mockResolvedValue(
+				new Response(JSON.stringify({ sentry: { dsn: 'https://example.test/1' } }), {
+					status: 200,
+					headers: { 'Content-Type': 'application/json' }
+				})
+			)
+		);
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.resetModules();
+		platform.current = 'web';
+		serverUrl.current = '';
+	});
+
+	it('reports the desktop component and host OS', async () => {
+		systemInfoMock.mockResolvedValue({ os: 'macOS', version: '15.2', arch: 'arm64' });
+		const { initSentry } = await import('./sentry');
+		await initSentry();
+
+		expect(initMock).toHaveBeenCalledOnce();
+		const config = initMock.mock.calls[0][0] as {
+			tunnel: string;
+			transport: unknown;
+			initialScope: {
+				tags: Record<string, string>;
+				contexts: Record<string, unknown>;
+			};
+		};
+		expect(config.initialScope.tags).toMatchObject({
+			component: 'desktop',
+			'os.name': 'macOS',
+			'os.version': '15.2',
+			'os.arch': 'arm64'
+		});
+		expect(config.initialScope.contexts.os).toEqual({ name: 'macOS', version: '15.2' });
+		expect(config.tunnel).toBe('https://todo.example.com/api/sentry-tunnel');
+		expect(typeof config.transport).toBe('function');
+	});
+
+	it('still tags the component when host details are unavailable', async () => {
+		systemInfoMock.mockRejectedValue(new Error('ipc unavailable'));
+		const { initSentry } = await import('./sentry');
+		await initSentry();
+
+		const config = initMock.mock.calls[0][0] as {
+			initialScope: { tags: Record<string, string>; contexts?: unknown };
+		};
+		expect(config.initialScope.tags).toEqual({ component: 'desktop' });
+		expect(config.initialScope.contexts).toBeUndefined();
 	});
 });

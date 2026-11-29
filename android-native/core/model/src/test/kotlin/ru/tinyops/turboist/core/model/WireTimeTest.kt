@@ -1,5 +1,8 @@
 package ru.tinyops.turboist.core.model
 
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -81,6 +84,48 @@ class WireTimeTest {
     @Test
     fun `sub-millisecond precision is truncated, never rounded up`() {
         assertEquals(1_709_987_696_789L, WireTime.parse("2024-03-09T12:34:56.789999Z"))
+    }
+
+    @Test
+    fun `the canonical shape is read exactly as the ISO reader reads it`() {
+        // The common shape is read by hand rather than through the formatter, so
+        // it is checked against the formatter over a spread of instants: both
+        // edges of every month, leap days, and every fractional precision.
+        val reader = DateTimeFormatter.ISO_OFFSET_DATE_TIME
+        val random = Random(42)
+        repeat(20_000) {
+            val millis = random.nextLong(-2_208_988_800_000L, 7_258_118_400_000L)
+            val text = WireTime.format(millis)
+            assertEquals(millis, WireTime.parse(text), text)
+            for (digits in listOf(0, 1, 2, 6, 9)) {
+                val fraction = if (digits == 0) "" else "." + "123456789".take(digits)
+                val variant = text.substring(0, 19) + fraction + "Z"
+                val expected = OffsetDateTime.parse(variant, reader).toInstant().toEpochMilli()
+                assertEquals(expected, WireTime.parse(variant), variant)
+            }
+        }
+        assertEquals(951_782_400_000L, WireTime.parse("2000-02-29T00:00:00.000Z"))
+        assertEquals(WireTime.parse("2024-03-09T12:34:56.789Z"), WireTime.parse("2024-03-09t12:34:56.789z"))
+    }
+
+    @Test
+    fun `a canonical-looking text that names no real instant is still refused`() {
+        val texts =
+            listOf(
+                "2023-02-29T00:00:00.000Z",
+                "2024-13-01T00:00:00.000Z",
+                "2024-04-31T00:00:00.000Z",
+                "2024-01-01T24:00:00.000Z",
+                "2024-01-01T00:60:00.000Z",
+                "2024-01-01T00:00:60.000Z",
+                "2024-01-01T00:00:00.1234567890Z",
+                "2024-01-01 00:00:00.000Z",
+                "2024-1-01T00:00:00.000Z",
+                "2024-01-01T00:00:00.00aZ",
+            )
+        for (text in texts) {
+            assertNull(WireTime.parseOrNull(text), text)
+        }
     }
 
     @Test

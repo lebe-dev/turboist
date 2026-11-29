@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { MAX_PROJECT_SUGGESTIONS, matchProjectSuggestions } from './projectSuggestions';
+import {
+	MAX_PROJECT_SUGGESTIONS,
+	matchProjectSuggestions,
+	resolveProjectSuggestion
+} from './projectSuggestions';
 import type { Project, ProjectSuggestionRule } from '../api/types';
 
 function project(id: number, title: string, status: Project['status'] = 'open'): Project {
@@ -21,11 +25,7 @@ function project(id: number, title: string, status: Project['status'] = 'open'):
 	};
 }
 
-function rule(
-	mask: string,
-	projectIds: number[],
-	ignoreCase = true
-): ProjectSuggestionRule {
+function rule(mask: string, projectIds: number[], ignoreCase = true): ProjectSuggestionRule {
 	return { mask, projectIds, ignoreCase };
 }
 
@@ -84,5 +84,40 @@ describe('matchProjectSuggestions', () => {
 
 	it('ignores rules with an empty mask', () => {
 		expect(matchProjectSuggestions([rule('', [1])], 'anything', projects)).toEqual([]);
+	});
+});
+
+describe('resolveProjectSuggestion', () => {
+	it('falls back to Inbox when no rule matches', () => {
+		expect(resolveProjectSuggestion([rule('deploy', [1])], 'buy milk', projects)).toEqual({
+			projectId: null,
+			explicit: false
+		});
+	});
+
+	it('picks the first rule match', () => {
+		expect(resolveProjectSuggestion([rule('deploy', [4, 2])], 'deploy api', projects)).toEqual({
+			projectId: 2,
+			explicit: false
+		});
+	});
+
+	it('keeps an explicit project choice over a matching rule', () => {
+		expect(
+			resolveProjectSuggestion([rule('deploy', [1])], 'deploy api', projects, { choice: 3 })
+		).toEqual({ projectId: 3, explicit: true });
+	});
+
+	it('keeps an explicit Inbox choice over a matching rule', () => {
+		expect(
+			resolveProjectSuggestion([rule('deploy', [1])], 'deploy api', projects, { choice: null })
+		).toEqual({ projectId: null, explicit: true });
+	});
+
+	it('defaults to Inbox when no projects or rules are available', () => {
+		expect(resolveProjectSuggestion([], 'deploy api', [])).toEqual({
+			projectId: null,
+			explicit: false
+		});
 	});
 });

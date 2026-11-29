@@ -36,6 +36,47 @@ export function hasMarkdownLink(input: string): boolean {
 
 const RICH_MARKDOWN_RE = /(^|\n)#{1,6}\s+\S|\*\*[^\s*][^*]*\*\*|(^|[\s])\*[^\s*][^*]*\*|(^|[\s])_[^\s_][^_]*_|`[^`]+`|(^|\n)([-*+]|\d+\.)\s+\S/;
 
+export type SoleLink = { href: string; text: string; label: string };
+
+const SOLE_MARKDOWN_LINK_RE = /^\[([^\]]+)\]\(([^)\s]+)\)$/;
+const SOLE_BARE_LINK_RE = /^https?:\/\/\S+$/i;
+
+function isWebLink(value: string): boolean {
+	if (!/^https?:\/\//i.test(value)) return false;
+	try {
+		new URL(value);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function linkLabel(href: string, text: string): string {
+	if (text !== href) return text;
+	try {
+		return new URL(href).hostname.replace(/^www\./i, '');
+	} catch {
+		return text;
+	}
+}
+
+/**
+ * Returns the link when a description is nothing but one web link, either bare
+ * or written as a markdown link. Surrounding whitespace is ignored.
+ */
+export function parseSoleLink(input: string): SoleLink | null {
+	const value = input.trim();
+	if (!value) return null;
+	const markdown = SOLE_MARKDOWN_LINK_RE.exec(value);
+	if (markdown && isWebLink(markdown[2])) {
+		return { href: markdown[2], text: markdown[1], label: linkLabel(markdown[2], markdown[1]) };
+	}
+	if (SOLE_BARE_LINK_RE.test(value) && isWebLink(value)) {
+		return { href: value, text: value, label: linkLabel(value, value) };
+	}
+	return null;
+}
+
 export function hasMarkdownContent(input: string): boolean {
 	if (!input) return false;
 	if (hasMarkdownLink(input)) return true;

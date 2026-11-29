@@ -45,9 +45,8 @@ func (f TaskFilter) where() (string, []any) {
 		args = append(args, string(*f.Status))
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
-		conds = append(conds, "(t.title LIKE ? ESCAPE '\\' OR t.description LIKE ? ESCAPE '\\')")
-		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
-		like := "%" + escaped + "%"
+		conds = append(conds, "("+taskTitleHit+" OR "+taskDescriptionHit+")")
+		like := searchPattern(q)
 		args = append(args, like, like)
 	}
 	if len(conds) == 0 {
@@ -157,7 +156,7 @@ func (r *TaskRepo) ListByProjectIDs(ctx context.Context, ids []int64) (map[int64
 
 func (r *TaskRepo) ListSubtasks(ctx context.Context, parentID int64) ([]model.Task, error) {
 	base := "FROM tasks t WHERE t.parent_id = ?"
-	out, _, err := r.listWithBaseArgs(ctx, base, []any{parentID}, TaskFilter{}, Page{Limit: 200}, false)
+	out, _, err := r.listWithBaseArgs(ctx, base, []any{parentID}, TaskFilter{}, Page{Limit: 200}, true)
 	return out, err
 }
 
@@ -228,12 +227,16 @@ func (r *TaskRepo) ListWeek(ctx context.Context, start, end time.Time, filter Ta
 	whereExtra, extraArgs := filter.where()
 	rootArgs := append([]any{model.FormatUTC(start), model.FormatUTC(end)}, extraArgs...)
 
+	// The recursive step walks week_tree first and looks each row's children up
+	// through idx_tasks_parent. CROSS JOIN pins that order: left to itself, the
+	// planner reads every open task through idx_tasks_status for each row of
+	// the tree, which is quadratic and took half a second on a large workspace.
 	rows, err := r.db.QueryContext(ctx,
 		`WITH RECURSIVE week_tree(id) AS (
 			SELECT t.id FROM tasks t
 			WHERE t.status = 'open' AND (t.plan_state = 'week' OR (t.due_at >= ? AND t.due_at < ?))`+whereExtra+`
 			UNION
-			SELECT t.id FROM tasks t JOIN week_tree wt ON t.parent_id = wt.id
+			SELECT t.id FROM week_tree wt CROSS JOIN tasks t ON t.parent_id = wt.id
 			WHERE t.status = 'open'
 		 )
 		 SELECT `+taskColumns+` FROM tasks t
@@ -282,9 +285,10 @@ func (r *TaskRepo) ListWeek(ctx context.Context, start, end time.Time, filter Ta
 	return items, total, nil
 }
 
-// topLevelOnly narrows a `plan_state = 'week'` filter (on alias `t`) to parent
-// tasks. Subtasks never use up a slot of the weekly limit: the limit is a budget of
-// top-level choices, and a parent's subtasks travel with it.
+// topLevelOnly narrows a `plan_state = 'week'` or `plan_state = 'backlog'` filter
+// (on alias `t`) to parent tasks. Subtasks never use up a slot of either limit:
+// the limit is a budget of top-level choices, and a parent's subtasks travel
+// with it.
 const topLevelOnly = ` AND t.parent_id IS NULL`
 
 func (r *TaskRepo) ListBacklog(ctx context.Context, filter TaskFilter) ([]model.Task, int, error) {

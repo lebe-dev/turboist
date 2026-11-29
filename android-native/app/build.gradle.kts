@@ -1,5 +1,8 @@
+import com.android.build.api.variant.HasHostTestsBuilder
+import com.android.build.api.variant.HostTestBuilder
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import turboist.AppVersion
+import turboist.DotEnv
 import turboist.ReleaseSigning
 import turboist.buildVersionName
 import turboist.i18n.GenerateLocaleStringsTask
@@ -11,6 +14,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.baselineprofile)
+    alias(libs.plugins.sentry)
 }
 
 // One version for the whole repository: the app reads the same file the backend
@@ -39,18 +44,39 @@ val releaseSigning =
         providers.gradleProperty(name).orNull ?: providers.environmentVariable(name).orNull
     }
 
+// Error reporting is configured by whoever builds the artifact. The values come
+// from the environment and then from the repository's .env, which a build started
+// outside the Justfile would otherwise never see. The DSN and the environment name
+// are written into the build; a build given no DSN cannot report anything and does
+// not offer the setting. The DSN has a variable of its own because SENTRY_DSN is
+// the backend's, and the Justfile loads both into every build.
+val buildMachineValue: (String) -> String? =
+    DotEnv.lookup(
+        environment = { name -> providers.environmentVariable(name).orNull },
+        file =
+            providers
+                .fileContents(rootProject.layout.projectDirectory.file("../.env"))
+                .asText
+                .map(DotEnv::parse)
+                .getOrElse(emptyMap()),
+    )
+
+fun buildConfigString(value: String?): String =
+    "\"" + value.orEmpty().trim().replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 android {
     namespace = "ru.tinyops.turboist.nativeapp"
     compileSdk = 36
 
     defaultConfig {
-        // Distinct from the WebView shell's id so both can be installed side by side.
         applicationId = "ru.tinyops.turboist.native"
         minSdk = 28
         targetSdk = 36
         versionCode = AppVersion.versionCode(versionNameFromRepo)
         versionName = AppVersion.buildVersionName(versionNameFromRepo, buildStamp)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "SENTRY_DSN", buildConfigString(buildMachineValue("SENTRY_ANDROID_DSN")))
+        buildConfigField("String", "SENTRY_ENVIRONMENT", buildConfigString(buildMachineValue("SENTRY_ENVIRONMENT")))
     }
 
     signingConfigs {
@@ -70,6 +96,13 @@ android {
     buildTypes {
         debug {
             isMinifyEnabled = false
+            // The debug build is the one used day to day, so it is not debuggable
+            // unless asked for (-Pturboist.debuggable=true, for a debugger or the
+            // layout inspector). A debuggable app is never compiled ahead of time:
+            // it runs interpreted until the JIT catches up, and every list stutters
+            // on its first scrolls after each launch.
+            isDebuggable = providers.gradleProperty("turboist.debuggable").orNull.toBoolean()
+            isProfileable = true
         }
         release {
             // What ships is minified. Beyond the size, it is the only build that
@@ -84,9 +117,37 @@ android {
             // built unsigned rather than the build failing.
             signingConfig = signingConfigs.findByName("release")
         }
+        // The two builds the baseline profile is generated from and measured on.
+        // Declared here rather than left to the profile plugin for the sake of
+        // the suffix: the measuring harness installs and later uninstalls its
+        // target, and under the shipping id that would take the phone's real copy
+        // of the workspace, its unsent writes and its sign-in along with it. They
+        // are signed with the debug key so a machine without the upload key can
+        // run them, and they may talk plain HTTP because what they talk to is a
+        // throwaway local server.
+        val profiledBuilds =
+            mapOf(
+                "nonMinifiedRelease" to false,
+                "benchmarkRelease" to true,
+            )
+        profiledBuilds.forEach { (name, minified) ->
+            create(name) {
+                initWith(getByName("release"))
+                applicationIdSuffix = ".benchmark"
+                matchingFallbacks += "release"
+                isMinifyEnabled = minified
+                isShrinkResources = minified
+                isDebuggable = false
+                isProfileable = true
+                signingConfig = signingConfigs.getByName("debug")
+                // What is measured here is not a device anyone should hear about.
+                buildConfigField("String", "SENTRY_DSN", buildConfigString(null))
+            }
+        }
     }
 
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 
@@ -152,10 +213,57 @@ composeCompiler {
     }
 }
 
+// The profile is generated on demand and committed: generating it needs a device
+// and a server, which is not something an ordinary build can ask for.
+baselineProfile {
+    automaticGenerationDuringBuild = false
+    saveInSrc = true
+}
+
+// The plugin is here for one job: giving Sentry the mapping that turns a minified
+// stack trace back into names. Everything else it can do to a build stays off,
+// including its own telemetry. The upload needs a token, an organisation and a
+// project; a machine without all three still builds, and only loses the upload.
+val sentryOrg = buildMachineValue("SENTRY_ORG")
+val sentryProject = buildMachineValue("SENTRY_PROJECT")
+val sentryAuthToken = buildMachineValue("SENTRY_AUTH_TOKEN")
+
+sentry {
+    sentryOrg?.let(org::set)
+    sentryProject?.let(projectName::set)
+    sentryAuthToken?.let(authToken::set)
+    buildMachineValue("SENTRY_URL")?.let(url::set)
+    includeProguardMapping.set(true)
+    autoUploadProguardMapping.set(sentryOrg != null && sentryProject != null && sentryAuthToken != null)
+    ignoredBuildTypes.set(setOf("debug", "nonMinifiedRelease", "benchmarkRelease"))
+    uploadNativeSymbols.set(false)
+    includeNativeSources.set(false)
+    includeSourceContext.set(false)
+    includeDependenciesReport.set(false)
+    telemetry.set(false)
+    autoInstallation { enabled.set(false) }
+    tracingInstrumentation { enabled.set(false) }
+}
+
 // Product wording is written once, in the locale files the web client is
 // translated from, and projected onto Android resources on every build. Editing
 // the generated files is pointless; change the locale file instead.
 androidComponents {
+    // These two exist to be installed and measured. Their sources are the release
+    // build's, so running the JVM suite against them again would only repeat it.
+    listOf("nonMinifiedRelease", "benchmarkRelease").forEach { buildType ->
+        beforeVariants(selector().withBuildType(buildType)) { variant ->
+            (variant as HasHostTestsBuilder).hostTests.getValue(HostTestBuilder.UNIT_TEST_TYPE).enable = false
+        }
+    }
+    // Added here rather than found by its directory name, because the profile plugin
+    // points both build types' source sets back at the release build's manifest.
+    listOf("nonMinifiedRelease", "benchmarkRelease").forEach { buildType ->
+        onVariants(selector().withBuildType(buildType)) { variant ->
+            variant.sources.manifests.addStaticManifestFile("src/profiled/AndroidManifest.xml")
+        }
+    }
+
     onVariants { variant ->
         val taskName = "generate${variant.name.replaceFirstChar { it.uppercase() }}LocaleStrings"
         val handWritten = project.fileTree("src/main/res") { include("values*/*.xml") }
@@ -180,6 +288,7 @@ dependencies {
     implementation(projects.core.model)
     implementation(projects.core.database)
     implementation(projects.core.network)
+    implementation(libs.litertlm.android)
     implementation(projects.core.sync)
 
     implementation(platform(libs.compose.bom))
@@ -191,6 +300,10 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     implementation(libs.androidx.core.ktx)
+    // Writes the shipped profile where the runtime looks for it on first launch,
+    // which is what a sideloaded install has instead of the store's cloud profiles.
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(projects.baselineprofile)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -211,13 +324,20 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services)
 
+    // Both only ever run after the user has opted in: the SDK's automatic start-up
+    // entries are removed in the manifest and the app starts it by hand.
+    implementation(libs.sentry.android.core)
+    implementation(libs.sentry.android.ndk)
+
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)
     ksp(libs.hilt.compiler)
+    ksp(libs.kotlin.metadata.jvm)
 
     testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
     // The shell's navigation is proved by composing it on the JVM rather than on
     // a device: the drawer is the only way into most of the app, and a walk
     // through it is the one check that the destinations, the graph and the

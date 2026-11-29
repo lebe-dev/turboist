@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.work.Configuration
 import dagger.hilt.android.HiltAndroidApp
 import ru.tinyops.turboist.nativeapp.auth.SessionManager
+import ru.tinyops.turboist.nativeapp.diagnostics.ErrorReporting
+import ru.tinyops.turboist.nativeapp.labelsuggest.OnDeviceSuggestions
 import ru.tinyops.turboist.nativeapp.sync.SyncStartup
 import ru.tinyops.turboist.nativeapp.sync.SyncWorkerFactory
 import javax.inject.Inject
@@ -40,10 +42,17 @@ class TurboistApplication :
     @Inject
     lateinit var workerFactory: SyncWorkerFactory
 
+    @Inject
+    lateinit var suggestions: Provider<OnDeviceSuggestions>
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
     override fun onCreate() {
+        // Ahead of everything, including the injection that happens inside
+        // super.onCreate(): a crash while the graph is being built is exactly the
+        // kind that nothing else would ever tell anyone about.
+        ErrorReporting.start(this)
         super.onCreate()
         // Resolving the stored session decides what the first screen *is*, so it
         // cannot be started by a screen. It runs in the background and publishes
@@ -53,5 +62,8 @@ class TurboistApplication :
         // one, so arming them here costs a signed-out device nothing. Built only
         // now, for the reason in the class comment.
         sync.get().start()
+        // Dormant unless the user turned suggestions on and the model is here;
+        // otherwise it only resumes a download that was cut short.
+        suggestions.get().start()
     }
 }
