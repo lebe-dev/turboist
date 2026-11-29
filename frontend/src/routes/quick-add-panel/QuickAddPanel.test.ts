@@ -48,10 +48,19 @@ const task = (id: number, projectId: number | null, inboxId: number | null = nul
 const page = (items: unknown[], total = items.length) => ({ items, total, limit: 1, offset: 0 });
 const group = (name: string) => screen.findByRole('group', { name });
 
+function labels(elements: HTMLElement[]) {
+	return elements.map((element) => element.textContent?.replace(/\s+/g, ' ').trim());
+}
 function optionLabels(group: HTMLElement) {
-	return within(group)
-		.getAllByRole('option')
-		.map((option) => option.textContent?.trim());
+	return labels(within(group).getAllByRole('option'));
+}
+function allOptionLabels() {
+	return labels(screen.getAllByRole('option'));
+}
+
+async function openPicker(): Promise<HTMLElement> {
+	await fireEvent.click(screen.getByTestId('quick-add-panel-destination'));
+	return screen.findByRole('combobox', { name: 'Search projects and tasks...' });
 }
 
 afterEach(() => {
@@ -61,7 +70,7 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-it('offers separate recent and Today destinations, refreshes when reopened, and creates a subtask', async () => {
+it('searches destinations, keeps recent and Today groups, and creates a subtask', async () => {
 	const storage = new Map<string, string>();
 	vi.stubGlobal('localStorage', {
 		getItem: (key: string) => storage.get(key) ?? null,
@@ -87,12 +96,18 @@ it('offers separate recent and Today destinations, refreshes when reopened, and 
 		if (pathname === '/api/v1/config') {
 			body = {
 				projects: [1, 2, 3, 4, 6].map((id) => project(id)).concat(project(5, 'completed')),
-				labels: [], settings: { locale: 'en' }, userState: { activeContextId: 8 }
+				labels: [],
+				settings: { locale: 'en' },
+				userState: { activeContextId: 8 }
 			};
 		} else if (pathname === '/api/v1/tasks/today') {
 			expect(url.searchParams.get('contextId')).toBe('8');
 			const offset = url.searchParams.get('offset');
-			body = { today: page([task(90, offset ? 6 : 4)], 2), overdue: page([]), completedToday: page([]) };
+			body = {
+				today: page([task(90, offset ? 6 : 4)], 2),
+				overdue: page([]),
+				completedToday: page([])
+			};
 		} else if (pathname.endsWith('/subtasks') && init?.method === 'POST') {
 			body = task(99, 4);
 		} else {
@@ -102,29 +117,72 @@ it('offers separate recent and Today destinations, refreshes when reopened, and 
 		}
 		return Response.json(body);
 	});
-	const client = new ApiClient({ baseUrl: instance, fetchImpl: requests, getAccessToken: () => null, setAccessToken: () => {}, onRefreshFailure: () => {} });
+	const client = new ApiClient({
+		baseUrl: instance,
+		fetchImpl: requests,
+		getAccessToken: () => null,
+		setAccessToken: () => {},
+		onRefreshFailure: () => {}
+	});
 	native.connect.mockResolvedValue({ client, baseUrl: instance, userId: 7 });
 	render(Panel);
 
+	// The panel focuses the title once the open flow settles; only then does the
+	// footer accept a click.
+	await vi.waitFor(() => expect(screen.getByTestId('quick-add-panel-title')).toHaveFocus());
+	const destination = screen.getByTestId('quick-add-panel-destination');
+	expect(destination).toHaveTextContent('Inbox');
+
+	const search = await openPicker();
+	expect(search).toHaveFocus();
 	expect(optionLabels(await group('Projects on Today'))).toEqual(['Project 6']);
-	expect(optionLabels(await group('Recent projects'))).toEqual(['Project 4 · Today', 'Project 3', 'Project 2']);
-	expect(optionLabels(await group('Recent tasks — add as a subtask'))).toEqual(['Task 13', 'Task 12', 'Task 11']);
+	expect(optionLabels(await group('Recent projects'))).toEqual([
+		'Project 4 · Today',
+		'Project 3',
+		'Project 2'
+	]);
+	expect(optionLabels(await group('Recent tasks — add as a subtask'))).toEqual([
+		'Task 13',
+		'Task 12',
+		'Task 11'
+	]);
 	expect(optionLabels(await group('Other projects'))).toEqual(['Project 1']);
-	const destination = screen.getByRole('combobox', { name: 'Destination' });
-	expect(destination).toHaveValue('');
+	expect(screen.getByRole('option', { name: 'Inbox' })).toHaveAttribute('aria-selected', 'true');
+
+	await fireEvent.input(search, { target: { value: 'task 13' } });
+	expect(allOptionLabels()).toEqual(['Task 13']);
+	await fireEvent.input(search, { target: { value: 'nothing here' } });
+	expect(screen.getByText('No matches')).toBeInTheDocument();
+	await fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+	expect(allOptionLabels()).toContain('Project 1');
+
+	// Escape leaves the picker without closing the panel.
+	await fireEvent.keyDown(search, { key: 'Escape' });
+	expect(native.hidePanel).not.toHaveBeenCalled();
+	expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
 
 	recentItemsStore.visit({ kind: 'project', id: 1, title: 'Project 1', labels: [] });
 	onOpen();
+	await vi.waitFor(() => expect(destination).toHaveTextContent('Inbox'));
+	await openPicker();
 	await vi.waitFor(() =>
 		expect(optionLabels(screen.getByRole('group', { name: 'Recent projects' }))).toEqual([
-			'Project 1', 'Project 4 · Today', 'Project 3'
+			'Project 1',
+			'Project 4 · Today',
+			'Project 3'
 		])
 	);
 
-	await fireEvent.change(destination, { target: { value: 'task:13' } });
-	expect(destination).toHaveValue('task:13');
-	await fireEvent.input(screen.getByTestId('quick-add-panel-title'), { target: { value: 'New child' } });
+	await fireEvent.click(screen.getByRole('option', { name: 'Task 13' }));
+	expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+	expect(destination).toHaveTextContent('Task 13');
+	await fireEvent.input(screen.getByTestId('quick-add-panel-title'), {
+		target: { value: 'New child' }
+	});
 	await fireEvent.click(screen.getByRole('button', { name: 'Add' }));
 	await vi.waitFor(() => expect(native.hidePanel).toHaveBeenCalledOnce());
-	expect(requests).toHaveBeenCalledWith(`${instance}/api/v1/tasks/13/subtasks`, expect.objectContaining({ method: 'POST' }));
+	expect(requests).toHaveBeenCalledWith(
+		`${instance}/api/v1/tasks/13/subtasks`,
+		expect.objectContaining({ method: 'POST' })
+	);
 });

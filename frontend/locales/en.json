@@ -1452,6 +1452,9 @@
 		"saveFailed": "Could not add the task.",
 		"offlineUnavailable": "This capture cannot be saved offline. Retry when connected.",
 		"offlineQueued": "Saved offline. It will sync later.",
-		"signIn": "Open Turboist and sign in to capture."
+		"signIn": "Open Turboist and sign in to capture.",
+		"searchDestinations": "Search projects and tasks...",
+		"noMatches": "No matches",
+		"clearSearch": "Clear search"
 	}
 }

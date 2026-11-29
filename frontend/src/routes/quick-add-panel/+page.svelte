@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { cleanLinksOnPaste } from '$lib/actions/cleanLinksOnPaste';
+	import CaretUpDownIcon from 'phosphor-svelte/lib/CaretUpDown';
 	import ClipboardTextIcon from 'phosphor-svelte/lib/ClipboardText';
 	import PlusIcon from 'phosphor-svelte/lib/Plus';
 	import XIcon from 'phosphor-svelte/lib/X';
@@ -9,7 +10,8 @@
 	import { linkPreview } from '$lib/api/endpoints/linkPreview';
 	import { loadPublicConfig } from '$lib/api/publicConfig';
 	import { config as configApi } from '$lib/api/endpoints/config';
-	import type { ConfigResponse, Task } from '$lib/api/types';
+	import type { ConfigResponse, Project, Task } from '$lib/api/types';
+	import DestinationPicker from '$lib/components/task/DestinationPicker.svelte';
 	import { readRecentItems, recentItemsWorkspaceKey } from '$lib/stores/recentItems.svelte';
 	import type { RecentEntry } from '$lib/utils/quickSwitcher';
 	import { isProjectVisible } from '$lib/utils/visibility';
@@ -24,7 +26,9 @@
 	import {
 		groupPanelProjects,
 		loadPanelRecentTasks,
-		loadPanelTodayProjects
+		loadPanelTodayProjects,
+		type DestinationGroup,
+		type DestinationItem
 	} from '$lib/desktop/panelDestinations';
 	import { createShareCapture } from '$lib/desktop/shareCapture';
 	import { createShareInbox } from '$lib/desktop/shareInbox';
@@ -46,6 +50,8 @@
 	let dragging = $state(false);
 	// GET /api/config capability. An older server omits it, so no preview call.
 	let previewCapable = $state(false);
+	let destinationOpen = $state(false);
+	let destinationButton = $state<HTMLButtonElement | null>(null);
 
 	const saveDraft = createPanelSaver({
 		getClient: () => {
@@ -112,6 +118,68 @@
 				: String(destination.projectId)
 	);
 	const suggested = $derived(!destination.explicit && destination.projectId !== null);
+
+	// Recent projects on Today carry the marker in their row text, so the row
+	// reads the same as it did in the closed button and a search for "today"
+	// finds it. The Today group needs no marker.
+	function projectDestination(project: Project, markToday: boolean): DestinationItem {
+		return {
+			value: String(project.id),
+			title:
+				markToday && todayProjectIds.includes(project.id)
+					? $t('quickAddPanel.recentProjectOnToday', { values: { title: project.title } })
+					: project.title
+		};
+	}
+
+	const destinationLabel = $derived.by(() => {
+		if (parent) return parent.title;
+		if (destination.projectId === null) return $t('nav.inbox');
+		const project = projects.find((item) => item.id === destination.projectId);
+		return project ? projectDestination(project, true).title : $t('nav.inbox');
+	});
+
+	const destinationGroups = $derived.by<DestinationGroup[]>(() => {
+		const inbox: DestinationItem[] = [{ value: '', title: $t('nav.inbox') }];
+		// A parent chosen for this draft stays reachable even when it is not one of
+		// the recent tasks offered below.
+		if (parent && !recentTasks.some((task) => task.id === parent.id)) {
+			inbox.push({ value: `task:${parent.id}`, title: parent.title });
+		}
+		const groups: DestinationGroup[] = [{ id: 'inbox', label: '', items: inbox }];
+		if (projectGroups.recent.length) {
+			groups.push({
+				id: 'recent-projects',
+				label: $t('quickAddPanel.recentProjects'),
+				items: projectGroups.recent.map((project) => projectDestination(project, true))
+			});
+		}
+		if (recentTasks.length) {
+			groups.push({
+				id: 'recent-tasks',
+				label: $t('quickAddPanel.recentTasks'),
+				items: recentTasks.map((task) => ({
+					value: `task:${task.id}`,
+					title: task.title
+				}))
+			});
+		}
+		if (projectGroups.today.length) {
+			groups.push({
+				id: 'today-projects',
+				label: $t('quickAddPanel.todayProjects'),
+				items: projectGroups.today.map((project) => projectDestination(project, false))
+			});
+		}
+		if (projectGroups.other.length) {
+			groups.push({
+				id: 'other-projects',
+				label: $t('quickAddPanel.otherProjects'),
+				items: projectGroups.other.map((project) => projectDestination(project, false))
+			});
+		}
+		return groups;
+	});
 
 	function clearWorkspace(): void {
 		workspace = null;
@@ -216,6 +284,8 @@
 	async function openFlow(): Promise<void> {
 		if (opening) return;
 		opening = true;
+		// Every open starts in the draft, never in a picker left from last time.
+		destinationOpen = false;
 		try {
 			// A Share may have arrived while the panel was hidden; claim it before
 			// the user sees the draft. This never opens or resets the panel.
@@ -251,6 +321,11 @@
 	function onKeydown(event: KeyboardEvent): void {
 		if (event.key === 'Escape') {
 			event.preventDefault();
+			// The picker owns Escape while it is open; only the panel hides otherwise.
+			if (destinationOpen) {
+				void closeDestinationPicker();
+				return;
+			}
 			void hidePanel();
 			return;
 		}
@@ -304,6 +379,26 @@
 		panel.chooseProject(value === '' ? null : Number(value));
 	}
 
+	function openDestinationPicker(): void {
+		if (destinationOpen) return;
+		destinationOpen = true;
+	}
+
+	async function closeDestinationPicker(restoreFocus = true): Promise<void> {
+		destinationOpen = false;
+		if (!restoreFocus) return;
+		await tick();
+		destinationButton?.focus();
+	}
+
+	function selectDestination(value: string): void {
+		destinationOpen = false;
+		onDestinationChange(value);
+		// Capture continues where it left off: a chosen destination returns the
+		// caret to the title instead of leaving it on the closed picker.
+		void tick().then(() => focusTitle());
+	}
+
 	onMount(() => {
 		let disposed = false;
 		let stop: (() => void) | null = null;
@@ -340,7 +435,7 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div
-	class="flex h-screen flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl"
+	class="relative flex h-screen flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl"
 	class:ring-2={dragging}
 	class:ring-primary={dragging}
 	role="group"
@@ -478,52 +573,19 @@
 			</button>
 
 			<div class="flex min-w-0 items-center gap-1.5">
-				<label class="sr-only" for="quick-add-panel-destination"
-					>{$t('quickAddPanel.destination')}</label
+				<button
+					bind:this={destinationButton}
+					type="button"
+					onclick={openDestinationPicker}
+					aria-label={$t('quickAddPanel.destination')}
+					aria-haspopup="listbox"
+					aria-expanded={destinationOpen}
+					data-testid="quick-add-panel-destination"
+					class="inline-flex h-8 max-w-[14rem] min-w-0 items-center gap-1 rounded-md border border-border bg-background px-2 text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
 				>
-				<select
-					id="quick-add-panel-destination"
-					value={destinationValue}
-					onchange={(event) => onDestinationChange(event.currentTarget.value)}
-					class="h-8 max-w-[14rem] truncate rounded-md border border-border bg-background px-2 text-xs font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-				>
-					<option value="">{$t('nav.inbox')}</option>
-					{#if parent && !recentTasks.some((task) => task.id === parent.id)}
-						<option value={`task:${parent.id}`}>{parent.title}</option>
-					{/if}
-					{#if projectGroups.recent.length}
-						<optgroup label={$t('quickAddPanel.recentProjects')}>
-							{#each projectGroups.recent as project (project.id)}
-								<option value={String(project.id)}
-									>{todayProjectIds.includes(project.id)
-										? $t('quickAddPanel.recentProjectOnToday', { values: { title: project.title } })
-										: project.title}</option
-								>
-							{/each}
-						</optgroup>
-					{/if}
-					{#if recentTasks.length}
-						<optgroup label={$t('quickAddPanel.recentTasks')}>
-							{#each recentTasks as task (task.id)}
-								<option value={`task:${task.id}`}>{task.title}</option>
-							{/each}
-						</optgroup>
-					{/if}
-					{#if projectGroups.today.length}
-						<optgroup label={$t('quickAddPanel.todayProjects')}>
-							{#each projectGroups.today as project (project.id)}
-								<option value={String(project.id)}>{project.title}</option>
-							{/each}
-						</optgroup>
-					{/if}
-					{#if projectGroups.other.length}
-						<optgroup label={$t('quickAddPanel.otherProjects')}>
-							{#each projectGroups.other as project (project.id)}
-								<option value={String(project.id)}>{project.title}</option>
-							{/each}
-						</optgroup>
-					{/if}
-				</select>
+					<span class="truncate">{destinationLabel}</span>
+					<CaretUpDownIcon class="size-3 shrink-0 text-muted-foreground" />
+				</button>
 				{#if suggested}
 					<span
 						class="inline-flex items-center gap-0.5 text-[11px] font-medium text-primary"
@@ -550,6 +612,19 @@
 				{$t('quickAddPanel.add')}
 			</button>
 		</footer>
+	{/if}
+
+	{#if destinationOpen}
+		<!-- The picker covers the whole card: the window is only 248 points tall,
+		     so an anchored popover would be clipped. -->
+		<div class="absolute inset-0 z-10 bg-popover">
+			<DestinationPicker
+				groups={destinationGroups}
+				selected={destinationValue}
+				onselect={selectDestination}
+				onclose={() => void closeDestinationPicker()}
+			/>
+		</div>
 	{/if}
 </div>
 
