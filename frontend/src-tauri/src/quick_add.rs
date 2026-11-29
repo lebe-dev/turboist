@@ -8,7 +8,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 pub const PANEL_LABEL: &str = "quick-add";
 pub const MAIN_LABEL: &str = "main";
@@ -127,6 +127,65 @@ fn panel_status(app: &AppHandle) -> PanelStatus {
     }
 }
 
+/// Top-left corner that centers `size` inside an area placed at `origin`. All
+/// four values share one coordinate space, normally screen points.
+pub fn centered_origin(origin: (f64, f64), area: (f64, f64), size: (f64, f64)) -> (f64, f64) {
+    (
+        origin.0 + (area.0 - size.0) / 2.0,
+        origin.1 + (area.1 - size.1) / 2.0,
+    )
+}
+
+/// Center the panel in the work area of the screen holding the pointer, so the
+/// shortcut opens it where the user is working. Recentering on every open also
+/// corrects a position left behind by a screen that was reconfigured, added or
+/// removed after launch.
+#[cfg(target_os = "macos")]
+fn place_panel(window: &WebviewWindow) -> tauri::Result<()> {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSEvent, NSScreen, NSWindow};
+
+    window.with_webview(|webview| {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        // SAFETY: the callback runs on the main thread and the webview owns a
+        // live NSWindow for its duration.
+        let native = unsafe { &*webview.ns_window().cast::<NSWindow>() };
+        let cursor = NSEvent::mouseLocation();
+        let screen = NSScreen::screens(mtm)
+            .to_vec()
+            .into_iter()
+            .find(|screen| {
+                // AppKit screen points, bottom-left origin.
+                let frame = screen.frame();
+                cursor.x >= frame.origin.x
+                    && cursor.x < frame.origin.x + frame.size.width
+                    && cursor.y >= frame.origin.y
+                    && cursor.y < frame.origin.y + frame.size.height
+            })
+            .or_else(|| NSScreen::mainScreen(mtm));
+        let Some(screen) = screen else {
+            return;
+        };
+        let area = screen.visibleFrame();
+        let mut frame = native.frame();
+        let (x, y) = centered_origin(
+            (area.origin.x, area.origin.y),
+            (area.size.width, area.size.height),
+            (frame.size.width, frame.size.height),
+        );
+        frame.origin.x = x;
+        frame.origin.y = y;
+        native.setFrame_display(frame, true);
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn place_panel(window: &WebviewWindow) -> tauri::Result<()> {
+    window.center()
+}
+
 /// Show and focus the panel over the active app. The window already exists
 /// (created hidden at startup), so this never reloads the panel and never reads
 /// the clipboard by itself.
@@ -135,6 +194,9 @@ pub fn show(app: &AppHandle, paste: bool) -> Result<PanelStatus, String> {
     let window = app
         .get_webview_window(PANEL_LABEL)
         .ok_or_else(|| "quick add panel is not available".to_string())?;
+    if let Err(error) = place_panel(&window) {
+        eprintln!("quick-add placement: {error}");
+    }
     window
         .show()
         .map_err(|error| format!("show quick add panel: {error}"))?;
@@ -271,6 +333,22 @@ mod tests {
         assert_eq!(focus_target(false, false), FocusTarget::PreviousApp);
         assert_eq!(focus_target(true, true), FocusTarget::PreviousApp);
         assert_eq!(focus_target(false, true), FocusTarget::PreviousApp);
+    }
+
+    #[test]
+    fn the_panel_is_centered_inside_the_screen() {
+        assert_eq!(
+            centered_origin((0.0, 0.0), (1512.0, 982.0), (640.0, 248.0)),
+            (436.0, 367.0)
+        );
+    }
+
+    #[test]
+    fn a_screen_offset_is_kept_when_centering() {
+        assert_eq!(
+            centered_origin((-1512.0, 400.0), (1512.0, 982.0), (640.0, 248.0)),
+            (-1076.0, 767.0)
+        );
     }
 
     #[test]
