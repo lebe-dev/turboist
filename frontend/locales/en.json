@@ -1234,6 +1234,7 @@
 			"emptyTitle": "No tasks yet",
 			"emptyDescription": "Add a task or section to start organising this project.",
 			"dropZoneHint": "Drop a task here to move it out of any section",
+			"dragScrollDownHint": "Hold here to scroll to more tasks",
 			"cannotNestUnderDescendant": "Cannot nest a task under one of its own subtasks",
 			"confirmCompleteTitle": "Complete project?",
 			"confirmCompleteDesc": "The project will be marked as completed and all its tasks will be marked as done.",

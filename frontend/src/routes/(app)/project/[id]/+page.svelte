@@ -44,6 +44,7 @@
 
 	import DependencyDragTooltip from '$lib/components/task/DependencyDragTooltip.svelte';
 	import TaskDetachDropZone from '$lib/components/task/TaskDetachDropZone.svelte';
+	import TaskDragScrollZone from '$lib/components/task/TaskDragScrollZone.svelte';
 	import { useDependencyDrag, refusalsFromCheck } from '$lib/hooks/useDependencyDrag.svelte';
 	import { DEPENDENCY_DRAG_KEY } from '$lib/context/dependencyDrag';
 	import { stripMarkdownSyntax } from '$lib/utils/markdown';
@@ -601,8 +602,11 @@
 	/>
 
 	<div class="px-2">
-		{#if dependencyDrag.draggedId !== null && taskList.items.some((t) => t.id === dependencyDrag.draggedId && t.parentId !== null)}
-			<TaskDetachDropZone onDetach={detachTask} />
+		{#if dependencyDrag.draggedId !== null}
+			<TaskDragScrollZone />
+			{#if taskList.items.some((t) => t.id === dependencyDrag.draggedId && t.parentId !== null)}
+				<TaskDetachDropZone onDetach={detachTask} />
+			{/if}
 		{/if}
 		<ViewContent
 			loading={false}
