@@ -946,7 +946,11 @@ sonar-scan:
 # so a build is distinguishable from the next one on the same version.
 devTag := version + "-" + gitShortHash
 
-build-image tag=version: test-all && lint
+# The native clients have their own release recipes.
+# Release gate for the image: the Go backend and the web frontend only.
+check-web: test-web lint-backend lint-frontend
+
+build-image tag=version: check-web
     docker build --progress=plain --platform linux/amd64 -t {{ imageName }}:{{ tag }} .
 
 push-image tag=version:
@@ -954,17 +958,20 @@ push-image tag=version:
 
 release-image tag=version: (build-image tag) (push-image tag)
 
-release: release-image
-
-# Same checks and push as `release`, tagged VERSION-shorthash.
-release-dev: (release-image devTag)
+# Same checks and push as `release-image`, tagged VERSION-shorthash.
+release-image-dev: (release-image devTag)
 
 ssh:
     ssh kaiman
 
 # --- Deploy ---
-deploy tag=version:
+deploy-image tag=version:
     ssh kaiman "cd /opt/turboist && sed -i 's|{{ imageName }}:[^\"]*|{{ imageName }}:{{ tag }}|' docker-compose.yml && docker compose pull && docker compose down && docker compose up -d"
 
-# Deploy the image produced by `release-dev`.
-deploy-dev: (deploy devTag)
+# Deploy the image produced by `release-image-dev`.
+deploy-image-dev: (deploy-image devTag)
+
+alias release := release-image
+alias release-dev := release-image-dev
+alias deploy := deploy-image
+alias deploy-dev := deploy-image-dev
