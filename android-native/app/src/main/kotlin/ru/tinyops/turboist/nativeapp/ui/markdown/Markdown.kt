@@ -1,5 +1,7 @@
 package ru.tinyops.turboist.nativeapp.ui.markdown
 
+import java.net.URI
+
 /**
  * The subset of Markdown a task description is written in.
  *
@@ -50,18 +52,39 @@ object Markdown {
     }
 
     /**
-     * The one web address the text points at, or null when it points at none or
-     * at several.
+     * Every web address the text points at, in the order written and without
+     * repeats.
      *
      * Both spellings count — a Markdown link and an address pasted as it is —
-     * and the same address written twice is still one. It answers whether a
-     * description is, in effect, "go here", which is worth a button of its own.
+     * wherever they sit in the text. A Markdown link keeps its own text as the
+     * label a button shows, a bare address is labelled with its host.
      */
-    fun singleWebLink(input: String): String? {
-        if (input.isEmpty()) return null
-        val linked = LINK.findAll(input).map { it.groupValues[2] }.filter { WEB_SCHEME.containsMatchIn(it) }
-        val bare = BARE_URL.findAll(LINK.replace(input, " ")).map { it.value.trimEnd(*TRAILING_PUNCTUATION) }
-        return (linked + bare).distinct().singleOrNull()
+    fun webLinks(input: String): List<WebLink> {
+        if (input.isEmpty()) return emptyList()
+        val found = mutableListOf<Pair<Int, WebLink>>()
+        for (match in LINK.findAll(input)) {
+            val href = match.groupValues[2]
+            if (!WEB_SCHEME.containsMatchIn(href)) continue
+            found += match.range.first to WebLink(href, linkLabel(href, match.groupValues[1]))
+        }
+        // Mask the Markdown links with spaces of the same length so that an
+        // address inside one is not counted twice and positions stay comparable.
+        val masked = LINK.replace(input) { " ".repeat(it.value.length) }
+        for (match in BARE_URL.findAll(masked)) {
+            val href = match.value.trimEnd(*TRAILING_PUNCTUATION)
+            if (!WEB_SCHEME.containsMatchIn(href)) continue
+            found += match.range.first to WebLink(href, linkLabel(href, href))
+        }
+        return found.sortedBy { it.first }.map { it.second }.distinctBy { it.href }
+    }
+
+    /** What a link's button says: its own text, or the host of a bare address. */
+    private fun linkLabel(
+        href: String,
+        text: String,
+    ): String {
+        if (text != href) return text
+        return runCatching { URI(href).host?.removePrefix("www.") }.getOrNull() ?: href
     }
 
     /** True when [input] holds any markup at all, a link included. */
@@ -224,6 +247,12 @@ object Markdown {
         }
     }
 }
+
+/** A web address found in a description, with the text a button for it shows. */
+data class WebLink(
+    val href: String,
+    val label: String,
+)
 
 /** A run of text inside one block. */
 sealed interface InlineSegment {

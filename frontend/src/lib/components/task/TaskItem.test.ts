@@ -73,12 +73,33 @@ describe('TaskItem description link', () => {
 		expect(link).toHaveAttribute('target', '_blank');
 	});
 
-	it('leaves a description with text around the link as a plain preview', () => {
+	it('shows a button for a link inside a description and keeps the text preview', () => {
 		render(TaskItem, {
 			props: { task: task({ description: 'Read https://example.com/docs first' }) }
 		});
 
-		expect(screen.queryByRole('link', { name: /example\.com/ })).toBeNull();
+		expect(screen.getByRole('link', { name: 'example.com' })).toHaveAttribute(
+			'href',
+			'https://example.com/docs'
+		);
+		expect(screen.getByText('Read first')).toBeTruthy();
+	});
+
+	it('shows one button per link in the description', () => {
+		render(TaskItem, {
+			props: {
+				task: task({ description: 'https://a.example and https://b.example' })
+			}
+		});
+
+		expect(screen.getByRole('link', { name: 'a.example' })).toHaveAttribute(
+			'href',
+			'https://a.example'
+		);
+		expect(screen.getByRole('link', { name: 'b.example' })).toHaveAttribute(
+			'href',
+			'https://b.example'
+		);
 	});
 });
 

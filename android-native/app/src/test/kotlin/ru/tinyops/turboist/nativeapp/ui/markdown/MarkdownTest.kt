@@ -98,21 +98,33 @@ class MarkdownTest {
     }
 
     @Test
-    fun `a description pointing at exactly one web address names it`() {
-        assertEquals("https://example.com/a", Markdown.singleWebLink("see https://example.com/a."))
-        assertEquals("https://example.com/a", Markdown.singleWebLink("[docs](https://example.com/a)"))
+    fun `every web address in the text gets a button label`() {
         assertEquals(
-            "https://example.com/a",
-            Markdown.singleWebLink("[docs](https://example.com/a) or https://example.com/a"),
+            listOf("example.com"),
+            Markdown.webLinks("see https://example.com/a.").map { it.label },
+        )
+        assertEquals(
+            listOf("docs"),
+            Markdown.webLinks("[docs](https://example.com/a)").map { it.label },
+        )
+        assertEquals(
+            listOf("a.example", "b.example"),
+            Markdown.webLinks("https://a.example and https://b.example").map { it.label },
         )
     }
 
     @Test
-    fun `no address, several, or one that is not on the web name nothing`() {
-        assertEquals(null, Markdown.singleWebLink("just words"))
-        assertEquals(null, Markdown.singleWebLink("https://a.example and https://b.example"))
-        assertEquals(null, Markdown.singleWebLink("[mail](mailto:a@b.c)"))
-        assertEquals(null, Markdown.singleWebLink("[here](/task/1)"))
+    fun `the same address twice is one button`() {
+        val links = Markdown.webLinks("[docs](https://example.com/a) or https://example.com/a")
+        assertEquals(listOf("https://example.com/a"), links.map { it.href })
+    }
+
+    @Test
+    fun `addresses that are not on the web are left alone`() {
+        assertTrue(Markdown.webLinks("just words").isEmpty())
+        assertTrue(Markdown.webLinks("[mail](mailto:a@b.c)").isEmpty())
+        assertTrue(Markdown.webLinks("[here](/task/1)").isEmpty())
+        assertTrue(Markdown.webLinks("[run](javascript:alert(1))").isEmpty())
     }
 
     @Test

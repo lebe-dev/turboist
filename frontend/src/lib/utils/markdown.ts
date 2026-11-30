@@ -36,10 +36,10 @@ export function hasMarkdownLink(input: string): boolean {
 
 const RICH_MARKDOWN_RE = /(^|\n)#{1,6}\s+\S|\*\*[^\s*][^*]*\*\*|(^|[\s])\*[^\s*][^*]*\*|(^|[\s])_[^\s_][^_]*_|`[^`]+`|(^|\n)([-*+]|\d+\.)\s+\S/;
 
-export type SoleLink = { href: string; text: string; label: string };
+export type WebLink = { href: string; text: string; label: string };
 
-const SOLE_MARKDOWN_LINK_RE = /^\[([^\]]+)\]\(([^)\s]+)\)$/;
-const SOLE_BARE_LINK_RE = /^https?:\/\/\S+$/i;
+const BARE_LINK_RE = /https?:\/\/[^\s<>()[\]]+/gi;
+const TRAILING_PUNCTUATION_RE = /[.,;:!?"']+$/;
 
 function isWebLink(value: string): boolean {
 	if (!/^https?:\/\//i.test(value)) return false;
@@ -61,20 +61,42 @@ function linkLabel(href: string, text: string): string {
 }
 
 /**
- * Returns the link when a description is nothing but one web link, either bare
- * or written as a markdown link. Surrounding whitespace is ignored.
+ * Every web link a description points at, in the order written and without
+ * repeats: markdown links and addresses pasted as they are, wherever they sit
+ * in the text. A markdown link keeps its own text as the label, a bare address
+ * is labelled with its host.
  */
-export function parseSoleLink(input: string): SoleLink | null {
-	const value = input.trim();
-	if (!value) return null;
-	const markdown = SOLE_MARKDOWN_LINK_RE.exec(value);
-	if (markdown && isWebLink(markdown[2])) {
-		return { href: markdown[2], text: markdown[1], label: linkLabel(markdown[2], markdown[1]) };
+export function parseWebLinks(input: string): WebLink[] {
+	if (!input) return [];
+	const found: { index: number; link: WebLink }[] = [];
+	LINK_RE.lastIndex = 0;
+	for (const match of input.matchAll(LINK_RE)) {
+		const [, text, href] = match;
+		if (!SAFE_SCHEME.test(href) || !isWebLink(href)) continue;
+		found.push({ index: match.index, link: { href, text, label: linkLabel(href, text) } });
 	}
-	if (SOLE_BARE_LINK_RE.test(value) && isWebLink(value)) {
-		return { href: value, text: value, label: linkLabel(value, value) };
+	const masked = input.replace(LINK_RE, (whole) => ' '.repeat(whole.length));
+	for (const match of masked.matchAll(BARE_LINK_RE)) {
+		const href = match[0].replace(TRAILING_PUNCTUATION_RE, '');
+		if (!isWebLink(href)) continue;
+		found.push({ index: match.index, link: { href, text: href, label: linkLabel(href, href) } });
 	}
-	return null;
+	found.sort((a, b) => a.index - b.index);
+	const links: WebLink[] = [];
+	const seen = new Set<string>();
+	for (const { link } of found) {
+		if (seen.has(link.href)) continue;
+		seen.add(link.href);
+		links.push(link);
+	}
+	return links;
+}
+
+/** The text left when every web link is cut out of it. */
+export function stripWebLinks(input: string): string {
+	if (!input) return '';
+	LINK_RE.lastIndex = 0;
+	return input.replace(LINK_RE, ' ').replace(BARE_LINK_RE, ' ');
 }
 
 export function hasMarkdownContent(input: string): boolean {

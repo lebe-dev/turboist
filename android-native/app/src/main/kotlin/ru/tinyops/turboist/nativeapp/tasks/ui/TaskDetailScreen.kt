@@ -128,6 +128,7 @@ import ru.tinyops.turboist.nativeapp.tasks.recurrenceWording
 import ru.tinyops.turboist.nativeapp.todaylock.ui.ProvideTodayLockActive
 import ru.tinyops.turboist.nativeapp.ui.markdown.Markdown
 import ru.tinyops.turboist.nativeapp.ui.markdown.MarkdownText
+import ru.tinyops.turboist.nativeapp.ui.markdown.WebLink
 import ru.tinyops.turboist.nativeapp.ui.theme.TurboistTheme
 import java.time.LocalDate
 import java.time.LocalTime
@@ -1031,64 +1032,73 @@ private fun DescriptionBlock(
         )
         return
     }
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clickable { editing = true }
-                .defaultMinSize(minHeight = 44.dp)
-                .padding(start = 52.dp, top = 4.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (description.isEmpty()) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.Notes,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
+    val links = remember(description) { Markdown.webLinks(description) }
+    Column {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { editing = true }
+                    .defaultMinSize(minHeight = 44.dp)
+                    .padding(start = 52.dp, top = 4.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (description.isEmpty()) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.Notes,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = stringResource(R.string.native_task_addDescription),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                return@Row
+            }
+            if (Markdown.hasContent(description)) {
+                MarkdownText(description, modifier = Modifier.weight(1f))
+                return@Row
+            }
             Text(
-                text = stringResource(R.string.native_task_addDescription),
+                text = description,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
             )
-            return@Row
         }
-        if (Markdown.hasContent(description)) {
-            MarkdownText(description, modifier = Modifier.weight(1f))
-            return@Row
+        if (links.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.padding(start = 52.dp, top = 4.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                links.forEach { OpenLinkButton(it) }
+            }
         }
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
     }
-    val link = remember(description) { Markdown.singleWebLink(description) }
-    if (link != null) OpenLinkButton(link)
 }
 
 /**
- * Opens the one address a description points at in the default browser.
+ * Opens one of the addresses a description points at in the default browser.
  *
- * A description that is a single link is usually a task that means "go there",
- * and a button is easier to hit than a word inside a paragraph.
+ * A description carrying addresses usually means "go there", and a button is
+ * easier to hit than a word inside a paragraph.
  */
 @Composable
-private fun OpenLinkButton(url: String) {
-    val links = LocalUriHandler.current
-    FilledTonalButton(
-        onClick = { runCatching { links.openUri(url) } },
-        modifier = Modifier.padding(start = 52.dp, top = 4.dp, bottom = 4.dp),
-    ) {
+private fun OpenLinkButton(link: WebLink) {
+    val handler = LocalUriHandler.current
+    FilledTonalButton(onClick = { runCatching { handler.openUri(link.href) } }) {
         Icon(
             imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
         )
         Text(
-            text = stringResource(R.string.native_task_openLink),
+            text = link.label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 8.dp),
         )
     }

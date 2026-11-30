@@ -57,7 +57,12 @@
 	import MarkdownRich from '$lib/components/MarkdownRich.svelte';
 	import ExternalLinkButton from '$lib/components/ExternalLinkButton.svelte';
 	import TroikiTriggerIcon from '$lib/components/app/TroikiTriggerIcon.svelte';
-	import { hasMarkdownContent, hasMarkdownLink, parseSoleLink } from '$lib/utils/markdown';
+	import {
+		hasMarkdownContent,
+		hasMarkdownLink,
+		parseWebLinks,
+		stripWebLinks
+	} from '$lib/utils/markdown';
 	import TaskDetachDropZone from '$lib/components/task/TaskDetachDropZone.svelte';
 	import DependencyDragTooltip from '$lib/components/task/DependencyDragTooltip.svelte';
 	import { useDependencyDrag, refusalsFromCheck } from '$lib/hooks/useDependencyDrag.svelte';
@@ -214,10 +219,11 @@
 
 	const titleHasLink = $derived(hasMarkdownLink(title));
 	const descriptionHasMarkdown = $derived(hasMarkdownContent(description));
-	const descriptionLink = $derived(parseSoleLink(description));
+	const descriptionLinks = $derived(parseWebLinks(description));
+	const descriptionHasText = $derived(stripWebLinks(description).trim() !== '');
 	const showTitleRendered = $derived(titleHasLink && !titleFocused);
 	const showDescriptionRendered = $derived(
-		(descriptionHasMarkdown || descriptionLink !== null) && !descriptionFocused
+		(descriptionHasMarkdown || descriptionLinks.length > 0) && !descriptionFocused
 	);
 
 	async function focusTitle(): Promise<void> {
@@ -799,10 +805,15 @@ async function save(): Promise<void> {
 						}}
 						class="block w-full cursor-text [overflow-wrap:anywhere] text-sm leading-relaxed text-foreground/70 outline-none"
 					>
-						{#if descriptionLink}
-							<ExternalLinkButton link={descriptionLink} />
-						{:else}
+						{#if descriptionHasText}
 							<MarkdownRich text={description} />
+						{/if}
+						{#if descriptionLinks.length > 0}
+							<div class="mt-1 flex flex-wrap items-center gap-1.5">
+								{#each descriptionLinks as link, i (i)}
+									<ExternalLinkButton {link} />
+								{/each}
+							</div>
 						{/if}
 					</div>
 				{:else}

@@ -2,9 +2,9 @@
 	import { handleExternalLinkClick } from '$lib/native/externalLinks';
 	import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOut';
 	import { t } from '$lib/i18n';
-	import type { SoleLink } from '$lib/utils/markdown';
+	import type { WebLink } from '$lib/utils/markdown';
 
-	let { link, compact = false }: { link: SoleLink; compact?: boolean } = $props();
+	let { link, compact = false }: { link: WebLink; compact?: boolean } = $props();
 </script>
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -->
