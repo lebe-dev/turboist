@@ -965,7 +965,15 @@ ssh:
     ssh kaiman
 
 # --- Deploy ---
+# Deploy the tag, building and publishing the image first when it is missing.
 deploy-image tag=version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    image="{{ imageName }}:{{ tag }}"
+    if ! docker manifest inspect "$image" >/dev/null 2>&1; then
+        echo "==> $image is not published yet, building and pushing it"
+        just release-image "{{ tag }}"
+    fi
     ssh kaiman "cd /opt/turboist && sed -i 's|{{ imageName }}:[^\"]*|{{ imageName }}:{{ tag }}|' docker-compose.yml && docker compose pull && docker compose down && docker compose up -d"
 
 # Deploy the image produced by `release-image-dev`.
