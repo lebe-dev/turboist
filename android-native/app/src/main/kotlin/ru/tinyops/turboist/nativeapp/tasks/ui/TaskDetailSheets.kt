@@ -47,6 +47,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -387,6 +389,9 @@ internal fun LabelsSheet(
     suggested: List<Label> = emptyList(),
 ) {
     var query by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    // The sheet is a search surface, so its field is where the typing starts.
+    LaunchedEffect(Unit) { focus.requestFocus() }
     val matches = known.filter { it.name.contains(query.trim(), ignoreCase = true) }
     val creatable = creatableLabelName(query, known).takeIf { onCreate != null }
     val create: () -> Unit = {
@@ -431,7 +436,7 @@ internal fun LabelsSheet(
             leadingIcon = { Icon(imageVector = Icons.Filled.Search, contentDescription = null) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { create() }),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).focusRequester(focus),
         )
         if (creatable != null) {
             AssistChip(

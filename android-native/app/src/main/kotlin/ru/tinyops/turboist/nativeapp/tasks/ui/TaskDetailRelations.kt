@@ -36,6 +36,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
@@ -194,6 +196,9 @@ private fun AddTaskRelationSheet(
     // so it reads the callback through rememberUpdatedState instead of restarting on a new lambda.
     val currentOnSearch by rememberUpdatedState(onSearch)
     LaunchedEffect(Unit) { currentOnSearch("") }
+    // The picker opens to be searched, so the cursor starts in its field.
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
@@ -228,7 +233,7 @@ private fun AddTaskRelationSheet(
                 },
                 singleLine = true,
                 label = { Text(stringResource(R.string.page_task_relationSearchPlaceholder)) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(focus),
             )
             if (candidates.isEmpty()) {
                 Text(

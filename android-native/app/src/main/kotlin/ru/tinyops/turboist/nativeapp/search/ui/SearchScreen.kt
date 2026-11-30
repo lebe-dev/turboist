@@ -41,6 +41,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -150,6 +152,10 @@ private fun QueryField(
     state: SearchUiState,
     callbacks: SearchCallbacks,
 ) {
+    val focus = remember { FocusRequester() }
+    // Search opens with the cursor in the field: the screen exists for the query
+    // and nothing else on it can be done before one is typed.
+    LaunchedEffect(Unit) { focus.requestFocus() }
     OutlinedTextField(
         value = state.typed,
         onValueChange = callbacks.onType,
@@ -168,7 +174,7 @@ private fun QueryField(
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { callbacks.onSubmit() }),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(focus),
     )
 }
 

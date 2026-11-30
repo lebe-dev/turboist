@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -114,6 +115,13 @@ class SearchScreenTest {
         status: TaskStatus = TaskStatus.OPEN,
         projectTitle: String? = null,
     ): TaskHit = TaskHit(task(localId, title = title, status = status), projectTitle)
+
+    @Test
+    fun `the screen opens with the cursor in the query field`() {
+        launch()
+
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+    }
 
     private fun search(typed: String) {
         compose.onNode(hasSetTextAction()).performTextInput(typed)

@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -213,6 +214,15 @@ class QuickAddSheetTest {
         compose.waitForIdle()
 
         assertEquals("Music", presenter.state.value.projectTitle)
+    }
+
+    @Test
+    fun `the picker opens with the cursor in its search field`() {
+        launch()
+
+        openPicker()
+
+        compose.onNodeWithContentDescription(text(R.string.dialog_quickAdd_searchProjectsPlaceholder)).assertIsFocused()
     }
 
     @Test
