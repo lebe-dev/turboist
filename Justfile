@@ -942,19 +942,29 @@ sonar-scan:
         -Dsonar.projectVersion="{{ version }}"
 
 # --- Image ---
-build-image: test-all && lint
-    docker build --progress=plain --platform linux/amd64 -t {{ imageName }}:{{ version }} .
+# Release images carry the bare VERSION. Dev images append the short commit hash
+# so a build is distinguishable from the next one on the same version.
+devTag := version + "-" + gitShortHash
 
-push-image:
-    docker push {{ imageName }}:{{ version }}
+build-image tag=version: test-all && lint
+    docker build --progress=plain --platform linux/amd64 -t {{ imageName }}:{{ tag }} .
 
-release-image: build-image && push-image
+push-image tag=version:
+    docker push {{ imageName }}:{{ tag }}
+
+release-image tag=version: (build-image tag) (push-image tag)
 
 release: release-image
+
+# Same checks and push as `release`, tagged VERSION-shorthash.
+release-dev: (release-image devTag)
 
 ssh:
     ssh kaiman
 
 # --- Deploy ---
-deploy:
-    ssh kaiman "cd /opt/turboist && sed -i 's|{{ imageName }}:[^\"]*|{{ imageName }}:{{ version }}|' docker-compose.yml && docker compose pull && docker compose down && docker compose up -d"
+deploy tag=version:
+    ssh kaiman "cd /opt/turboist && sed -i 's|{{ imageName }}:[^\"]*|{{ imageName }}:{{ tag }}|' docker-compose.yml && docker compose pull && docker compose down && docker compose up -d"
+
+# Deploy the image produced by `release-dev`.
+deploy-dev: (deploy devTag)
