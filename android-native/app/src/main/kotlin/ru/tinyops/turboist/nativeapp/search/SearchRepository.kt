@@ -4,6 +4,8 @@ import ru.tinyops.turboist.core.database.dao.ProjectDao
 import ru.tinyops.turboist.core.database.dao.SearchDao
 import ru.tinyops.turboist.core.database.entity.toDomain
 import ru.tinyops.turboist.core.database.search.FtsQuery
+import ru.tinyops.turboist.core.model.Project
+import ru.tinyops.turboist.core.model.ProjectStatus
 import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.core.model.TaskStatus
 import javax.inject.Inject
@@ -42,7 +44,7 @@ class ReplicaSearchRepository
     @Inject
     constructor(
         private val search: SearchDao,
-        private val projects: ProjectDao,
+        private val projectDao: ProjectDao,
     ) : SearchRepository {
         override suspend fun search(
             typed: String,
@@ -69,7 +71,7 @@ class ReplicaSearchRepository
                     if (!filters.includes(SearchKind.PROJECTS)) {
                         emptyList()
                     } else {
-                        search.projects(query, titleQuery, PER_KIND_LIMIT).map { it.toDomain() }
+                        projectMatches(typed, query, titleQuery)
                     },
                 labels =
                     if (!filters.includes(SearchKind.LABELS)) {
@@ -87,6 +89,33 @@ class ReplicaSearchRepository
         }
 
         /**
+         * Projects the index found, plus those whose folded names carry the
+         * query. The index splits "V-Board" into two words, so the joined
+         * spelling would otherwise find nothing; a folded match is a title hit
+         * and leads the list.
+         */
+        private suspend fun projectMatches(
+            typed: String,
+            query: String,
+            titleQuery: String,
+        ): List<Project> {
+            val found = search.projects(query, titleQuery, PER_KIND_LIMIT).map { it.toDomain() }
+            val foundIds = found.mapTo(HashSet()) { it.localId }
+            val joined =
+                projectDao
+                    .all()
+                    .filter { it.localId !in foundIds && it.title.matchesSearchQuery(typed) }
+                    .map { it.toDomain() }
+                    .sortedWith(
+                        compareBy<Project> { it.status != ProjectStatus.OPEN }
+                            .thenByDescending { it.isPinned }
+                            .thenByDescending { it.updatedAt }
+                            .thenByDescending { it.localId },
+                    )
+            return (joined + found).take(PER_KIND_LIMIT)
+        }
+
+        /**
          * Names the project each task sits in.
          *
          * Looked up once per distinct project rather than once per row: a page of
@@ -99,7 +128,7 @@ class ReplicaSearchRepository
                 tasks
                     .mapNotNull { it.projectLocalId }
                     .distinct()
-                    .mapNotNull { localId -> projects.byLocalId(localId)?.let { localId to it.title } }
+                    .mapNotNull { localId -> projectDao.byLocalId(localId)?.let { localId to it.title } }
                     .toMap()
             return tasks.map { TaskHit(it, it.projectLocalId?.let(titles::get)) }
         }

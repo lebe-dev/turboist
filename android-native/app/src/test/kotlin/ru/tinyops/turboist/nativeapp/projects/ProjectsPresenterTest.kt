@@ -144,6 +144,23 @@ class ProjectsPresenterTest {
         }
 
     @Test
+    fun `a search finds a hyphenated name by its joined spelling`() =
+        runTest {
+            val presenter = presenter()
+            groups.value =
+                listOf(
+                    ProjectGroup(
+                        context(1),
+                        listOf(project(10, "V-Board"), project(11, "Website")),
+                    ),
+                )
+            presenter.search("vboard")
+            runCurrent()
+
+            assertEquals(listOf("V-Board"), presenter.state.value.groups.single().projects.map { it.title })
+        }
+
+    @Test
     fun `pinned projects are surfaced whichever context they live in, oldest pin first`() =
         runTest {
             val presenter = presenter()

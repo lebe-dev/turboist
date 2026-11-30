@@ -24,6 +24,7 @@ import ru.tinyops.turboist.core.model.view.ProjectActivity
 import ru.tinyops.turboist.core.model.view.ProjectRadar
 import ru.tinyops.turboist.core.model.view.projectRadar
 import ru.tinyops.turboist.core.sync.write.NewProject
+import ru.tinyops.turboist.nativeapp.search.matchesSearchQuery
 import ru.tinyops.turboist.nativeapp.sync.SyncScheduler
 
 /** Everything the projects screen renders. */
@@ -213,7 +214,7 @@ class ProjectsPresenter(
             group.copy(
                 projects =
                     projectsInReadingOrder(
-                        group.projects.filter { chosen.matches(it) && it.title.contains(needle, ignoreCase = true) },
+                        group.projects.filter { chosen.matches(it) && it.title.matchesSearchQuery(needle) },
                         chosen,
                     ),
             )

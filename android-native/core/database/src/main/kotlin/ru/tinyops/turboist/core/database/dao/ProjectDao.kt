@@ -70,6 +70,13 @@ abstract class ProjectDao {
     abstract fun observeAll(): Flow<List<ProjectRow>>
 
     /**
+     * Every project, for the searches that compare names themselves rather than
+     * through the word index. The list is small and read once per query.
+     */
+    @Query("SELECT * FROM projects ORDER BY title COLLATE NOCASE")
+    abstract suspend fun all(): List<ProjectRow>
+
+    /**
      * Every server id the replica currently holds for this table.
      *
      * A complete seed names every row the server has; anything here that the seed

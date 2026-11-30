@@ -716,6 +716,32 @@ class QuickAddPresenterTest {
         }
 
     @Test
+    fun `a project written with a hyphen is found by its joined spelling in any case`() =
+        runTest {
+            workspace.value =
+                workspace.value.copy(
+                    projects =
+                        workspace.value.projects +
+                            project(7, "V-Board") +
+                            project(8, "Website"),
+                )
+            val presenter = presenter()
+            watch(presenter)
+
+            presenter.open()
+            presenter.setPickingProject(true)
+            presenter.setProjectQuery("vboard")
+            runCurrent()
+
+            assertEquals(listOf("V-Board"), presenter.state.value.otherProjects.map { it.title })
+
+            presenter.setProjectQuery("WEBSITE")
+            runCurrent()
+
+            assertEquals(listOf("Website"), presenter.state.value.otherProjects.map { it.title })
+        }
+
+    @Test
     fun `picking a place closes the picker and clears what was typed into it`() =
         runTest {
             val presenter = presenter()

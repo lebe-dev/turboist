@@ -1,11 +1,14 @@
 package ru.tinyops.turboist.nativeapp.switcher
 
+import ru.tinyops.turboist.core.database.dao.ProjectDao
 import ru.tinyops.turboist.core.database.dao.SearchDao
 import ru.tinyops.turboist.core.database.dao.SwitcherHit
 import ru.tinyops.turboist.core.database.entity.toDomain
 import ru.tinyops.turboist.core.database.search.FtsQuery
 import ru.tinyops.turboist.core.model.Project
+import ru.tinyops.turboist.core.model.ProjectStatus
 import ru.tinyops.turboist.core.model.Task
+import ru.tinyops.turboist.nativeapp.search.matchesSearchQuery
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -42,6 +45,7 @@ class ReplicaQuickSwitcherRepository
     @Inject
     constructor(
         private val search: SearchDao,
+        private val projectDao: ProjectDao,
     ) : QuickSwitcherRepository {
         override suspend fun search(typed: String): SwitcherMatches {
             val query = FtsQuery.match(typed) ?: return SwitcherMatches()
@@ -49,11 +53,15 @@ class ReplicaQuickSwitcherRepository
             val taskHits = search.switcherTasks(query, titleQuery, query, PER_KIND_LIMIT)
             val projectHits = search.switcherProjects(query, titleQuery, query, PER_KIND_LIMIT)
             val tasks = tasksById(taskHits.map { it.localId })
-            val projects = projectsById(projectHits.map { it.localId })
+            val found = projectsById(projectHits.map { it.localId })
+            // The word index splits "V-Board" into two tokens, so "vboard" never
+            // reaches it. Projects are few enough to compare by folded name as
+            // well, which is what makes the joined spelling find the name.
+            val joined = joinedProjects(typed, found.keys)
             val projectTitles = projectTitles(tasks.values)
             return SwitcherMatches(
                 tasks = taskHits.ranked(tasks) { SwitcherRow.TaskRow(it, it.projectLocalId?.let(projectTitles::get)) },
-                projects = projectHits.ranked(projects) { SwitcherRow.ProjectRow(it) },
+                projects = rankedProjects(projectHits, found, joined),
             )
         }
 
@@ -73,6 +81,34 @@ class ReplicaQuickSwitcherRepository
 
         override suspend fun projectOfTask(taskLocalId: Long): Long? =
             tasksById(listOf(taskLocalId))[taskLocalId]?.projectLocalId
+
+        /**
+         * Projects whose folded names carry the query, skipping the rows the
+         * index already found. A folded match is always a title hit.
+         */
+        private suspend fun joinedProjects(
+            typed: String,
+            found: Set<Long>,
+        ): List<Project> =
+            projectDao
+                .all()
+                .filter { it.localId !in found && it.title.matchesSearchQuery(typed) }
+                .map { it.toDomain() }
+
+        private fun rankedProjects(
+            hits: List<SwitcherHit>,
+            found: Map<Long, Project>,
+            joined: List<Project>,
+        ): List<RankedRow> =
+            (hits.mapNotNull { hit -> found[hit.localId]?.let { hit.hitRank to it } } + joined.map { 0 to it })
+                .sortedWith(
+                    compareBy<Pair<Int, Project>> { it.first }
+                        .thenBy { it.second.status != ProjectStatus.OPEN }
+                        .thenByDescending { it.second.isPinned }
+                        .thenByDescending { it.second.updatedAt }
+                        .thenByDescending { it.second.localId },
+                ).map { (rank, project) -> RankedRow(SwitcherRow.ProjectRow(project), rank) }
+                .take(PER_KIND_LIMIT)
 
         private suspend fun tasksById(ids: List<Long>): Map<Long, Task> =
             if (ids.isEmpty()) {

@@ -39,6 +39,7 @@ import ru.tinyops.turboist.nativeapp.labelsuggest.ProjectSuggestionRequest
 import ru.tinyops.turboist.nativeapp.labelsuggest.ProjectSuggestions
 import ru.tinyops.turboist.nativeapp.labelsuggest.SuggestionRequest
 import ru.tinyops.turboist.nativeapp.labelsuggest.SuggestionSurface
+import ru.tinyops.turboist.nativeapp.search.matchesSearchQuery
 import ru.tinyops.turboist.nativeapp.tasks.DayPartSchedule
 import java.time.Instant
 import java.time.LocalDate
@@ -553,7 +554,7 @@ class QuickAddPresenter(
             if (query.isEmpty()) {
                 offerable
             } else {
-                offerable.filter { it.title.contains(query, ignoreCase = true) }
+                offerable.filter { it.title.matchesSearchQuery(query) }
             }
         val leading = pickRecent(order, offered, Project::localId)
         val lifted = leading.mapTo(HashSet()) { it.localId }
