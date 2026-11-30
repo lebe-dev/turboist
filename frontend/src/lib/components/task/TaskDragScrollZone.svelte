@@ -1,9 +1,17 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
+	import ArrowDownIcon from 'phosphor-svelte/lib/ArrowDown';
+	import ArrowUpIcon from 'phosphor-svelte/lib/ArrowUp';
 	import { t } from '$lib/i18n';
+
+	let { direction = 'down' }: { direction?: 'up' | 'down' } = $props();
 
 	let zone: HTMLDivElement;
 	let frame: number | null = null;
+
+	const hint = $derived(
+		direction === 'up' ? $t('page.project.dragScrollUpHint') : $t('page.project.dragScrollDownHint')
+	);
 
 	function stop(): void {
 		if (frame !== null) cancelAnimationFrame(frame);
@@ -16,7 +24,7 @@
 			stop();
 			return;
 		}
-		container.scrollBy({ top: 12 });
+		container.scrollBy({ top: direction === 'up' ? -12 : 12 });
 		frame = requestAnimationFrame(scroll);
 	}
 
@@ -50,9 +58,13 @@
 
 <div
 	bind:this={zone}
-	data-task-scroll-down="true"
+	data-task-scroll={direction}
 	role="status"
-	class="fixed bottom-4 left-1/2 z-50 flex h-14 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 items-center justify-center rounded-xl border border-dashed border-primary/60 bg-background/95 px-4 text-center text-sm text-muted-foreground shadow-lg backdrop-blur"
+	class={[
+		'fixed left-1/2 z-50 flex h-14 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 items-center justify-center gap-2 rounded-xl border border-dashed border-primary/60 bg-background/95 px-4 text-center text-sm text-muted-foreground shadow-lg backdrop-blur',
+		// The up target sits just under the topbar instead of under it.
+		direction === 'up' ? 'top-[calc(env(safe-area-inset-top)+4rem)]' : 'bottom-4'
+	]}
 	ondragenter={onDragOver}
 	ondragover={onDragOver}
 	ondragleave={onDragLeave}
@@ -61,5 +73,10 @@
 	onpointermove={start}
 	onpointerleave={stop}
 >
-	{$t('page.project.dragScrollDownHint')}
+	{#if direction === 'up'}
+		<ArrowUpIcon class="size-3.5 shrink-0" weight="bold" />
+	{:else}
+		<ArrowDownIcon class="size-3.5 shrink-0" weight="bold" />
+	{/if}
+	{hint}
 </div>

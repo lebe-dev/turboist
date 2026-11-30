@@ -64,6 +64,7 @@
 		stripWebLinks
 	} from '$lib/utils/markdown';
 	import TaskDetachDropZone from '$lib/components/task/TaskDetachDropZone.svelte';
+	import TaskDragScrollZone from '$lib/components/task/TaskDragScrollZone.svelte';
 	import DependencyDragTooltip from '$lib/components/task/DependencyDragTooltip.svelte';
 	import { useDependencyDrag, refusalsFromCheck } from '$lib/hooks/useDependencyDrag.svelte';
 	import { DEPENDENCY_DRAG_KEY } from '$lib/context/dependencyDrag';
@@ -862,6 +863,8 @@ async function save(): Promise<void> {
 					</div>
 				{:else}
 					{#if dependencyDrag.draggedId !== null}
+						<TaskDragScrollZone direction="up" />
+						<TaskDragScrollZone />
 						<TaskDetachDropZone onDetach={(id) => void detachSubtask(id)} />
 					{/if}
 					{#if subtasks.items.length > 0}

@@ -603,6 +603,7 @@
 
 	<div class="px-2">
 		{#if dependencyDrag.draggedId !== null}
+			<TaskDragScrollZone direction="up" />
 			<TaskDragScrollZone />
 			{#if taskList.items.some((t) => t.id === dependencyDrag.draggedId && t.parentId !== null)}
 				<TaskDetachDropZone onDetach={detachTask} />
