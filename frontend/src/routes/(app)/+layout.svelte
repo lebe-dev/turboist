@@ -108,6 +108,7 @@
 		priority: Priority;
 		dayPart: DayPart;
 		parentId: number | null;
+		parentTitle: string;
 		sectionId: number | null;
 	} | null>(null);
 	let quickAddPrefill = $state<{
@@ -540,6 +541,7 @@
 			priority: task.priority,
 			dayPart: task.dayPart,
 			parentId: task.parentId,
+			parentTitle: task.parentTitle ?? '',
 			sectionId: task.sectionId
 		};
 		quickOpen = true;
@@ -563,6 +565,8 @@
 		let contextId: number | null = null;
 		let labelIds: number[] = [];
 		let dueDate = '';
+		let parentId: number | null = null;
+		let parentTitle = '';
 
 		if (path === '/today') {
 			dueDate = todayKey;
@@ -571,6 +575,12 @@
 		} else if (path.startsWith('/task/')) {
 			projectId = currentTaskStore.projectId;
 			labelIds = currentTaskStore.labelIds;
+			// Adding from a task page starts a subtask of that task; an inbox task
+			// has no project to place one in, so it stays a separate task.
+			if (currentTaskStore.canHostSubtasks) {
+				parentId = currentTaskStore.taskId;
+				parentTitle = currentTaskStore.title;
+			}
 		} else if (path.startsWith('/project/')) {
 			const id = Number(page.params.id);
 			if (Number.isFinite(id)) projectId = id;
@@ -582,7 +592,17 @@
 			if (Number.isFinite(id)) contextId = id;
 		}
 
-		return { projectId, contextId, labelIds, dueDate };
+		return { projectId, contextId, labelIds, dueDate, parentId, parentTitle };
+	});
+
+	// Quick add opens as a subtask of the task being viewed. Follow-up keeps its
+	// own parent, and a shared prefill is never nested.
+	const quickAddParent = $derived.by(() => {
+		if (followUpOverride) {
+			return { id: followUpOverride.parentId, title: followUpOverride.parentTitle };
+		}
+		if (quickAddPrefill) return { id: null, title: '' };
+		return { id: quickAddDefaults.parentId, title: quickAddDefaults.parentTitle };
 	});
 
 	async function applySectionMove(
@@ -856,7 +876,8 @@
 		defaultDueDate={followUpOverride ? '' : quickAddPrefill?.dueDate ?? quickAddDefaults.dueDate}
 		defaultPriority={followUpOverride?.priority ?? 'no-priority'}
 		defaultDayPart={followUpOverride?.dayPart ?? quickAddPrefill?.dayPart ?? 'none'}
-		defaultParentId={followUpOverride?.parentId ?? null}
+		defaultParentId={quickAddParent.id}
+		defaultParentTitle={quickAddParent.title}
 		defaultSectionId={followUpOverride?.sectionId ?? null}
 		onSubmit={onQuickSubmit}
 	/>

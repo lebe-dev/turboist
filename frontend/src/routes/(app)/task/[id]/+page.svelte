@@ -444,7 +444,15 @@
 	});
 
 	$effect(() => {
-		if (task) currentTaskStore.set(task.projectId, task.labels.map((l) => l.id));
+		if (task) {
+			currentTaskStore.set({
+				id: task.id,
+				projectId: task.projectId,
+				labelIds: task.labels.map((l) => l.id),
+				title: task.title,
+				canHostSubtasks: !inInbox
+			});
+		}
 		return () => currentTaskStore.clear();
 	});
 

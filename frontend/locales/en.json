@@ -893,6 +893,10 @@
 			"noMatches": "No matches",
 			"submitMulti": "Add {count} tasks",
 			"submitSingle": "Add task",
+			"submitSubtask": "Add subtask",
+			"parentTask": "Parent task: {title}",
+			"parentTaskClear": "Add as a separate task instead",
+			"parentTaskFixedProject": "Subtasks are created in their parent's project",
 			"wrap": {
 				"title": "Grouping {count} tasks",
 				"warningMixed": "Selected tasks span different projects, sections, or contexts — they will all move into the new task's location, and their labels and priority will be replaced.",

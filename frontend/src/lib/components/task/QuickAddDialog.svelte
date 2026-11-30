@@ -29,6 +29,7 @@
 	import { nowStore } from '$lib/stores/now.svelte';
 	import XIcon from 'phosphor-svelte/lib/X';
 	import ArrowsDownUpIcon from 'phosphor-svelte/lib/ArrowsDownUp';
+	import ArrowElbowUpLeftIcon from 'phosphor-svelte/lib/ArrowElbowUpLeft';
 	import DotsThreeIcon from 'phosphor-svelte/lib/DotsThree';
 	import SparkleIcon from 'phosphor-svelte/lib/Sparkle';
 	import MagnifyingGlassIcon from 'phosphor-svelte/lib/MagnifyingGlass';
@@ -49,6 +50,7 @@
 		defaultPriority = 'no-priority',
 		defaultDayPart = 'none',
 		defaultParentId = null,
+		defaultParentTitle = '',
 		defaultSectionId = null,
 		emptyProjectLabel: emptyProjectLabelProp = null,
 		wrap = null,
@@ -63,6 +65,7 @@
 		defaultPriority?: Priority;
 		defaultDayPart?: DayPart;
 		defaultParentId?: number | null;
+		defaultParentTitle?: string;
 		defaultSectionId?: number | null;
 		emptyProjectLabel?: string | null;
 		wrap?: { tasks: Array<{ id: number; title: string }>; warning?: string | null } | null;
@@ -487,6 +490,29 @@
 						{/if}
 					</div>
 				{/if}
+				{#if parentId !== null}
+					<div
+						class="flex shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-5 py-2.5 text-xs text-muted-foreground"
+						data-testid="quick-add-parent"
+					>
+						<ArrowElbowUpLeftIcon class="size-3.5 shrink-0 text-primary" weight="bold" />
+						<span class="min-w-0 flex-1 truncate">
+							{$t('dialog.quickAdd.parentTask', {
+								values: { title: defaultParentTitle }
+							})}
+						</span>
+						<button
+							type="button"
+							onclick={() => (parentId = null)}
+							title={$t('dialog.quickAdd.parentTaskClear')}
+							aria-label={$t('dialog.quickAdd.parentTaskClear')}
+							data-testid="quick-add-parent-clear"
+							class="inline-flex size-6 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+						>
+							<XIcon class="size-3.5" />
+						</button>
+					</div>
+				{/if}
 				<div class="min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-3">
 					<div class="flex items-start gap-1">
 						<div class="min-w-0 flex-1">
@@ -675,7 +701,16 @@
 					{/if}
 
 					<div class="mt-2 flex flex-wrap items-center gap-2">
-						{@render projectPicker()}
+						{#if parentId !== null}
+							<span
+								class="inline-flex h-8 max-w-[14rem] items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2.5 text-xs font-medium text-muted-foreground"
+								title={$t('dialog.quickAdd.parentTaskFixedProject')}
+							>
+								<span class="truncate">{projectName}</span>
+							</span>
+						{:else}
+							{@render projectPicker()}
+						{/if}
 
 						<LabelPicker bind:value={labelIds} onValueChange={() => (labelsChanged = true)} />
 
@@ -865,6 +900,8 @@
 						>
 							{#if isWrap}
 								{$t('dialog.quickAdd.wrap.submit')}
+							{:else if parentId !== null}
+								{$t('dialog.quickAdd.submitSubtask')}
 							{:else if isMultiTask}
 								{$t('dialog.quickAdd.submitMulti', { values: { count: titleLines.length } })}
 							{:else}

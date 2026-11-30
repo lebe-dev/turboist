@@ -77,6 +77,52 @@ describe('QuickAddDialog subtask labels', () => {
 	});
 });
 
+describe('QuickAddDialog parent task', () => {
+	it('shows the parent and submits as a subtask', async () => {
+		const onSubmit = vi.fn();
+		render(QuickAddDialog, {
+			props: {
+				open: true,
+				defaultTitle: 'Child',
+				defaultParentId: 7,
+				defaultParentTitle: 'Parent task',
+				onSubmit
+			}
+		});
+
+		const parent = await screen.findByTestId('quick-add-parent');
+		expect(parent.textContent).toContain('Parent task: Parent task');
+		expect(screen.getByRole('button', { name: 'Add subtask' })).toBeTruthy();
+
+		const dialog = await screen.findByRole('dialog');
+		await fireEvent.submit(dialog.querySelector('form')!);
+		await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+		expect(onSubmit.mock.calls[0][1].parentId).toBe(7);
+	});
+
+	it('lets the user add a separate task instead', async () => {
+		const onSubmit = vi.fn();
+		render(QuickAddDialog, {
+			props: {
+				open: true,
+				defaultTitle: 'Standalone',
+				defaultParentId: 7,
+				defaultParentTitle: 'Parent task',
+				onSubmit
+			}
+		});
+
+		await fireEvent.click(await screen.findByTestId('quick-add-parent-clear'));
+		expect(screen.queryByTestId('quick-add-parent')).toBeNull();
+		expect(screen.getByRole('button', { name: 'Add task' })).toBeTruthy();
+
+		const dialog = await screen.findByRole('dialog');
+		await fireEvent.submit(dialog.querySelector('form')!);
+		await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+		expect(onSubmit.mock.calls[0][1].parentId).toBeNull();
+	});
+});
+
 describe('QuickAddDialog today projects', () => {
 	const project = (id: number, title: string) =>
 		({
