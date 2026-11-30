@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -129,6 +130,21 @@ class SubtaskDragStateTest {
         assertEquals(1L, drag.draggedLocalId)
         assertNull(drag.hoverLocalId)
         assertNull(drag.finish())
+    }
+
+    @Test
+    fun `the bottom zone scrolls without becoming a drop target`() {
+        val drag = board()
+        drag.placeScrollDownZone(Rect(0f, 100f, 400f, 150f))
+        drag.pickUp()
+
+        drag.move(Offset(0f, 100f))
+
+        assertTrue(drag.scrollDownActive)
+        assertNull(drag.hoverLocalId)
+        assertNull(drag.hoveredAction)
+        assertNull(drag.finish())
+        assertFalse(drag.scrollDownActive)
     }
 
     @Test

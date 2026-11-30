@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
@@ -125,9 +126,9 @@ data class ProjectBoardCallbacks(
  * becomes that task's subtask; a subtask dropped onto the zone at the foot of the
  * screen goes back to the top of its column. Lifting the finger without having
  * moved asks which column the task should go to instead — the board's older
- * long-press gesture, kept because a drag cannot reach a column that is scrolled
- * out of sight, and kept as an accessibility action because a drag never reaches
- * anyone driving the screen with an assistive reader.
+ * long-press gesture, kept as a direct way to choose any column and as an
+ * accessibility action because a drag never reaches anyone driving the screen
+ * with an assistive reader.
  */
 @Composable
 fun ProjectScreen(
@@ -478,6 +479,7 @@ private fun BoardBody(
 ) {
     val drag = remember { SubtaskDragState() }
     val placement = remember { ListPlacement() }
+    val listState = rememberLazyListState()
     val dependencies =
         SubtaskDependencies(
             enabled = true,
@@ -496,7 +498,7 @@ private fun BoardBody(
         onRefresh = callbacks.onRefresh,
         modifier = Modifier.fillMaxSize().onPlaced { placement.coordinates = it },
     ) {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
             for (column in state.columns) {
                 // The project's own column has no heading: it is just where work
                 // goes when no column was chosen, and adding to it is the project
@@ -542,6 +544,13 @@ private fun BoardBody(
                     }
                 }
             }
+        }
+        if (drag.draggedLocalId != null) {
+            ProjectDragScrollZone(
+                drag = drag,
+                listState = listState,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+            )
         }
         // The one thing a drag opens: the action panel, beside the carried row.
         SubtaskDragPanel(

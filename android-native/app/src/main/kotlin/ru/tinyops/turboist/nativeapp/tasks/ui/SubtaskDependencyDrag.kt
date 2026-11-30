@@ -104,6 +104,8 @@ class SubtaskDragState {
         private set
     var hoverLocalId by mutableStateOf<Long?>(null)
         private set
+    var scrollDownActive by mutableStateOf(false)
+        private set
 
     /** The action the finger is over on the panel, or `null` while it is over the list. */
     var hoveredAction by mutableStateOf<SubtaskDropAction?>(null)
@@ -124,6 +126,7 @@ class SubtaskDragState {
     private val rows = HashMap<Long, RowBounds>()
     private var carried: Rect? = null
     private var panel: Rect? = null
+    private var scrollDownZone: Rect? = null
     private val actionBounds = HashMap<SubtaskDropAction, Rect>()
 
     /** Where a row is, as a fixed rectangle in root coordinates. */
@@ -172,6 +175,12 @@ class SubtaskDragState {
         if (rect == null) hoveredAction = null
     }
 
+    /** Where the bottom auto-scroll target is on screen, or `null` once it is gone. */
+    fun placeScrollDownZone(rect: Rect?) {
+        scrollDownZone = rect
+        scrollDownActive = draggedLocalId != null && rect?.contains(pointer) == true
+    }
+
     /** Where one action of the panel is on screen. */
     fun placeAction(
         action: SubtaskDropAction,
@@ -202,7 +211,20 @@ class SubtaskDragState {
     fun move(by: Offset): Boolean {
         val dragged = draggedLocalId ?: return false
         pointer += by
-        return if (panel?.contains(pointer) == true) hoverAction() else hoverRow(dragged)
+        if (panel?.contains(pointer) == true) {
+            scrollDownActive = false
+            return hoverAction()
+        }
+        val wasScrolling = scrollDownActive
+        scrollDownActive = scrollDownZone?.contains(pointer) == true
+        if (scrollDownActive) {
+            val changed = !wasScrolling || hoverLocalId != null || hoveredAction != null
+            hoverLocalId = null
+            hoveredAction = null
+            anchor = carried
+            return changed
+        }
+        return hoverRow(dragged)
     }
 
     /** The finger is over the panel: only the action under it matters. */
@@ -248,6 +270,7 @@ class SubtaskDragState {
         hoveredAction = null
         carried = null
         anchor = null
+        scrollDownActive = false
     }
 }
 
