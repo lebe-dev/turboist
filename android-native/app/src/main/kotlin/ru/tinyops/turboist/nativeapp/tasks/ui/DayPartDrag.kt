@@ -94,6 +94,13 @@ class DayPartDragState {
     var overBar by mutableStateOf(false)
         private set
 
+    /**
+     * True when the carried task came out of the overdue block: it has no phase
+     * on this day yet, and the drop it is asking for is a way onto today.
+     */
+    val fromOverdue: Boolean
+        get() = dragged != null && origin == null
+
     private val rows = HashMap<Long, LayoutCoordinates>()
     private val blocks = HashMap<String, Pair<DayPart, LayoutCoordinates>>()
     private val bar = HashMap<DayPart, Rect>()
@@ -147,7 +154,7 @@ class DayPartDragState {
 
     fun start(
         task: Task,
-        part: DayPart,
+        part: DayPart?,
         offsetInRow: Offset,
     ) {
         val row = rows[task.localId]?.rootBounds() ?: return
@@ -342,6 +349,11 @@ internal fun islandPlacement(
  * Makes a row of a phase's block something that can be picked up and carried
  * to another phase.
  *
+ * A row from the overdue block is carried the same way. It has no phase to come
+ * from ([part] is `null`), so every phase in the bar takes it, and the drop is
+ * also a decision to put the task on today: the phase is where it should have
+ * been done, and the day the user is working on is where it belongs now.
+ *
  * A long press picks it up and the drag that follows belongs to it rather than
  * to the list's scroll or the row's swipe. On a list a long press already
  * starts a selection, so a long press the finger lifts from without moving
@@ -358,7 +370,7 @@ internal fun Modifier.dayPartDragSource(
     onPressWithoutDrag: () -> Unit,
     onDrop: (Task, DayPart) -> Unit,
 ): Modifier {
-    if (drag == null || part == null) return this
+    if (drag == null) return this
     val localId = task.localId
     val haptics = LocalHapticFeedback.current
     val pressed by rememberUpdatedState(onPressWithoutDrag)
@@ -467,7 +479,14 @@ internal fun DayPartDropBar(
     ) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
             Text(
-                text = stringResource(R.string.native_dayPartDrag_hint),
+                text =
+                    stringResource(
+                        if (drag.fromOverdue) {
+                            R.string.native_dayPartDrag_hintOverdue
+                        } else {
+                            R.string.native_dayPartDrag_hint
+                        },
+                    ),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 8.dp, bottom = 6.dp),

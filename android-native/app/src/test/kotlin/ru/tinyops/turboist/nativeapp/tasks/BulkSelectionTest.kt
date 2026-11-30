@@ -85,7 +85,10 @@ class BulkSelectionTest {
 
     /** The row writes, which none of these cases makes. */
     private class NoRowActions : TaskListActions {
-        override suspend fun complete(taskLocalId: Long) = Unit
+        override suspend fun complete(
+            taskLocalId: Long,
+            completedAt: Long?,
+        ) = Unit
 
         override suspend fun uncomplete(taskLocalId: Long) = Unit
 

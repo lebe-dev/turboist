@@ -70,6 +70,9 @@ private object DueFormats {
         }
 }
 
+/** A date written the way a row writes it, for places that name a day outside a row. */
+fun mediumDateLabel(day: LocalDate): String = day.format(DueFormats.date())
+
 /** The heading of a day block: a named day where there is one, a full date otherwise. */
 @Composable
 fun dayHeadingLabel(

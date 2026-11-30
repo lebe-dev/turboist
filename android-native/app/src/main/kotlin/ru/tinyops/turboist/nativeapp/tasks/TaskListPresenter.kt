@@ -165,7 +165,10 @@ data class BulkDestinations(
  * a test of a screen needs no database.
  */
 interface TaskListActions {
-    suspend fun complete(taskLocalId: Long)
+    suspend fun complete(
+        taskLocalId: Long,
+        completedAt: Long? = null,
+    )
 
     suspend fun uncomplete(taskLocalId: Long)
 
@@ -301,6 +304,21 @@ class TaskListPresenter(
         }
     }
 
+    /**
+     * Ticks a task off and records the moment it was actually finished, which is
+     * the day the user picked for late work rather than the moment it was ticked.
+     */
+    fun completeAt(
+        task: Task,
+        completedAt: Long,
+    ) {
+        scope.launch {
+            report(locked = TaskListMessage.TODAY_LOCKED_COMPLETE) {
+                actions.complete(task.localId, completedAt)
+            }
+        }
+    }
+
     /** Parks a task out of the current week, taking the open work under it along. */
     fun park(task: Task) {
         scope.launch { report { actions.park(task.localId) } }
@@ -341,12 +359,18 @@ class TaskListPresenter(
     /**
      * Moves a task to another phase of the day — what a row carried onto another phase's block asks for.
      * The task's open subtasks go with it, so a piece of work is never split across phases.
+     *
+     * Late work is put on today as it is moved: a phase is a decision about the
+     * day the user is working on, and leaving the task on the day it missed would
+     * keep it in the overdue block they just carried it out of.
      */
     fun moveToDayPart(
         task: Task,
         part: DayPart,
+        zone: ZoneId,
+        today: LocalDate,
     ) {
-        val edit = dayPartEdit(task, part)
+        val edit = dayPartEdit(task, part, zone, today)
         val followers = subtasksToRepart(state.value.sections, task, part)
         if (edit == TaskEdit() && followers.isEmpty()) return
         scope.launch {

@@ -181,4 +181,51 @@ class TaskEditsTest {
     fun `an unknown phase is never written`() {
         assertTrue(dayPartEdit(task(1, dayPart = DayPart.MORNING), DayPart.UNKNOWN).touchedFields().isEmpty())
     }
+
+    @Test
+    fun `carrying late work into a phase also puts it on today`() {
+        val late =
+            task(
+                1,
+                dayPart = DayPart.MORNING,
+                dueAt = millisAt(day.minusDays(2), LocalTime.of(9, 0)),
+                dueHasTime = true,
+            )
+
+        val edit = dayPartEdit(late, DayPart.EVENING, zone, day)
+
+        assertEquals(DayPart.EVENING, edit.dayPart)
+        assertEquals(Clearable.Set(millisAt(day, LocalTime.MIDNIGHT)), edit.dueAt)
+        assertEquals(false, edit.dueHasTime)
+    }
+
+    @Test
+    fun `late work already in the chosen phase is still put on today`() {
+        val late =
+            task(
+                1,
+                dayPart = DayPart.EVENING,
+                dueAt = millisAt(day.minusDays(1), LocalTime.MIDNIGHT),
+            )
+
+        val edit = dayPartEdit(late, DayPart.EVENING, zone, day)
+
+        assertEquals(null, edit.dayPart, "the phase is unchanged, so only the day is written")
+        assertEquals(Clearable.Set(millisAt(day, LocalTime.MIDNIGHT)), edit.dueAt)
+    }
+
+    @Test
+    fun `carrying work due today into a phase leaves its date alone`() {
+        val today =
+            task(
+                1,
+                dayPart = DayPart.MORNING,
+                dueAt = millisAt(day, LocalTime.of(18, 30)),
+                dueHasTime = true,
+            )
+
+        val edit = dayPartEdit(today, DayPart.EVENING, zone, day)
+
+        assertEquals(listOf("dayPart"), edit.touchedFields())
+    }
 }

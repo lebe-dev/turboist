@@ -19,8 +19,11 @@ class WriteRepoTaskListActions
     constructor(
         private val tasks: TaskWriteRepo,
     ) : TaskListActions {
-        override suspend fun complete(taskLocalId: Long) {
-            tasks.complete(taskLocalId)
+        override suspend fun complete(
+            taskLocalId: Long,
+            completedAt: Long?,
+        ) {
+            tasks.complete(taskLocalId, completedAt)
         }
 
         override suspend fun uncomplete(taskLocalId: Long) {

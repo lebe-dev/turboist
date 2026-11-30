@@ -182,8 +182,8 @@ class DayPartDragTest {
     }
 
     @Test
-    fun `an overdue row is not carried into the day`() {
-        // Its date has gone by; a new phase would leave it overdue all the same.
+    fun `an overdue row is carried onto the day by its phase`() {
+        // Choosing a phase for late work is also a decision to work on it today.
         show(
             day = listOf(task(2, title = "Read", dayPart = DayPart.EVENING)),
             overdue = listOf(task(1, title = "Late", dayPart = DayPart.MORNING)),
@@ -191,7 +191,7 @@ class DayPartDragTest {
 
         carry("Late") { centreOf("Read") }
 
-        assertEquals(emptyList(), taken.filter { it.startsWith("phase") })
+        assertEquals(listOf("phase 1 EVENING"), taken)
     }
 
     @Test

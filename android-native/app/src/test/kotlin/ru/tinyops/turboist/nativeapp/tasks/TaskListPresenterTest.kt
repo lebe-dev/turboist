@@ -34,6 +34,8 @@ class TaskListPresenterTest {
     private val sections = MutableStateFlow<List<TaskListSection>>(emptyList())
     private val actions = RecordingActions()
     private val sync = CountingScheduler()
+    private val zone: ZoneId = ZoneId.of("Europe/Moscow")
+    private val today: LocalDate = LocalDate.of(2026, 3, 12)
 
     /** Every write the list can make, remembered rather than performed. */
     private class RecordingActions : TaskListActions {
@@ -47,7 +49,10 @@ class TaskListPresenterTest {
             failWith?.let { throw it }
         }
 
-        override suspend fun complete(taskLocalId: Long) = record("complete $taskLocalId")
+        override suspend fun complete(
+            taskLocalId: Long,
+            completedAt: Long?,
+        ) = record("complete $taskLocalId" + (completedAt?.let { " at $it" } ?: ""))
 
         override suspend fun uncomplete(taskLocalId: Long) = record("uncomplete $taskLocalId")
 
@@ -102,6 +107,17 @@ class TaskListPresenterTest {
             runCurrent()
 
             assertTrue(presenter.state.value.isEmpty)
+        }
+
+    @Test
+    fun `a completion says when it happened when the screen asks for the day`() =
+        runTest {
+            val presenter = TaskListPresenter(backgroundScope, sections, actions, sync)
+
+            presenter.completeAt(task(1), 1_772_000_000_000L)
+            runCurrent()
+
+            assertContentEquals(listOf("complete 1 at 1772000000000"), actions.calls)
         }
 
     @Test
@@ -260,8 +276,8 @@ class TaskListPresenterTest {
         runTest {
             val presenter = TaskListPresenter(backgroundScope, sections, actions, sync)
 
-            presenter.moveToDayPart(task(1, dayPart = DayPart.MORNING), DayPart.EVENING)
-            presenter.moveToDayPart(task(2, dayPart = DayPart.AFTERNOON), DayPart.AFTERNOON)
+            presenter.moveToDayPart(task(1, dayPart = DayPart.MORNING), DayPart.EVENING, zone, today)
+            presenter.moveToDayPart(task(2, dayPart = DayPart.AFTERNOON), DayPart.AFTERNOON, zone, today)
             runCurrent()
 
             assertContentEquals(listOf("edit 1 ${TaskEdit(dayPart = DayPart.EVENING)}"), actions.calls)
@@ -286,7 +302,7 @@ class TaskListPresenterTest {
                 )
             runCurrent()
 
-            presenter.moveToDayPart(parent, DayPart.EVENING)
+            presenter.moveToDayPart(parent, DayPart.EVENING, zone, today)
             runCurrent()
 
             val evening = TaskEdit(dayPart = DayPart.EVENING)
@@ -302,7 +318,7 @@ class TaskListPresenterTest {
             runCurrent()
             actions.failWith = IllegalStateException("replica is gone")
 
-            presenter.moveToDayPart(task(1, dayPart = DayPart.MORNING), DayPart.EVENING)
+            presenter.moveToDayPart(task(1, dayPart = DayPart.MORNING), DayPart.EVENING, zone, today)
             runCurrent()
 
             assertEquals(listOf(TaskListMessage.FAILED), said)

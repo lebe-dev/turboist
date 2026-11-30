@@ -26,8 +26,11 @@ class WriteRepoTaskDetailActions
     ) : TaskDetailActions {
         override suspend fun createLabel(name: String): Long = labels.create(name = name).entityLocalId
 
-        override suspend fun complete(taskLocalId: Long) {
-            tasks.complete(taskLocalId)
+        override suspend fun complete(
+            taskLocalId: Long,
+            completedAt: Long?,
+        ) {
+            tasks.complete(taskLocalId, completedAt)
         }
 
         override suspend fun uncomplete(taskLocalId: Long) {

@@ -426,6 +426,8 @@
     <string name="native_harpoon_jumps">Show jumps</string>
     <!-- Over the list while a task is carried between the parts of a day. -->
     <string name="native_dayPartDrag_hint">Drop on a part of the day</string>
+    <!-- Over the list while a task that has slipped its date is carried onto the day. -->
+    <string name="native_dayPartDrag_hintOverdue">Drop on a part of today</string>
     <!-- Beside the finger while a carried task is over another part of the day; the value is that part's name. -->
     <string name="native_dayPartDrag_willMove">Move to %1$s</string>
     <!-- On-device suggestions (labels and projects): the group in device settings. -->

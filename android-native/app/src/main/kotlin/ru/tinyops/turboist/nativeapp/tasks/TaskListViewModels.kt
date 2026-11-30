@@ -63,6 +63,13 @@ abstract class TaskListViewModel(
     /** Whether a swiped row offers a copy of the task dated tomorrow. */
     open val offersDuplicateToTomorrow: Boolean = false
 
+    /**
+     * True on a list where ticking off work whose day has gone by asks which day
+     * it was actually finished on. Only the day that shows late work asks, since
+     * that is where the question is worth putting.
+     */
+    open val asksCompletionDay: Boolean = false
+
     protected companion object {
         /** Matches the presenter's own grace period, so both stop watching together. */
         const val STOP_TIMEOUT_MILLIS = 5_000L
@@ -163,6 +170,7 @@ class TodayViewModel
 
         override val offersDayPartDrops: Boolean = true
         override val offersDuplicateToTomorrow: Boolean = true
+        override val asksCompletionDay: Boolean = true
     }
 
 /** Tomorrow: the next day, phase by phase. Nothing is overdue in the future. */

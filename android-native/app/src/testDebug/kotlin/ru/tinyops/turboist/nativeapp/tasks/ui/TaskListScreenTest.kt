@@ -76,7 +76,10 @@ class TaskListScreenTest {
      * list the screen is reading changes because of that and nothing else.
      */
     private inner class FakeReplica : TaskListActions {
-        override suspend fun complete(taskLocalId: Long) {
+        override suspend fun complete(
+            taskLocalId: Long,
+            completedAt: Long?,
+        ) {
             refuseWith?.let { throw it }
             // A completed task leaves the day view, exactly as the query behind
             // the real screen stops matching it.

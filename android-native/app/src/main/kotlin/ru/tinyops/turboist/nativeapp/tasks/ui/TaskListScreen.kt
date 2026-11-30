@@ -243,8 +243,10 @@ fun TaskListScreen(
                 presenterCallbacks(
                     presenter,
                     viewModel.zone,
+                    today,
                     viewModel.offersDayPartDrops,
                     viewModel.offersDuplicateToTomorrow,
+                    viewModel.asksCompletionDay,
                     onOpenTask,
                     onMoveRequested,
                     onGroupRequested,
@@ -327,13 +329,25 @@ private fun SelectionSheets(
 private fun presenterCallbacks(
     presenter: TaskListPresenter,
     zone: ZoneId,
+    today: LocalDate,
     dayPartDrops: Boolean,
     duplicateToTomorrow: Boolean,
+    asksCompletionDay: Boolean,
     onOpenTask: (Task) -> Unit,
     onMoveRequested: () -> Unit,
     onGroupRequested: () -> Unit,
 ): TaskListCallbacks =
-    remember(presenter, zone, dayPartDrops, duplicateToTomorrow, onOpenTask, onMoveRequested, onGroupRequested) {
+    remember(
+        presenter,
+        zone,
+        today,
+        dayPartDrops,
+        duplicateToTomorrow,
+        asksCompletionDay,
+        onOpenTask,
+        onMoveRequested,
+        onGroupRequested,
+    ) {
         TaskListCallbacks(
             onToggleComplete = presenter::toggleComplete,
             onOpen = onOpenTask,
@@ -351,7 +365,13 @@ private fun presenterCallbacks(
             onClearSelection = presenter::clearSelection,
             onRefresh = presenter::refresh,
             onSelectAllInSection = presenter::toggleSelectAll,
-            onMoveToDayPart = if (dayPartDrops) presenter::moveToDayPart else null,
+            onMoveToDayPart =
+                if (dayPartDrops) {
+                    { task, part -> presenter.moveToDayPart(task, part, zone, today) }
+                } else {
+                    null
+                },
+            onCompleteAt = if (asksCompletionDay) presenter::completeAt else null,
             selectionActions =
                 if (!presenter.offersBulkActions) {
                     null

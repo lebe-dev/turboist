@@ -58,7 +58,10 @@ class TaskDetailPresenterTest {
             refuseWith?.let { throw it }
         }
 
-        override suspend fun complete(taskLocalId: Long) = record("complete $taskLocalId")
+        override suspend fun complete(
+            taskLocalId: Long,
+            completedAt: Long?,
+        ) = record("complete $taskLocalId")
 
         override suspend fun uncomplete(taskLocalId: Long) = record("uncomplete $taskLocalId")
 

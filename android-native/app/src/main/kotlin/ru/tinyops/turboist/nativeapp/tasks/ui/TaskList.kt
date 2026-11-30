@@ -43,8 +43,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -127,6 +129,12 @@ data class TaskListCallbacks(
      * where they are.
      */
     val onMoveToDayPart: ((Task, DayPart) -> Unit)? = null,
+    /**
+     * Completes a task with the moment it was actually finished. `null` on a list
+     * that ticks late work off straight away; a list that offers it asks which
+     * day late work was finished on before writing anything.
+     */
+    val onCompleteAt: ((Task, Long) -> Unit)? = null,
 )
 
 /**
@@ -169,6 +177,25 @@ fun TaskList(
     // The row being carried between phases, on a list that offers that at all.
     val dragState = remember { DayPartDragState() }
     val drag = dragState.takeIf { callbacks.onMoveToDayPart != null }
+    // Late work is not finished by being ticked off: the day it was actually done
+    // is a question worth asking, so the tick opens that question instead.
+    val completeAt = callbacks.onCompleteAt
+    var pendingCompletion by remember { mutableStateOf<Task?>(null) }
+    val rowCallbacks =
+        remember(callbacks, zone, today) {
+            if (completeAt == null) {
+                callbacks
+            } else {
+                callbacks.copy(
+                    onToggleComplete = { task ->
+                        val late =
+                            task.status == TaskStatus.OPEN &&
+                                dueUrgency(task.dueAt, zone, today) == DueUrgency.OVERDUE
+                        if (late) pendingCompletion = task else callbacks.onToggleComplete(task)
+                    },
+                )
+            }
+        }
     // Where the list sits on screen, so the island can open beside the carried row.
     // Kept as a layout handle and measured only while a row is carried: the list
     // moves on every frame the top bar collapses, and a rectangle held as state
@@ -209,8 +236,11 @@ fun TaskList(
                 ) {
                     for (section in state.sections) {
                         val folded = section.foldedByDefault && unfolded[section.key] != true
-                        // Only a phase's block takes a carried row, and only its rows can be carried.
+                        // Only a phase's block takes a carried row, and only its
+                        // rows can be carried. Late work is carried out of its own
+                        // block into a phase, which also puts it on today.
                         val part = (section.heading as? SectionHeading.Phase)?.part
+                        val carriable = part != null || section.heading is SectionHeading.Overdue
                         section.dividerRes?.let { dividerRes ->
                             item(key = "divider-" + section.key, contentType = ListRowType.DIVIDER) {
                                 LabelledDivider(stringResource(dividerRes))
@@ -253,9 +283,10 @@ fun TaskList(
                                 today = today,
                                 selectionMode = state.selectionMode,
                                 selected = row.task.localId in state.selected,
-                                callbacks = callbacks,
+                                callbacks = rowCallbacks,
                                 shape = segmentShape(index, section.rows.size),
                                 part = part,
+                                carriable = carriable,
                                 drag = drag,
                                 modifier =
                                     Modifier
@@ -283,6 +314,19 @@ fun TaskList(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .padding(horizontal = 12.dp, vertical = 16.dp),
+            )
+        }
+        val late = pendingCompletion
+        if (late != null && completeAt != null) {
+            OverdueCompletionDialog(
+                task = late,
+                today = today,
+                zone = zone,
+                onPick = { finishedAt ->
+                    pendingCompletion = null
+                    completeAt.invoke(late, finishedAt)
+                },
+                onDismiss = { pendingCompletion = null },
             )
         }
     }
@@ -317,11 +361,11 @@ internal fun segmentShape(
 /** True while [task] can be picked up and carried to another phase of the day. */
 private fun isCarriable(
     task: Task,
-    part: DayPart?,
+    carriable: Boolean,
     drag: DayPartDragState?,
     onMoveToDayPart: ((Task, DayPart) -> Unit)?,
     selectionMode: Boolean,
-): Boolean = drag != null && part != null && onMoveToDayPart != null && !selectionMode && task.status == TaskStatus.OPEN
+): Boolean = drag != null && carriable && onMoveToDayPart != null && !selectionMode && task.status == TaskStatus.OPEN
 
 /**
  * The actions a swiped row uncovers: tomorrow, unless the task is already on
@@ -393,6 +437,7 @@ private fun SwipeableTaskRow(
     callbacks: TaskListCallbacks,
     shape: Shape,
     part: DayPart?,
+    carriable: Boolean,
     drag: DayPartDragState?,
     modifier: Modifier = Modifier,
 ) {
@@ -400,7 +445,7 @@ private fun SwipeableTaskRow(
     val onMoveToDayPart = callbacks.onMoveToDayPart
     // While the row can be carried, its long press belongs to the drag, which
     // starts the selection itself when the finger lifts without moving.
-    val carriable = isCarriable(task, part, drag, onMoveToDayPart, selectionMode)
+    val canPickUp = isCarriable(task, carriable, drag, onMoveToDayPart, selectionMode)
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val swipe = remember { AnchoredDraggableState(RowSwipe.SETTLED) }
@@ -408,7 +453,7 @@ private fun SwipeableTaskRow(
     val actions = rowActions(task, zone, today, callbacks)
     // Carrying the row is out of reach of an assistive reader, so each other
     // phase is offered as a named action instead.
-    val phaseMoves = if (carriable) DROP_DAY_PARTS.filter { it != part } else emptyList()
+    val phaseMoves = if (canPickUp) DROP_DAY_PARTS.filter { it != part } else emptyList()
     val panelWidth = ACTION_WIDTH * actions.size
     val revealing by remember { derivedStateOf { swipe.offset.let { !it.isNaN() && it < 0f } } }
 
@@ -431,7 +476,7 @@ private fun SwipeableTaskRow(
                     task = task,
                     part = part,
                     drag = drag,
-                    enabled = carriable,
+                    enabled = canPickUp,
                     onPressWithoutDrag = { callbacks.onStartSelection(task) },
                     onDrop = { carried, target -> onMoveToDayPart?.invoke(carried, target) },
                 ).dayPartDragFade(task, drag)
@@ -492,7 +537,7 @@ private fun SwipeableTaskRow(
             // actions would leave them hanging there on the way back.
             onOpen = { if (swipe.currentValue == RowSwipe.SETTLED) callbacks.onOpen(task) else close() },
             onSelectToggle = { callbacks.onSelectToggle(task) },
-            onStartSelection = { if (!carriable) callbacks.onStartSelection(task) },
+            onStartSelection = { if (!canPickUp) callbacks.onStartSelection(task) },
             modifier =
                 Modifier
                     .offset { IntOffset(swipe.offset.takeUnless { it.isNaN() }?.roundToInt() ?: 0, 0) }
