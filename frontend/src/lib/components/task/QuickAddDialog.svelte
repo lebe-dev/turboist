@@ -458,6 +458,13 @@
 		/>
 		<DialogPrimitive.Content
 			class="fixed top-[15%] left-1/2 z-50 flex max-h-[80vh] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+			onOpenAutoFocus={(e) => {
+				// The parent banner's clear button comes first in the DOM, so the
+				// dialog's default first-tabbable focus would land there instead of
+				// on the title.
+				e.preventDefault();
+				titlesEl?.focus();
+			}}
 		>
 			<DialogPrimitive.Title class="sr-only">{$t('dialog.quickAdd.title')}</DialogPrimitive.Title>
 			<DialogPrimitive.Description class="sr-only">
@@ -516,7 +523,6 @@
 				<div class="min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-3">
 					<div class="flex items-start gap-1">
 						<div class="min-w-0 flex-1">
-							<!-- svelte-ignore a11y_autofocus -->
 							<textarea
 								bind:this={titlesEl}
 								bind:value={titles}
@@ -526,7 +532,6 @@
 								rows="1"
 								oninput={(e) => autoGrow(e.currentTarget as HTMLTextAreaElement)}
 								class="block w-full resize-none overflow-hidden bg-transparent text-lg leading-tight font-medium break-words outline-none placeholder:text-muted-foreground/70"
-								autofocus
 							></textarea>
 							<textarea
 								bind:this={descriptionEl}

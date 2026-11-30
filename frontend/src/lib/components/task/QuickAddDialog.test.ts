@@ -78,6 +78,21 @@ describe('QuickAddDialog subtask labels', () => {
 });
 
 describe('QuickAddDialog parent task', () => {
+	it('focuses the title field on open', async () => {
+		render(QuickAddDialog, {
+			props: {
+				open: true,
+				defaultParentId: 7,
+				defaultParentTitle: 'Parent task'
+			}
+		});
+
+		await screen.findByTestId('quick-add-parent');
+		await waitFor(() =>
+			expect(screen.getByRole('textbox', { name: 'Task names' })).toHaveFocus()
+		);
+	});
+
 	it('shows the parent and submits as a subtask', async () => {
 		const onSubmit = vi.fn();
 		render(QuickAddDialog, {
