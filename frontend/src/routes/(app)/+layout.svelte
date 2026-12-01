@@ -94,6 +94,14 @@
 
 	const quickAddHidden = $derived(page.url.pathname === '/settings');
 
+	// Day and week screens are read by scanning; dragging the pointer across
+	// them must not start a text selection.
+	const noTextSelection = $derived(
+		page.url.pathname === '/today' ||
+			page.url.pathname === '/tomorrow' ||
+			page.url.pathname === '/week'
+	);
+
 	let dataReady = $state(false);
 	let loadStarted = $state(false);
 	let loadFailed = $state(false);
@@ -825,7 +833,7 @@
 			>
 				<Sidebar />
 			</div>
-		<div class="flex min-w-0 flex-1 flex-col">
+		<div class="flex min-w-0 flex-1 flex-col" class:select-none={noTextSelection}>
 			<Topbar
 				onQuickAdd={quickAddHidden ? undefined : onQuickAdd}
 				onQuickSwitcher={() => (quickSwitcherOpen = true)}
