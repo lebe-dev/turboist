@@ -24,17 +24,17 @@ export function createDesktopEventsBridge(ipc: DesktopIpc): DesktopEventsBridge 
 	};
 }
 
-const HEALTHY_AFTER_MS = 10_000;
-
 const isScope = (value: string, scopes: Map<EventScope, Set<EventHandler>>): value is EventScope =>
 	scopes.has(value as EventScope);
 
 export function createDesktopEventsClient(bridge: DesktopEventsBridge): EventsClient {
 	let started = false;
-	let openedAt: number | null = null;
 	let lastDisconnectAt: number | null = null;
 	let unlisten: (() => void) | null = null;
 	let listening: Promise<void> | null = null;
+	// Bumped on every stop so a listener that was still attaching is discarded
+	// instead of overwriting the one the next start() installs.
+	let listenEpoch = 0;
 
 	let connected = $state(false);
 	let reconnectedAt = $state<number | null>(null);
@@ -43,14 +43,11 @@ export function createDesktopEventsClient(bridge: DesktopEventsBridge): EventsCl
 	const handlers = new Map<EventScope, Set<EventHandler>>();
 
 	function noteDrop(): void {
-		if (openedAt !== null && Date.now() - openedAt >= HEALTHY_AFTER_MS) openedAt = null;
-		openedAt = null;
 		if (lastDisconnectAt === null) lastDisconnectAt = Date.now();
 		connected = false;
 	}
 
 	function applyOpen(): void {
-		openedAt = Date.now();
 		connected = true;
 		if (lastDisconnectAt !== null) {
 			reconnectedAt = Date.now();
@@ -93,22 +90,36 @@ export function createDesktopEventsClient(bridge: DesktopEventsBridge): EventsCl
 
 	async function ensureListener(): Promise<void> {
 		if (listening) return listening;
-		listening = bridge.listen(receive).then((stop) => {
-			if (!started) {
-				stop();
-				return;
+		const epoch = listenEpoch;
+		listening = bridge.listen(receive).then(
+			(stop) => {
+				if (!started || epoch !== listenEpoch) {
+					stop();
+					return;
+				}
+				unlisten = stop;
+			},
+			(error) => {
+				// A listener that never attached must not be cached as ready: the
+				// next start() retries it. A newer attempt owns the cache now, so
+				// only clear it while this one is still current.
+				if (epoch === listenEpoch) listening = null;
+				console.warn('events: desktop listener unavailable', error);
 			}
-			unlisten = stop;
-		});
+		);
 		return listening;
 	}
 
 	function applyStatus(status: DesktopOwnerStatus): void {
 		if (!started) return;
-		connected = status.connected;
 		if (status.connected) {
-			openedAt = Date.now();
-		} else if (status.gapSince !== null && lastDisconnectAt === null) {
+			// A connected owner is a live stream: treat the status like an open
+			// so a gap seen before another window started it still reports once.
+			applyOpen();
+			return;
+		}
+		connected = false;
+		if (status.gapSince !== null && lastDisconnectAt === null) {
 			lastDisconnectAt = status.gapSince;
 		}
 	}
@@ -146,13 +157,13 @@ export function createDesktopEventsClient(bridge: DesktopEventsBridge): EventsCl
 		},
 		stop(): void {
 			started = false;
+			listenEpoch += 1;
 			if (unlisten) {
 				unlisten();
 				unlisten = null;
 			}
 			listening = null;
 			connected = false;
-			openedAt = null;
 			lastDisconnectAt = null;
 		},
 		on(scope: EventScope, handler: EventHandler): () => void {

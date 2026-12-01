@@ -94,6 +94,62 @@ describe('desktop events client', () => {
 		await settle();
 		expect(client.connected).toBe(true);
 	});
+
+	it('discards a listener that attached after stop instead of leaking it', async () => {
+		const stops = [vi.fn(), vi.fn()];
+		let releaseFirst: () => void = () => {};
+		const first = new Promise<void>((resolve) => {
+			releaseFirst = resolve;
+		});
+		let attached = 0;
+		const bridge: DesktopEventsBridge = {
+			start: vi.fn(async () => status()),
+			resume: vi.fn(async () => status()),
+			listen: vi.fn(async () => {
+				const stop = stops[attached++];
+				if (attached === 1) await first;
+				return stop;
+			})
+		};
+		const client = createDesktopEventsClient(bridge);
+
+		client.start();
+		client.stop();
+		client.start();
+		await settle();
+		releaseFirst();
+		await settle();
+
+		// The first attach lost the race and was released; the second one is the
+		// listener the client keeps.
+		expect(stops[0]).toHaveBeenCalledTimes(1);
+		expect(stops[1]).not.toHaveBeenCalled();
+		client.stop();
+		expect(stops[1]).toHaveBeenCalledTimes(1);
+	});
+
+	it('retries the listener after a failed attach', async () => {
+		const listen = vi
+			.fn()
+			.mockRejectedValueOnce(new Error('ipc unavailable'))
+			.mockResolvedValue(() => {});
+		const bridge: DesktopEventsBridge = {
+			start: vi.fn(async () => status()),
+			resume: vi.fn(async () => status()),
+			listen
+		};
+		const client = createDesktopEventsClient(bridge);
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+		client.start();
+		await settle();
+		expect(bridge.start).toHaveBeenCalledTimes(1);
+		client.stop();
+		client.start();
+		await settle();
+		expect(listen).toHaveBeenCalledTimes(2);
+		warn.mockRestore();
+	});
 });
 
 describe('desktop events bridge', () => {

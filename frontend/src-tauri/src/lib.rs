@@ -485,7 +485,17 @@ fn emit(
     );
 }
 
-pub(crate) fn emit_block(app: &tauri::AppHandle, stream_id: u64, block: &str) {
+/// One framed SSE block split into the fields the webview consumes.
+struct ParsedBlock {
+    kind: &'static str,
+    event: Option<String>,
+    id: Option<String>,
+    data: Option<String>,
+}
+
+/// A block is either a heartbeat comment or a named message. Field values follow
+/// the SSE framing rules; multiple `data:` lines join with a newline.
+fn parse_block(block: &str) -> ParsedBlock {
     let mut event = None;
     let mut id = None;
     let mut data: Vec<String> = Vec::new();
@@ -507,18 +517,27 @@ pub(crate) fn emit_block(app: &tauri::AppHandle, stream_id: u64, block: &str) {
             data.push(rest.trim_start().to_string());
         }
     }
-    let joined = if data.is_empty() {
-        None
-    } else {
-        Some(data.join("\n"))
-    };
+    ParsedBlock {
+        kind: if is_comment { "comment" } else { "message" },
+        event,
+        id,
+        data: if data.is_empty() {
+            None
+        } else {
+            Some(data.join("\n"))
+        },
+    }
+}
+
+pub(crate) fn emit_block(app: &tauri::AppHandle, stream_id: u64, block: &str) {
+    let parsed = parse_block(block);
     emit(
         app,
         stream_id,
-        if is_comment { "comment" } else { "message" },
-        event,
-        id,
-        joined,
+        parsed.kind,
+        parsed.event,
+        parsed.id,
+        parsed.data,
     );
 }
 
@@ -726,5 +745,48 @@ mod tests {
     fn requests_need_a_configured_origin() {
         let transport = Transport::new();
         assert!(resolve(&transport, "/api/config").is_err());
+    }
+
+    #[test]
+    fn an_sse_block_carries_its_event_id_and_data() {
+        let parsed = parse_block("event: tasks\nid: 42\ndata: {\"a\":1}");
+        assert_eq!(parsed.kind, "message");
+        assert_eq!(parsed.event.as_deref(), Some("tasks"));
+        assert_eq!(parsed.id.as_deref(), Some("42"));
+        assert_eq!(parsed.data.as_deref(), Some("{\"a\":1}"));
+    }
+
+    #[test]
+    fn several_data_lines_are_joined_with_newlines() {
+        let parsed = parse_block("data: first\ndata: second");
+        assert_eq!(parsed.kind, "message");
+        assert_eq!(parsed.event, None);
+        assert_eq!(parsed.data.as_deref(), Some("first\nsecond"));
+    }
+
+    #[test]
+    fn a_comment_only_block_is_a_heartbeat() {
+        let parsed = parse_block(": keepalive");
+        assert_eq!(parsed.kind, "comment");
+        assert_eq!(parsed.event, None);
+        assert_eq!(parsed.data.as_deref(), Some("keepalive"));
+    }
+
+    #[test]
+    fn a_block_without_data_has_no_payload() {
+        let parsed = parse_block("event: ping");
+        assert_eq!(parsed.kind, "message");
+        assert_eq!(parsed.event.as_deref(), Some("ping"));
+        assert_eq!(parsed.data, None);
+    }
+
+    #[test]
+    fn only_auth_entrypoints_skip_the_session_rotation() {
+        for path in AUTH_ENTRYPOINTS {
+            assert!(is_auth_entrypoint(path));
+            assert!(is_auth_entrypoint(&format!("{path}?retry=1")));
+        }
+        assert!(!is_auth_entrypoint("/api/v1/tasks"));
+        assert!(!is_auth_entrypoint("/auth/login/otp/extra"));
     }
 }

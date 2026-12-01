@@ -248,10 +248,14 @@ fn take_pending_in(root: &Path, limit: usize) -> Result<Vec<SharedDraftEnvelope>
                 Ok(()) => remove_claim(root, &identifier),
                 Err(error) => {
                     eprintln!("share-pickup: {error}");
+                    // The envelope could not be quarantined, so put it back for
+                    // a later pickup. The claim must go either way: a claim held
+                    // by this live process would keep the envelope out of every
+                    // later pickup until the next launch.
                     if let Err(error) = release_in(root, &identifier) {
                         eprintln!("share-pickup: {error}");
-                        remove_claim(root, &identifier);
                     }
+                    remove_claim(root, &identifier);
                 }
             },
         }
@@ -709,6 +713,31 @@ mod tests {
         fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
         assert!(inbox(&root.0).join(format!("{}.json", second.id)).exists());
         assert_eq!(result.unwrap(), vec![first]);
+    }
+
+    #[test]
+    fn a_failed_quarantine_releases_the_envelope_and_its_claim() {
+        let root = TestRoot::new("quarantine-failure");
+        let id = sample_id(10);
+        write_envelope(&root.0, &envelope(&id, Some("https://example.com/a"), None));
+        let file = inbox(&root.0).join(format!("{id}.json"));
+        fs::write(&file, b"invalid JSON").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let directory = rejected(&root.0);
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = take_pending_in(&root.0, 10);
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
+
+        assert!(result.unwrap().is_empty());
+        // The envelope went back to the inbox, with no claim blocking a retry.
+        assert!(inbox(&root.0).join(format!("{id}.json")).exists());
+        assert!(!processing(&root.0).join(format!("{id}.json")).exists());
+        assert!(fs::read_dir(claims(&root.0)).unwrap().next().is_none());
+
+        write_envelope(&root.0, &envelope(&id, Some("https://example.com/a"), None));
+        let retried = take_pending_in(&root.0, 10).unwrap();
+        assert_eq!(retried.len(), 1);
+        assert_eq!(retried[0].id, id);
     }
 
     #[test]

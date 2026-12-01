@@ -126,6 +126,7 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 	}
 
 	function loadShared(record: SharedDraftRecord): void {
+		const previous = activeShareId;
 		previewer?.cancel();
 		draft = {
 			...createQuickAddDraft(),
@@ -138,6 +139,10 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 		notice = null;
 		activeShareId = record.id;
 		shareQueue = shareQueue.filter((item) => item.id !== record.id);
+		// Whatever share was on screen before is settled here: it was either
+		// chosen against or its draft had been emptied, and leaving the record
+		// pending would offer the same item again later.
+		if (previous && previous !== record.id) settleShare(options.shares?.dismissed(previous));
 		syncPreview();
 	}
 
@@ -159,9 +164,7 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 	function replaceWithShared(): void {
 		const record = shareQueue[0];
 		if (!record) return;
-		const previous = activeShareId;
 		loadShared(record);
-		if (previous) settleShare(options.shares?.dismissed(previous));
 	}
 
 	/** Keep the visible draft and drop the oldest queued Share. */
