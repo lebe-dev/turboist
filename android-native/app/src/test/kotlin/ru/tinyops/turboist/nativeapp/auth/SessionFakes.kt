@@ -136,7 +136,13 @@ internal class FakeRefreshTokenStore(
     /** Every token written, in order, so a test can pin when a rotation was stored. */
     val writes: MutableList<String> = mutableListOf()
 
-    override suspend fun read(): String? = token
+    /** Makes the store unreadable, as a damaged preferences file is. */
+    var failRead: Boolean = false
+
+    override suspend fun read(): String? {
+        if (failRead) throw java.io.IOException("the stored session cannot be read")
+        return token
+    }
 
     override suspend fun write(token: String) {
         this.token = token

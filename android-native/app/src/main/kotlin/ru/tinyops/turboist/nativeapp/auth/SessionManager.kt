@@ -121,10 +121,35 @@ class SessionManager
         /** The launch sequence, exposed for tests that drive it without a process. */
         suspend fun boot() {
             sessionState.value = SessionState.Connecting
-            val configured = restoreServerAddress()
-            val outcome = if (configured) renewSession() else RenewOutcome.NO_TOKEN
-            val setup =
-                if (configured && outcome == RenewOutcome.NO_TOKEN) gateway.probeSetup() else SetupProbe.UNKNOWN
+            val configured: Boolean
+            val outcome: RenewOutcome
+            val setup: SetupProbe
+            try {
+                configured = restoreServerAddress()
+                outcome = if (configured) renewSession() else RenewOutcome.NO_TOKEN
+                setup =
+                    if (configured && outcome == RenewOutcome.NO_TOKEN) {
+                        gateway.probeSetup()
+                    } else {
+                        SetupProbe.UNKNOWN
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The launch reads two stores before any screen exists. A store
+                // that cannot be read must not leave the app on the splash for
+                // good: nothing on that screen can retry, and every later launch
+                // would fail at the same point. Asking for the server again is
+                // the one screen that ends it, and signing in there rebuilds
+                // what the store should have held.
+                Log.w(TAG, "The launch could not read what it stores; asking for the server again", e)
+                if (!e.isRoutineFailure) Faults.report("auth", "The launch could not read its stored state", e)
+                serverUrl.clear()
+                accessTokens.set(null)
+                runCatching { refreshTokens.clear() }
+                apply(BootDecision.Connect)
+                return
+            }
             apply(bootDecision(configured, outcome, setup))
         }
 
@@ -508,6 +533,11 @@ class SessionManager
                 Log.w(TAG, "The stored server address is unusable; asking for it again", e)
                 Faults.report("auth", "The stored server address is unusable", e, FaultSeverity.WARNING)
                 serverAddresses.clear()
+                // The session belongs to the server the lost address named. With
+                // the address gone, the next server the user connects to must not
+                // be presented with a credential this one issued.
+                accessTokens.set(null)
+                refreshTokens.clear()
                 false
             }
         }

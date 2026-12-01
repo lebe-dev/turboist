@@ -67,6 +67,40 @@ class SessionManagerTest {
         }
 
     @Test
+    fun `an address that cannot be read takes the session issued by it with it`() =
+        runTest {
+            val tokens = FakeRefreshTokenStore("refresh-1")
+            val access = SessionTokens()
+            val session =
+                manager(
+                    tokens = tokens,
+                    addresses = FakeServerAddressStore("this is not an address"),
+                    accessTokens = access,
+                )
+
+            session.boot()
+
+            assertEquals(SessionState.LoggedOut, session.state.value)
+            assertEquals(AuthStep.Connect, session.authStep.value)
+            assertNull(tokens.stored(), "the token was issued by the server the lost address named")
+            assertNull(access.accessToken())
+        }
+
+    @Test
+    fun `a launch that cannot read what it stored ends on the connect screen`() =
+        runTest {
+            val tokens = FakeRefreshTokenStore("refresh-1").apply { failRead = true }
+            val session = manager(tokens = tokens, addresses = FakeServerAddressStore(ADDRESS))
+
+            session.boot()
+
+            // Nothing on the splash can retry, so a storage failure has to end
+            // somewhere the user can act rather than leaving the launch pending.
+            assertEquals(SessionState.LoggedOut, session.state.value)
+            assertEquals(AuthStep.Connect, session.authStep.value)
+        }
+
+    @Test
     fun `a known server with no account opens on the setup screen`() =
         runTest {
             val gateway = FakeAuthGateway().apply { setup = SetupProbe.REQUIRED }
