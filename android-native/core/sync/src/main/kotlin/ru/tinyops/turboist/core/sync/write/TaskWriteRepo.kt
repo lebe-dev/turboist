@@ -234,6 +234,13 @@ class TaskWriteRepo(
                     at,
                 )
             }
+            // Moving a task to another day moves the open work under it too, so
+            // the subtasks do not stay behind on the day the parent left. A date
+            // the edit repeats is not a move, and a parked task has no day at
+            // all, so an explicit backlog wins.
+            if (edit.dueAt is Clearable.Set && edited.dueAt != row.dueAt && edited.planState != PlanState.BACKLOG) {
+                edited.dueAt?.let { rules.cascadeDue(taskLocalId, it, edited.dueHasTime, at) }
+            }
             // A plan state set through an edit cascades exactly as one set
             // through the planning action does; the two are the same decision
             // made from two different screens.

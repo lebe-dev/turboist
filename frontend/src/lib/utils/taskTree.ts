@@ -125,3 +125,12 @@ export function descendantsToRepart(items: Task[], rootId: number, part: DayPart
 		(x) => x.id !== rootId && x.status === 'open' && (x.dayPart ?? 'none') !== part
 	);
 }
+
+/**
+ * The open descendants of `rootId` that a move of the root to another day has to
+ * carry along: the whole subtree, at any depth. Finished subtasks keep the days
+ * they were completed on.
+ */
+export function descendantsToReschedule(items: Task[], rootId: number): Task[] {
+	return collectSubtree(items, rootId).filter((x) => x.id !== rootId && x.status === 'open');
+}

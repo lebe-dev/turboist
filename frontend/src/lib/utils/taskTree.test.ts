@@ -3,6 +3,7 @@ import {
 	buildTree,
 	collectSubtree,
 	descendantsToRepart,
+	descendantsToReschedule,
 	flattenTree,
 	matchesSelfOrAncestor,
 	splitByRootCompletion
@@ -194,5 +195,20 @@ describe('descendantsToRepart', () => {
 	it('reads a missing phase as none', () => {
 		const items = [t(1, null, 'morning'), { ...t(2, 1), dayPart: undefined } as unknown as Task];
 		expect(descendantsToRepart(items, 1, 'none')).toEqual([]);
+	});
+});
+
+describe('descendantsToReschedule', () => {
+	const t = (id: number, parentId: number | null, status: TaskStatus = 'open'): Task =>
+		({ id, parentId, status, title: `t${id}` }) as Task;
+
+	it('picks every open descendant at any depth, wherever it is currently dated', () => {
+		const items = [t(1, null), t(2, 1), t(3, 2), t(4, null)];
+		expect(descendantsToReschedule(items, 1).map((x) => x.id)).toEqual([2, 3]);
+	});
+
+	it('leaves finished subtasks on the day they were completed', () => {
+		const items = [t(1, null), t(2, 1, 'completed'), t(3, 1)];
+		expect(descendantsToReschedule(items, 1).map((x) => x.id)).toEqual([3]);
 	});
 });

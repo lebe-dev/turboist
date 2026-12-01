@@ -591,6 +591,30 @@ func (r *TaskRepo) CascadeDayPartToDescendants(ctx context.Context, parentID int
 	return nil
 }
 
+// CascadeDueAtToDescendants sets the due date and its time flag on every open
+// descendant of parentID, at any depth. Moving a parent to another day moves the
+// work underneath it too, so the subtree does not keep showing up on the day the
+// parent left. Completed and cancelled descendants are history and keep their
+// dates; inbox descendants are skipped for the same reason as in the planning
+// cascades.
+func (r *TaskRepo) CascadeDueAtToDescendants(ctx context.Context, parentID int64, dueAt time.Time, dueHasTime bool) error {
+	const op = "repo.tasks.CascadeDueAtToDescendants"
+	now := model.FormatUTC(time.Now())
+	_, err := r.db.ExecContext(ctx,
+		`WITH RECURSIVE descendants(id) AS (
+			SELECT id FROM tasks WHERE parent_id = ?
+			UNION ALL
+			SELECT t.id FROM tasks t JOIN descendants d ON t.parent_id = d.id
+		 )
+		 UPDATE tasks SET due_at = ?, due_has_time = ?, updated_at = ?
+		 WHERE id IN (SELECT id FROM descendants) AND status = 'open' AND inbox_id IS NULL`,
+		parentID, model.FormatUTC(dueAt), boolInt(dueHasTime), now)
+	if err != nil {
+		return logErr(ctx, op, fmt.Errorf("cascade due date: %w", err))
+	}
+	return nil
+}
+
 // CascadeBacklogToDescendants parks every open descendant of parentID in the
 // backlog, at any depth, clearing the due date the same way PlanService does for
 // the parent — a subtask left scheduled would keep surfacing in the day views for

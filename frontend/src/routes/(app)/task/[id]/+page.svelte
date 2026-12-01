@@ -627,6 +627,14 @@ async function save(): Promise<void> {
 				removedAutoLabels: removedAuto
 			};
 			const updated = await tasksApi.update(getApiClient(), task.id, payload);
+			// The server moves the open subtasks with their parent; mirror it in
+			// the list on this page instead of waiting for a reload.
+			if (updated.dueAt !== null && updated.dueAt !== task.dueAt && updated.planState !== 'backlog') {
+				for (const sub of subtasks.items) {
+					if (sub.status !== 'open') continue;
+					subtasks.mutator.replace({ ...sub, dueAt: updated.dueAt, dueHasTime: updated.dueHasTime });
+				}
+			}
 			hydrate(updated);
 		} catch (err) {
 			toast.error(describeError(err, $t('page.task.failedSave')));

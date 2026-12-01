@@ -16,7 +16,8 @@ vi.mock('$lib/api/endpoints/tasks', async (importOriginal) => {
 			...actual.tasks,
 			complete: vi.fn(),
 			uncomplete: vi.fn(),
-			move: vi.fn()
+			move: vi.fn(),
+			update: vi.fn()
 		}
 	};
 });
@@ -33,7 +34,8 @@ import {
 	moveTaskToProject,
 	taskToJson,
 	toggleComplete,
-	tomorrowDuplicateDue
+	tomorrowDuplicateDue,
+	updateTaskFields
 } from './taskActions';
 
 describe('describeError', () => {
@@ -427,6 +429,49 @@ describe('duplicateTask', () => {
 		});
 
 		expect(insertAfter).not.toHaveBeenCalled();
+		spy.mockRestore();
+	});
+});
+
+describe('updateTaskFields', () => {
+	const row = (id: number, parentId: number | null, status: Task['status'] = 'open') =>
+		({ id, parentId, status, dueAt: null, dueHasTime: false, planState: 'none' }) as Task;
+
+	const subtree = [row(1, null), row(2, 1), row(3, 2), row(4, 1, 'completed'), row(5, null)];
+
+	it('carries the open subtree onto a new day', async () => {
+		const dueAt = '2026-11-09T00:00:00.000Z';
+		const updated = { ...subtree[0], dueAt };
+		const spy = vi.spyOn(tasksApi, 'update').mockResolvedValue(updated);
+		const replaced: Task[] = [];
+		const mutator = {
+			replace: (t: Task) => replaced.push(t),
+			remove: vi.fn(),
+			all: () => subtree
+		} as unknown as ListMutator;
+
+		await updateTaskFields(subtree[0], mutator, { dueAt });
+
+		expect(replaced.find((t) => t.id === 2)).toMatchObject({ dueAt, dueHasTime: false });
+		expect(replaced.find((t) => t.id === 3)).toMatchObject({ dueAt, dueHasTime: false });
+		expect(replaced.some((t) => t.id === 4)).toBe(false);
+		spy.mockRestore();
+	});
+
+	it('drops the subtasks that no longer belong in the list on screen', async () => {
+		const dueAt = '2026-11-09T00:00:00.000Z';
+		const updated = { ...subtree[0], dueAt };
+		const spy = vi.spyOn(tasksApi, 'update').mockResolvedValue(updated);
+		const removed: number[] = [];
+		const mutator = {
+			replace: vi.fn(),
+			remove: (id: number) => removed.push(id),
+			all: () => subtree
+		} as unknown as ListMutator;
+
+		await updateTaskFields(subtree[0], mutator, { dueAt }, { belongs: () => false });
+
+		expect(removed).toEqual([2, 3, 1]);
 		spy.mockRestore();
 	});
 });

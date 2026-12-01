@@ -64,7 +64,9 @@
 			for (const subId of toRemove) baseMutator.remove(subId);
 		},
 		insertAfter: (id: number, t: Task) => baseMutator.insertAfter(id, t),
-		add: (t: Task) => baseMutator.add(t)
+		add: (t: Task) => baseMutator.add(t),
+		// A write that reaches a task's subtasks needs the whole list on screen.
+		all: () => list.items
 	};
 
 	const tz = $derived(configStore.value?.timezone ?? null);

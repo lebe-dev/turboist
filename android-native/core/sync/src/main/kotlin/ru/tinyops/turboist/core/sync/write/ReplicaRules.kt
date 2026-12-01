@@ -199,6 +199,31 @@ class ReplicaRules(
     // --- the planning cascades ------------------------------------------
 
     /**
+     * Moves every open subtask to the day the task above it was moved to, at any
+     * depth. The subtree is one piece of work, so a subtask left on the day the
+     * parent left would keep showing up there on its own. Finished subtasks are
+     * history and keep their dates; ones sitting in the inbox are left alone for
+     * the same reason as in the other cascades.
+     */
+    suspend fun cascadeDue(
+        taskLocalId: Long,
+        dueAt: Long,
+        dueHasTime: Boolean,
+        at: Long,
+    ) {
+        for (child in descendants(taskLocalId)) {
+            if (!cascades(child)) continue
+            db.tasks().update(
+                child.copy(
+                    dueAt = dueAt,
+                    dueHasTime = dueHasTime,
+                    updatedAt = at,
+                ),
+            )
+        }
+    }
+
+    /**
      * Parks every open subtask alongside the task being parked, at any depth, and
      * clears the day it was scheduled for.
      *
