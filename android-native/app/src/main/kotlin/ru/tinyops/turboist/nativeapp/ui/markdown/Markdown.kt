@@ -46,10 +46,7 @@ object Markdown {
         )
 
     /** True when [input] holds a link this renderer would make tappable. */
-    fun hasLink(input: String): Boolean {
-        val match = LINK.find(input) ?: return false
-        return SAFE_SCHEME.containsMatchIn(match.groupValues[2])
-    }
+    fun hasLink(input: String): Boolean = LINK.findAll(input).any { SAFE_SCHEME.containsMatchIn(it.groupValues[2]) }
 
     /**
      * Every web address the text points at, in the order written and without

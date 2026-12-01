@@ -135,6 +135,14 @@ class MarkdownTest {
     }
 
     @Test
+    fun `an unsafe link does not hide a safe one written after it`() {
+        val text = "[run](javascript:alert(1)) and [docs](https://example.com/x)"
+
+        assertTrue(Markdown.hasLink(text))
+        assertTrue(Markdown.hasContent(text), "the description is rendered, so the safe link is tappable")
+    }
+
+    @Test
     fun `markup anywhere in the text counts as content`() {
         assertTrue(Markdown.hasContent("# heading"))
         assertTrue(Markdown.hasContent("a **bold** word"))
