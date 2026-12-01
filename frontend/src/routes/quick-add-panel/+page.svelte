@@ -318,6 +318,18 @@
 		element.style.height = `${element.scrollHeight}px`;
 	}
 
+	// Link metadata, a Share or a paste can replace the draft after the fields
+	// were measured, so their height follows the text and not only the typing.
+	$effect(() => {
+		void panel.draft.title;
+		autoGrow(titleEl);
+	});
+
+	$effect(() => {
+		void panel.draft.description;
+		autoGrow(descriptionEl);
+	});
+
 	function onKeydown(event: KeyboardEvent): void {
 		if (event.key === 'Escape') {
 			event.preventDefault();
