@@ -108,8 +108,15 @@ class SessionsViewModel
          */
         fun ask(confirmation: SessionsConfirmation) {
             if (mutable.value.busy) return
-            mutable.value = mutable.value.copy(confirming = confirmation, message = null, problem = null)
-            if (confirmation != SessionsConfirmation.SignOutEverywhere) return
+            if (confirmation != SessionsConfirmation.SignOutEverywhere) {
+                mutable.value = mutable.value.copy(confirming = confirmation, message = null, problem = null)
+                return
+            }
+            // The question about this device carries the number of changes the
+            // server has not taken, so the number is read before the question is
+            // put up. A dialog that appears while the count is still on its way is
+            // a dialog the user can answer before being told what it costs.
+            mutable.value = mutable.value.copy(busy = true, message = null, problem = null)
             viewModelScope.launch {
                 val unsent =
                     try {
@@ -119,7 +126,8 @@ class SessionsViewModel
                     } catch (_: Exception) {
                         0
                     }
-                mutable.value = mutable.value.copy(unsentChangeCount = unsent)
+                mutable.value =
+                    mutable.value.copy(busy = false, unsentChangeCount = unsent, confirming = confirmation)
             }
         }
 

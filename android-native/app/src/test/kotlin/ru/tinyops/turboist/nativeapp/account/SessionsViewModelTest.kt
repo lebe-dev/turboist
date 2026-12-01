@@ -168,12 +168,21 @@ class SessionsViewModelTest {
             advanceUntilIdle()
 
             model.ask(SessionsConfirmation.SignOutEverywhere)
+
+            // The question waits for the number: a dialog up before the count
+            // arrived could be answered with no warning on it at all.
+            assertNull(model.state.value.confirming)
+            assertTrue(model.state.value.busy)
+            assertEquals(0, control.signedOutEverywhere)
+
             advanceUntilIdle()
 
             // The number is read when the question goes up rather than when the
             // screen opened: the queue drains in the background, and a stale
             // number would frighten the user about work that has already gone out.
             assertEquals(3, model.state.value.unsentChangeCount)
+            assertEquals(SessionsConfirmation.SignOutEverywhere, model.state.value.confirming)
+            assertFalse(model.state.value.busy)
             assertEquals(0, control.signedOutEverywhere)
 
             model.confirm()
