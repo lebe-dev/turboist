@@ -5,6 +5,7 @@ import ru.tinyops.turboist.core.model.ClientKind
 import ru.tinyops.turboist.core.network.ApiException
 import ru.tinyops.turboist.core.network.api.AuthApi
 import ru.tinyops.turboist.core.network.api.PasskeyApi
+import ru.tinyops.turboist.core.network.api.SessionRenewApi
 import ru.tinyops.turboist.core.network.dto.LoginOutcome
 import ru.tinyops.turboist.core.network.dto.LoginRequest
 import ru.tinyops.turboist.core.network.dto.OtpLoginRequest
@@ -122,6 +123,7 @@ class HttpAuthGateway
     constructor(
         private val api: AuthApi,
         private val passkeys: PasskeyApi,
+        private val renewal: SessionRenewApi,
     ) : AuthGateway {
         override suspend fun ping() {
             api.publicConfig()
@@ -177,7 +179,7 @@ class HttpAuthGateway
                 ),
             )
 
-        override suspend fun renew(refreshToken: String): SessionDto = api.refresh(RefreshRequest(refreshToken))
+        override suspend fun renew(refreshToken: String): SessionDto = renewal.refresh(RefreshRequest(refreshToken))
 
         override suspend fun revokeSession() {
             api.logout()

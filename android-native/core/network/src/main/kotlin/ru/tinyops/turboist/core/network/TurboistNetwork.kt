@@ -1,6 +1,7 @@
 package ru.tinyops.turboist.core.network
 
 import kotlinx.serialization.json.Json
+import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -13,6 +14,7 @@ import ru.tinyops.turboist.core.network.api.LabelApi
 import ru.tinyops.turboist.core.network.api.PasskeyApi
 import ru.tinyops.turboist.core.network.api.ProjectApi
 import ru.tinyops.turboist.core.network.api.SessionApi
+import ru.tinyops.turboist.core.network.api.SessionRenewApi
 import ru.tinyops.turboist.core.network.api.SettingsApi
 import ru.tinyops.turboist.core.network.api.SyncApi
 import ru.tinyops.turboist.core.network.api.TaskApi
@@ -31,10 +33,12 @@ import java.util.UUID
 /**
  * The app's one HTTP stack, and the endpoints reachable through it.
  *
- * A single [OkHttpClient] backs every endpoint group so that the connection pool,
- * the DNS cache and — most importantly — the single-flight token refresh are
- * shared. Two clients would mean two refreshes racing, and the server treats a
- * re-used rotated refresh token as theft.
+ * A single [OkHttpClient] backs every endpoint group so that the connection
+ * pool, the DNS cache and — most importantly — the single-flight token refresh
+ * are shared. Two clients would mean two refreshes racing, and the server treats
+ * a re-used rotated refresh token as theft. The one exception is the rotation
+ * call itself ([sessionRenewal]), which gets a client of its own so that a
+ * bounded dispatcher cannot make it wait for the requests that need it.
  *
  * The stack is built once, at start-up, before the server address is even known:
  * the address is read per request from [serverUrl], so the connect screen can set
@@ -44,8 +48,19 @@ class TurboistNetwork private constructor(
     val serverUrl: ServerUrl,
     val httpClient: OkHttpClient,
     private val retrofit: Retrofit,
+    private val renewalRetrofit: Retrofit,
 ) {
     val auth: AuthApi = retrofit.create(AuthApi::class.java)
+
+    /**
+     * The token rotation, on a client of its own.
+     *
+     * The main dispatcher has a bounded number of requests per host, and this
+     * call is made from inside the interceptor of requests that are already in
+     * flight and waiting for it. On the shared dispatcher it would queue behind
+     * them and never run; with its own, it starts at once.
+     */
+    val sessionRenewal: SessionRenewApi = renewalRetrofit.create(SessionRenewApi::class.java)
     val sync: SyncApi = retrofit.create(SyncApi::class.java)
     val events: EventsApi = retrofit.create(EventsApi::class.java)
     val tasks: TaskApi = retrofit.create(TaskApi::class.java)
@@ -129,15 +144,33 @@ class TurboistNetwork private constructor(
                     .addInterceptor(IdempotencyInterceptor(newIdempotencyKey))
                     .addInterceptor(AuthInterceptor(tokens, refresher))
                     .build()
+            val converter = StreamingJsonConverterFactory(json, "application/json".toMediaType())
             val retrofit =
                 Retrofit.Builder()
                     // Never contacted: every request is rewritten onto the address
                     // the user configured before it leaves.
                     .baseUrl(ServerUrlInterceptor.PLACEHOLDER_BASE_URL)
                     .client(client)
-                    .addConverterFactory(StreamingJsonConverterFactory(json, "application/json".toMediaType()))
+                    .addConverterFactory(converter)
                     .build()
-            return TurboistNetwork(serverUrl, client, retrofit)
+            // The rotation runs on a dispatcher of its own while the rejected
+            // requests that triggered it occupy the main one. Sharing the main
+            // dispatcher would park the refresh behind the very calls waiting for
+            // it, and with a bounded number of requests per host that wait never
+            // ends. The connection pool is shared, so the second client still
+            // reuses the connection to the server.
+            val renewalClient =
+                client.newBuilder()
+                    .dispatcher(Dispatcher())
+                    .connectionPool(client.connectionPool)
+                    .build()
+            val renewalRetrofit =
+                Retrofit.Builder()
+                    .baseUrl(ServerUrlInterceptor.PLACEHOLDER_BASE_URL)
+                    .client(renewalClient)
+                    .addConverterFactory(converter)
+                    .build()
+            return TurboistNetwork(serverUrl, client, retrofit, renewalRetrofit)
         }
     }
 }

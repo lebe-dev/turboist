@@ -9,7 +9,6 @@ import ru.tinyops.turboist.core.network.dto.LoginResponseDto
 import ru.tinyops.turboist.core.network.dto.MeDto
 import ru.tinyops.turboist.core.network.dto.OtpLoginRequest
 import ru.tinyops.turboist.core.network.dto.PublicConfigDto
-import ru.tinyops.turboist.core.network.dto.RefreshRequest
 import ru.tinyops.turboist.core.network.dto.SessionDto
 import ru.tinyops.turboist.core.network.dto.SetupRequest
 
@@ -19,7 +18,8 @@ import ru.tinyops.turboist.core.network.dto.SetupRequest
  * These endpoints live outside the versioned API and are the only ones a client
  * may call before it has a session. They are also the only ones exempt from the
  * automatic bearer token and the refresh-and-retry, which is what keeps a failed
- * refresh from trying to refresh itself.
+ * refresh from trying to refresh itself. The rotation itself is on
+ * [SessionRenewApi], which is reached through a client built for it.
  */
 interface AuthApi {
     /**
@@ -65,15 +65,6 @@ interface AuthApi {
     @POST("auth/login/otp")
     suspend fun loginWithOtp(
         @Body body: OtpLoginRequest,
-    ): SessionDto
-
-    /**
-     * Rotates the session. The old refresh token dies with the call: presenting it
-     * twice is how the server detects a stolen one, and it revokes the session.
-     */
-    @POST("auth/refresh")
-    suspend fun refresh(
-        @Body body: RefreshRequest,
     ): SessionDto
 
     /** Ends this session only. Other devices stay signed in. */

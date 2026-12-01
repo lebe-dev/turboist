@@ -13,6 +13,7 @@ import ru.tinyops.turboist.core.network.api.LabelApi
 import ru.tinyops.turboist.core.network.api.PasskeyApi
 import ru.tinyops.turboist.core.network.api.ProjectApi
 import ru.tinyops.turboist.core.network.api.SessionApi
+import ru.tinyops.turboist.core.network.api.SessionRenewApi
 import ru.tinyops.turboist.core.network.api.SettingsApi
 import ru.tinyops.turboist.core.network.api.SyncApi
 import ru.tinyops.turboist.core.network.api.TaskApi
@@ -73,6 +74,13 @@ object NetworkModule {
 
     @Provides
     fun authApi(network: TurboistNetwork): AuthApi = network.auth
+
+    /**
+     * The rotation runs on its own client, so this is a separate endpoint group
+     * even though the path lives under the auth endpoints.
+     */
+    @Provides
+    fun sessionRenewApi(network: TurboistNetwork): SessionRenewApi = network.sessionRenewal
 
     @Provides
     fun syncApi(network: TurboistNetwork): SyncApi = network.sync
