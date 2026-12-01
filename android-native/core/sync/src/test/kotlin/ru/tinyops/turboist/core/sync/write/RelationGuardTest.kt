@@ -2,6 +2,7 @@ package ru.tinyops.turboist.core.sync.write
 
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import ru.tinyops.turboist.core.database.entity.TaskRelationRow
 import ru.tinyops.turboist.core.model.RelationDirection
 import ru.tinyops.turboist.core.model.RelationType
 import kotlin.test.assertEquals
@@ -181,6 +182,29 @@ class RelationGuardTest : WriteTest() {
             val op = assertNotNull(queuedOps().filterIsInstance<RemoveTaskRelationOp>().singleOrNull())
             assertEquals(added.entityLocalId, op.relationLocalId)
             assertEquals(blocked, op.taskLocalId)
+            assertEquals(null, op.serverId, "the link has never reached the server, so it has no name yet")
+        }
+
+    @Test
+    fun `a link learned from the server carries its server id out with the removal`() =
+        runTest {
+            val blocker = givenTask(title = "Sign the contract", serverId = 10)
+            val blocked = givenTask(title = "Start the work", serverId = 11)
+            val relation =
+                db.taskRelations().insert(
+                    TaskRelationRow(
+                        serverId = 77,
+                        sourceTaskLocalId = blocker,
+                        targetTaskLocalId = blocked,
+                        type = RelationType.BLOCKS,
+                        createdAt = NOW,
+                    ),
+                )
+
+            tasks.removeRelation(blocked, relation)
+
+            val op = assertNotNull(queuedOps().filterIsInstance<RemoveTaskRelationOp>().singleOrNull())
+            assertEquals(77, op.serverId, "the row is gone by the time the write drains, so the name travels with it")
         }
 
     @Test

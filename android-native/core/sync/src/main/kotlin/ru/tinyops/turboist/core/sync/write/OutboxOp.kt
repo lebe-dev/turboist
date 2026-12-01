@@ -612,11 +612,21 @@ data class AddTaskRelationOp(
     override val kind: OutboxOpKind get() = OutboxOpKind.TASK_RELATION_ADD
 }
 
+/**
+ * Unlinking two tasks.
+ *
+ * [serverId] is captured when the write is queued, because the row it names is
+ * deleted in the same step. Unlike a create, the queue cannot ask the replica
+ * later what the server calls the edge: by the time the write is sent there is
+ * no row left to ask, and a relation the device learned from a catch-up was
+ * never created by this process either.
+ */
 @Serializable
 @SerialName(OpNames.TASK_RELATION_REMOVE)
 data class RemoveTaskRelationOp(
     val taskLocalId: Long,
     val relationLocalId: Long,
+    val serverId: Long? = null,
 ) : OutboxOp {
     override val kind: OutboxOpKind get() = OutboxOpKind.TASK_RELATION_REMOVE
 }

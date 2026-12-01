@@ -220,6 +220,10 @@ class ScriptedServer(private val now: Long) : Dispatcher() {
 
             "decompose" -> decompose(task, body)
 
+            // Unlinking answers with the task the edge belonged to, its relations
+            // included, exactly as adding one does.
+            "relations" -> HTTP_OK to taskJson(task)
+
             else -> HTTP_BAD_REQUEST to errorBody("unsupported_in_this_test")
         }
     }

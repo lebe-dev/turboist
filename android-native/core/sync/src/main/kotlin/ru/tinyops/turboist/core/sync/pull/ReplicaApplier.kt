@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import ru.tinyops.turboist.core.database.TurboistDatabase
 import ru.tinyops.turboist.core.database.entity.AppSettingsRow
 import ru.tinyops.turboist.core.database.entity.SyncStateRow
+import ru.tinyops.turboist.core.database.entity.TaskRelationRow
 import ru.tinyops.turboist.core.database.entity.TaskRow
 import ru.tinyops.turboist.core.database.entity.TaskTemplateSubtaskLabelRow
 import ru.tinyops.turboist.core.database.entity.UserSettingsRow
@@ -345,9 +346,37 @@ class ReplicaApplier(
         if (!run.index.isPresent(ReplicaEntityKind.TASK, dto.targetTaskId)) return false
         val kind = ReplicaEntityKind.TASK_RELATION
         if (holdsUnsentWrite(run, kind, dto.id)) return true
-        val localId = db.taskRelations().upsertByServerId(dto.toRelation(run.index).toRow())
+        val row = dto.toRelation(run.index).toRow()
+        val localId = adoptUnnamed(row, dto.id) ?: db.taskRelations().upsertByServerId(row)
         run.index.remember(kind, dto.id, localId)
         return true
+    }
+
+    /**
+     * Names a link made on this device whose create answer did not say which
+     * server row it became.
+     *
+     * Such a row waits for the server's own copy in a catch-up, and that copy has
+     * to land on the row already here. Inserting it instead would break the
+     * table's one-edge-per-pair rule inside the page transaction, so the page
+     * would never apply and the device could not sync again.
+     *
+     * @return the local id of the row that took the name, or `null` when there
+     *   is no unnamed edge for this pair and kind.
+     */
+    private suspend fun adoptUnnamed(
+        row: TaskRelationRow,
+        serverId: Long,
+    ): Long? {
+        if (db.taskRelations().localIdForServerId(serverId) != null) return null
+        val localId =
+            db.taskRelations().localIdForEdge(row.sourceTaskLocalId, row.targetTaskLocalId, row.type)
+                ?: return null
+        val existing = db.taskRelations().byLocalId(localId) ?: return null
+        if (existing.serverId != null) return null
+        db.taskRelations().assignServerId(localId, serverId)
+        Log.i(PULL_LOG_TAG, "Named a link this device made with the server's copy of it")
+        return localId
     }
 
     /**

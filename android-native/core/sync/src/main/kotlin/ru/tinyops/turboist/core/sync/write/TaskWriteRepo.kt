@@ -616,7 +616,7 @@ class TaskWriteRepo(
                     ?: throw WriteRefused.RowMissing("task relation", relationLocalId)
             val opId =
                 writer.enqueue(
-                    RemoveTaskRelationOp(taskLocalId, relationLocalId),
+                    RemoveTaskRelationOp(taskLocalId, relationLocalId, serverId = row.serverId),
                     ReplicaEntityKind.TASK_RELATION,
                     relationLocalId,
                 )

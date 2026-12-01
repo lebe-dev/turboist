@@ -216,7 +216,7 @@ class OpSender(
             is RemoveTaskRelationOp ->
                 tasks.removeRelation(
                     taskId(op.taskLocalId),
-                    serverId(OpRef(ReplicaEntityKind.TASK_RELATION, op.relationLocalId)),
+                    op.serverId ?: serverId(OpRef(ReplicaEntityKind.TASK_RELATION, op.relationLocalId)),
                     key,
                 ).outcome()
 
