@@ -3,6 +3,7 @@ package ru.tinyops.turboist.nativeapp.tasks.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -359,6 +360,7 @@ private fun TaskDetailBody(
     var field by remember { mutableStateOf<TaskField?>(null) }
     val scroll = rememberScrollState()
     val subtaskDrag = remember { SubtaskDragState() }
+    BackHandler(enabled = subtaskDrag.draggedLocalId != null) { subtaskDrag.reset() }
     // Where the page sits on screen, so the drag panel can open beside the row
     // being carried. Kept as a layout handle and measured only while a drag runs.
     val placement = remember { ListPlacement() }

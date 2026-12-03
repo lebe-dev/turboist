@@ -722,6 +722,48 @@ class TaskDetailScreenTest {
     }
 
     @Test
+    fun `a subtask dragged up onto the row above it is nested under it`() {
+        val subtasks =
+            listOf(
+                task(2, title = "Order the parts", parentLocalId = 1),
+                task(3, title = "Assemble", parentLocalId = 1),
+                task(4, title = "Paint it", parentLocalId = 1),
+            )
+        showWithDrag(stateOf(task(1, title = "Build a shelf"), openSubtasks = subtasks))
+
+        carryToAction("Paint it", R.string.native_task_dragAction_nest, onto = "Assemble")
+
+        assertEquals(listOf("nest 4 3"), performed)
+    }
+
+    @Test
+    fun `lifting after long press keeps the panel open for tapping a target and action`() {
+        val subtasks =
+            listOf(
+                task(2, title = "Order the parts", parentLocalId = 1),
+                task(3, title = "Assemble", parentLocalId = 1),
+                task(4, title = "Paint it", parentLocalId = 1),
+            )
+        showWithDrag(stateOf(task(1, title = "Build a shelf"), openSubtasks = subtasks))
+
+        compose.onNodeWithText("Paint it").performScrollTo()
+        compose.onNodeWithText("Assemble").performScrollTo().performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            up()
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText(text(R.string.native_task_dragPanel_tapHint)).assertExists()
+        compose.onNodeWithText("Paint it").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(text(R.string.native_task_dragAction_nest)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("nest 3 4"), performed)
+    }
+
+    @Test
     fun `the subtasks of a finished task are drawn as finished`() {
         val state =
             stateOf(

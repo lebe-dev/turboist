@@ -291,6 +291,7 @@
     <string name="native_task_bulkPlannedCapped">%1$s planned for the week; %2$s left out — the week is full</string>
     <!-- The drag panel: the one floating card that says what a drop can mean. -->
     <string name="native_task_dragPanel_hint">Drop on a task, then release on an action</string>
+    <string name="native_task_dragPanel_tapHint">Tap a task, then choose an action</string>
     <string name="native_task_dragAction_nest">Subtask</string>
     <string name="native_task_dragAction_depend">Depends on</string>
     <string name="native_task_dragAction_detach">Lift out</string>

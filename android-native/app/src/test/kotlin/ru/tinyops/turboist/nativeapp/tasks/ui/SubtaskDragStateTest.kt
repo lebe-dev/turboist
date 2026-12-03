@@ -157,4 +157,30 @@ class SubtaskDragStateTest {
         assertEquals(1L, drag.draggedLocalId)
         assertNull(drag.hoveredAction)
     }
+
+    @Test
+    fun `parking keeps the carried row and clears any hovered action`() {
+        val drag = board()
+        drag.pickUp()
+        drag.move(Offset(0f, 160f))
+        assertEquals(SubtaskDropAction.NEST, drag.hoveredAction)
+
+        drag.park()
+
+        assertTrue(drag.parked)
+        assertEquals(1L, drag.draggedLocalId)
+        assertNull(drag.hoveredAction)
+    }
+
+    @Test
+    fun `selecting a target while parked updates hoverLocalId`() {
+        val drag = board()
+        drag.pickUp()
+        drag.park()
+
+        drag.selectTarget(2)
+
+        assertEquals(2L, drag.hoverLocalId)
+        assertEquals(1L, drag.draggedLocalId)
+    }
 }

@@ -236,6 +236,7 @@
     <string name="native_task_bulkParkedCapped">В бэклог перенесено: %1$s; %2$s не влезло — бэклог заполнен</string>
     <string name="native_task_bulkPlannedCapped">На неделю запланировано: %1$s; %2$s не влезло — неделя заполнена</string>
     <string name="native_task_dragPanel_hint">Перетащите на задачу и отпустите на действии</string>
+    <string name="native_task_dragPanel_tapHint">Выберите задачу, затем действие</string>
     <string name="native_task_dragAction_nest">Подзадача</string>
     <string name="native_task_dragAction_depend">Зависимость</string>
     <string name="native_task_dragAction_detach">Вынести</string>

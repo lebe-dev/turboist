@@ -164,7 +164,13 @@ private fun SubtaskRow(
             selectionMode = false,
             selected = false,
             onToggleComplete = { onToggleComplete(row.task) },
-            onOpen = { onOpen(row.task) },
+            onOpen = {
+                if (drag.draggedLocalId != null) {
+                    if (localId == drag.draggedLocalId) drag.reset() else drag.selectTarget(localId)
+                } else {
+                    onOpen(row.task)
+                }
+            },
             onSelectToggle = {},
             // A long press here picks the row up to drop it onto another one
             // (see subtaskDragSource); there is no selection on this screen.

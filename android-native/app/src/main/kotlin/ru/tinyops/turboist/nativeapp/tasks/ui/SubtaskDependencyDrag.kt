@@ -119,6 +119,13 @@ class SubtaskDragState {
     var anchor by mutableStateOf<Rect?>(null)
         private set
 
+    /**
+     * True after a drag ended without a drop on a screen that keeps the panel
+     * open for tapping a target row and an action.
+     */
+    var parked by mutableStateOf(false)
+        private set
+
     // The finger's own position is bookkeeping, never drawn: keeping it out of
     // state means a move only recomposes the screen when the target or the action
     // under it really changed, rather than on every frame of the gesture.
@@ -189,6 +196,9 @@ class SubtaskDragState {
         if (rect == null) actionBounds.remove(action) else actionBounds[action] = rect
     }
 
+    /** Current bounds of [localId] in root coordinates, if laid out. */
+    fun rowBounds(localId: Long): Rect? = rows[localId]?.current()
+
     /** Ends the drag without a drop, if [localId] is the row being carried. */
     fun abandon(localId: Long) {
         if (draggedLocalId == localId) reset()
@@ -205,6 +215,7 @@ class SubtaskDragState {
         pointer = row.topLeft + offsetInRow
         hoverLocalId = null
         hoveredAction = null
+        parked = false
     }
 
     /** Moves the finger; answers true when what the panel says would change. */
@@ -253,15 +264,39 @@ class SubtaskDragState {
         return true
     }
 
-    /** Ends the drag; answers what the finger was lifted over, if it was an action. */
-    fun finish(): SubtaskDrop? {
-        val dragged = draggedLocalId
-        val action = hoveredAction
+    /** What the finger is currently over as a drop, without ending the drag. */
+    fun peekDrop(): SubtaskDrop? {
+        val dragged = draggedLocalId ?: return null
+        val action = hoveredAction ?: return null
         val target = hoverLocalId
-        reset()
-        if (dragged == null || action == null) return null
         if (action != SubtaskDropAction.DETACH && target == null) return null
         return SubtaskDrop(dragged, action, if (action == SubtaskDropAction.DETACH) null else target)
+    }
+
+    /**
+     * Keeps the carried row and panel on screen after the finger lifts without
+     * completing a drop, so the user can tap a target row and an action.
+     */
+    fun park() {
+        if (draggedLocalId == null) return
+        hoveredAction = null
+        scrollDownActive = false
+        parked = true
+    }
+
+    /** Selects [localId] as the target row while the panel is parked. */
+    fun selectTarget(localId: Long) {
+        if (draggedLocalId == null || localId == draggedLocalId) return
+        hoverLocalId = localId
+        hoveredAction = null
+        anchor = rows[localId]?.current() ?: carried
+    }
+
+    /** Ends the drag; answers what the finger was lifted over, if it was an action. */
+    fun finish(): SubtaskDrop? {
+        val drop = peekDrop()
+        reset()
+        return drop
     }
 
     fun reset() {
@@ -271,6 +306,7 @@ class SubtaskDragState {
         carried = null
         anchor = null
         scrollDownActive = false
+        parked = false
     }
 }
 
@@ -355,10 +391,20 @@ fun Modifier.subtaskDragSource(
                     if (drag.move(amount)) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 },
                 onEnd = {
-                    val drop = drag.finish()
-                    when {
-                        drop != null -> deliver(drop, current)
-                        travelled < viewConfiguration.touchSlop -> pressed?.invoke()
+                    val pressAction = pressed
+                    if (pressAction != null) {
+                        val drop = drag.finish()
+                        when {
+                            drop != null -> deliver(drop, current)
+                            travelled < viewConfiguration.touchSlop -> pressAction()
+                        }
+                    } else {
+                        val drop = drag.peekDrop()
+                        if (drop != null && deliver(drop, current)) {
+                            drag.reset()
+                        } else {
+                            drag.park()
+                        }
                     }
                 },
             )
@@ -417,28 +463,33 @@ internal suspend fun PointerInputScope.detectLongPressDrag(
     }
 }
 
-private fun deliver(
+internal fun deliver(
     drop: SubtaskDrop,
     dependencies: SubtaskDependencies,
-) {
+): Boolean =
     when (drop.action) {
-        SubtaskDropAction.DETACH -> dependencies.onDetachDrop?.invoke(drop.draggedLocalId)
+        SubtaskDropAction.DETACH -> {
+            val onDetach = dependencies.onDetachDrop ?: return false
+            onDetach(drop.draggedLocalId)
+            true
+        }
         SubtaskDropAction.DEPENDENCY -> {
-            val target = drop.targetLocalId ?: return
-            if (dependencies.dependencyRefusal(drop.draggedLocalId, target) == null) {
-                dependencies.onDependencyDrop(drop.draggedLocalId, target)
-            }
+            val target = drop.targetLocalId ?: return false
+            if (dependencies.dependencyRefusal(drop.draggedLocalId, target) != null) return false
+            dependencies.onDependencyDrop(drop.draggedLocalId, target)
+            true
         }
         SubtaskDropAction.NEST -> {
-            val target = drop.targetLocalId ?: return
-            if (!dependencies.nestNoop(drop.draggedLocalId, target) &&
-                dependencies.nestRefusal(drop.draggedLocalId, target) == null
+            val target = drop.targetLocalId ?: return false
+            if (dependencies.nestNoop(drop.draggedLocalId, target) ||
+                dependencies.nestRefusal(drop.draggedLocalId, target) != null
             ) {
-                dependencies.onNestDrop(drop.draggedLocalId, target)
+                return false
             }
+            dependencies.onNestDrop(drop.draggedLocalId, target)
+            true
         }
     }
-}
 
 /**
  * Places the tooltip centred on one side of a point in root coordinates [lift]

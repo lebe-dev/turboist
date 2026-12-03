@@ -2,6 +2,7 @@ package ru.tinyops.turboist.nativeapp.tasks.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -14,10 +15,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.SubdirectoryArrowRight
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -100,7 +103,14 @@ private fun DragPanel(
         modifier =
             modifier.fillMaxWidth().layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints.copy(minHeight = 0))
-                val top = panelPlacement(anchor, container, placeable.height.toFloat(), gap)
+                val top =
+                    panelPlacementForTarget(
+                        container = container,
+                        height = placeable.height.toFloat(),
+                        gap = gap,
+                        rows = rows,
+                        drag = drag,
+                    )
                 // The card's own height is what the finger can land on; the area
                 // this layout claims is the whole page, which is only how the
                 // panel gets to float over it.
@@ -117,19 +127,37 @@ private fun DragPanel(
             val refused =
                 hovered != null && target != null &&
                     isRefused(hovered, dependencies, dragged, draggedRow, target)
-            Text(
-                text = panelCaption(dependencies, dragged, draggedRow, target, hovered),
-                style = MaterialTheme.typography.labelMedium,
-                color =
-                    if (refused) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = if (drag.parked) 0.dp else 8.dp),
+            ) {
+                Text(
+                    text = panelCaption(dependencies, dragged, draggedRow, target, hovered, drag.parked),
+                    style = MaterialTheme.typography.labelMedium,
+                    color =
+                        if (refused) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (drag.parked) {
+                    IconButton(
+                        onClick = { drag.reset() },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.selection_bar_cancel),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (action in SubtaskDropAction.entries) {
                     PanelAction(action, drag, dependencies, dragged, draggedRow, target, Modifier.weight(1f))
@@ -137,6 +165,29 @@ private fun DragPanel(
             }
         }
     }
+}
+
+private fun panelPlacementForTarget(
+    container: Rect,
+    height: Float,
+    gap: Float,
+    rows: List<TaskListRow>,
+    drag: SubtaskDragState,
+): Float {
+    val anchor = drag.anchor ?: return container.top + gap
+    if (drag.hoverLocalId == null) {
+        val firstTop = rows.asSequence().mapNotNull { drag.rowBounds(it.task.localId)?.top }.minOrNull()
+        if (firstTop != null) {
+            val aboveAll = firstTop - gap - height
+            if (aboveAll >= container.top) return aboveAll
+        }
+        val lastBottom = rows.asSequence().mapNotNull { drag.rowBounds(it.task.localId)?.bottom }.maxOrNull()
+        if (lastBottom != null) {
+            val belowAll = lastBottom + gap
+            if (belowAll + height <= container.bottom) return belowAll
+        }
+    }
+    return panelPlacement(anchor, container, height, gap)
 }
 
 /**
@@ -182,7 +233,18 @@ private fun PanelAction(
                 .clip(RoundedCornerShape(12.dp))
                 .background(
                     if (active && usable) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                ).padding(vertical = 8.dp, horizontal = 4.dp),
+                )
+                .then(
+                    if (drag.parked && usable) {
+                        Modifier.clickable {
+                            val drop = SubtaskDrop(draggedLocalId, action, target?.task?.localId)
+                            if (deliver(drop, dependencies)) drag.reset()
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(vertical = 8.dp, horizontal = 4.dp),
     ) {
         Icon(
             imageVector = actionIcon(action),
@@ -246,14 +308,22 @@ private fun panelCaption(
     draggedRow: TaskListRow?,
     target: TaskListRow?,
     hovered: SubtaskDropAction?,
+    parked: Boolean,
 ): String {
     if (hovered == null) {
-        return target?.task?.title ?: stringResource(R.string.native_task_dragPanel_hint)
+        return target?.task?.title
+            ?: stringResource(
+                if (parked) R.string.native_task_dragPanel_tapHint else R.string.native_task_dragPanel_hint,
+            )
     }
     if (hovered == SubtaskDropAction.DETACH) {
         return stringResource(R.string.page_task_detachDrag_hint)
     }
-    if (target == null) return stringResource(R.string.native_task_dragPanel_hint)
+    if (target == null) {
+        return stringResource(
+            if (parked) R.string.native_task_dragPanel_tapHint else R.string.native_task_dragPanel_hint,
+        )
+    }
     if (isRefused(hovered, dependencies, draggedLocalId, draggedRow, target)) {
         return refusalText(hovered, dependencies, draggedLocalId, target)
     }
