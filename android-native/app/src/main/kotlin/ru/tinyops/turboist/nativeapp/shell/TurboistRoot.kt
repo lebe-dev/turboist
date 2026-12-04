@@ -14,12 +14,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import ru.tinyops.turboist.nativeapp.BuildConfig
 import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.navigation.AuthNavHost
 import ru.tinyops.turboist.nativeapp.session.ShellGraph
 import ru.tinyops.turboist.nativeapp.session.graphFor
 import ru.tinyops.turboist.nativeapp.settings.ThemeChoice
 import ru.tinyops.turboist.nativeapp.ui.theme.TurboistTheme
+import ru.tinyops.turboist.nativeapp.updates.ui.UpdateBanner
 
 /**
  * The whole content tree.
@@ -67,6 +69,11 @@ fun TurboistRoot(
                     onRetrySync = viewModel::retrySync,
                     dailyPlanEnabled = dailyPlanEnabled,
                     pendingTaskLinks = viewModel.pendingTaskLinks,
+                    updateBanner = { visible ->
+                        // A store build installs through the store, so it has no
+                        // strip to offer and asks for no state to draw one.
+                        if (BuildConfig.SELF_UPDATE_ENABLED) UpdateBanner(visible = visible)
+                    },
                 )
         }
 

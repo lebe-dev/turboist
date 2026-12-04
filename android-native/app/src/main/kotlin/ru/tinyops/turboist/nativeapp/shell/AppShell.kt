@@ -3,6 +3,7 @@ package ru.tinyops.turboist.nativeapp.shell
 import android.content.Intent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -137,6 +138,10 @@ internal const val BOTTOM_BAR_TAG = "bottom-navigation"
  * [pendingTaskLinks] holds a link that arrived when there was nothing to show it
  * — during sign-in, or before this tree existed. Following it here is what makes
  * a link tapped on the sign-in screen land on the task once the user is in.
+ *
+ * [updateBanner] draws the strip between the bar and the screens. It is handed
+ * whether the strip belongs there: a screen that already shows the release in
+ * full, or draws its own bar, gets none.
  */
 @Composable
 fun AppShell(
@@ -152,6 +157,7 @@ fun AppShell(
     pendingTaskLinks: PendingTaskLinks = PendingTaskLinks(),
     navController: NavHostController = rememberNavController(),
     screens: AppScreens = AppScreens(),
+    updateBanner: @Composable (Boolean) -> Unit = {},
 ) {
     LaunchedEffect(navController) {
         newIntents.collect { navController.handleDeepLink(it) }
@@ -282,6 +288,7 @@ fun AppShell(
                         onRetrySync = onRetrySync,
                         navController = navController,
                         screens = screens,
+                        updateBanner = updateBanner,
                     )
                 }
             } else {
@@ -332,6 +339,7 @@ fun AppShell(
                         onRetrySync = onRetrySync,
                         navController = navController,
                         screens = screens,
+                        updateBanner = updateBanner,
                     )
                 }
             }
@@ -355,6 +363,7 @@ private fun ShellScaffold(
     onRetrySync: () -> Unit,
     navController: NavHostController,
     screens: AppScreens,
+    updateBanner: @Composable (Boolean) -> Unit,
 ) {
     // The title shrinks into the bar as a list scrolls under it and comes back
     // at the top, which is what keeps a large title from costing a list its rows.
@@ -481,21 +490,28 @@ private fun ShellScaffold(
             if (bottomBar != null && !screenOwnsChrome && !chrome.selectionActive) bottomBar()
         },
     ) { innerPadding ->
-        // The capture surface sits over the screens rather than inside any one
-        // of them: writing something down is reachable from everywhere, and the
-        // sheet it raises has to survive moving between destinations.
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            AppNavHost(navController = navController, screens = screens)
-            screens.quickAdd(captureButton, openProject, onTodayScreen)
-            screens.quickSwitcher(
-                QuickSwitcherSlot(
-                    open = switcherOpen,
-                    onDismiss = { switcherOpen = false },
-                    visiting = visitingRef(currentDestination, currentEntry),
-                    openTask = { localId -> navController.navigate(TaskRoute(localId)) },
-                    openProject = { localId -> navController.navigate(ProjectRoute(localId)) },
-                ),
-            )
+        // The update strip sits between the shell's bar and the screen, and is
+        // left out where the screen already offers the release in full or draws
+        // its own bar. It stays composed either way, because it also opens the
+        // package installer once a download started from any screen is verified.
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            updateBanner(currentDestination.showsUpdateBanner(screenOwnsChrome))
+            // The capture surface sits over the screens rather than inside any one
+            // of them: writing something down is reachable from everywhere, and the
+            // sheet it raises has to survive moving between destinations.
+            Box(modifier = Modifier.fillMaxSize()) {
+                AppNavHost(navController = navController, screens = screens)
+                screens.quickAdd(captureButton, openProject, onTodayScreen)
+                screens.quickSwitcher(
+                    QuickSwitcherSlot(
+                        open = switcherOpen,
+                        onDismiss = { switcherOpen = false },
+                        visiting = visitingRef(currentDestination, currentEntry),
+                        openTask = { localId -> navController.navigate(TaskRoute(localId)) },
+                        openProject = { localId -> navController.navigate(ProjectRoute(localId)) },
+                    ),
+                )
+            }
         }
     }
 }

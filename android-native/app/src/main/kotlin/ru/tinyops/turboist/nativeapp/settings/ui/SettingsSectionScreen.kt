@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import ru.tinyops.turboist.core.model.LINK_TITLE_PLACEHOLDER
 import ru.tinyops.turboist.core.model.MAX_MAX_PINNED
 import ru.tinyops.turboist.core.model.MIN_MAX_PINNED
+import ru.tinyops.turboist.nativeapp.BuildConfig
 import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.labelsuggest.ui.SuggestionSettingsGroup
 import ru.tinyops.turboist.nativeapp.settings.DeletedRule
@@ -40,6 +41,7 @@ import ru.tinyops.turboist.nativeapp.settings.SettingsMessage
 import ru.tinyops.turboist.nativeapp.settings.SettingsSection
 import ru.tinyops.turboist.nativeapp.settings.SettingsUiState
 import ru.tinyops.turboist.nativeapp.settings.SettingsViewModel
+import ru.tinyops.turboist.nativeapp.updates.ui.UpdateSettingsGroup
 
 /** One section of settings as the app builds it. */
 @Composable
@@ -100,6 +102,11 @@ fun SettingsSectionScreen(
         destinations = destinations,
         modifier = modifier,
         suggestions = { SuggestionSettingsGroup() },
+        updates = {
+            // A store build cannot install its own APK, so it has nothing to
+            // switch on and nothing to offer here.
+            if (BuildConfig.SELF_UPDATE_ENABLED) UpdateSettingsGroup()
+        },
     )
 }
 
@@ -119,6 +126,7 @@ fun SettingsSectionScreen(
     modifier: Modifier = Modifier,
     messages: Flow<SettingsMessage> = emptyFlow(),
     suggestions: @Composable () -> Unit = {},
+    updates: @Composable () -> Unit = {},
 ) {
     val snackbars = remember { SnackbarHostState() }
     SettingsMessageHost(messages, snackbars, callbacks.onRestoreRule)
@@ -131,7 +139,10 @@ fun SettingsSectionScreen(
                 SettingsSection.RULES -> RulesSection(state, callbacks)
                 SettingsSection.SECURITY -> SettingsSectionLinks(section, destinations)
                 SettingsSection.DEVICE -> DeviceSection(state, callbacks, destinations, suggestions)
-                SettingsSection.ABOUT -> AboutSection(state)
+                SettingsSection.ABOUT -> {
+                    AboutSection(state)
+                    updates()
+                }
             }
             SettingsBottomSpace()
         }
