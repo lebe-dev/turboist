@@ -36,3 +36,5 @@ frontend/coverage
 # replaced, and an app signed with a replaced key cannot be updated in place.
 *.jks
 *.keystore
+opencode.json
+.agents/plugins/hindsight/
