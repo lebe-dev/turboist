@@ -16,6 +16,20 @@ android {
 
     targetProjectPath = ":app"
 
+    // The profile harness has to carry the same flavors as the application it
+    // drives, or neither module can match the other's variants. The profile is
+    // recorded from the direct build, which is the one handed out as an APK.
+    flavorDimensions += "distribution"
+
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+        }
+        create("direct") {
+            dimension = "distribution"
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

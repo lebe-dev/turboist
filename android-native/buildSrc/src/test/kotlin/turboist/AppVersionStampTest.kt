@@ -19,6 +19,12 @@ class AppVersionStampTest {
     }
 
     @Test
+    fun `a beta build keeps its pre-release before the stamp`() {
+        assertEquals("1.22.0-beta.1", AppVersion.buildVersionName("1.22.0-beta.1", null))
+        assertEquals("1.22.0-beta.1+a1b2c3d", AppVersion.buildVersionName("1.22.0-beta.1", "a1b2c3d"))
+    }
+
+    @Test
     fun `the stamp never changes the release ordering`() {
         assertEquals(
             AppVersion.versionCode("1.17.0"),

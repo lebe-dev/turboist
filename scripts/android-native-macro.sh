@@ -133,7 +133,7 @@ export ANDROID_SERIAL="$DEVICE"
 set +e
 if [ "$MODE" = "profile" ]; then
     echo "==> recording the baseline profile on $DEVICE"
-    ./gradlew --console=plain :app:generateReleaseBaselineProfile \
+    ./gradlew --console=plain :app:generateDirectReleaseBaselineProfile \
         "$ARGUMENT_PREFIX.turboistServer=$SERVER_URL"
     STATUS=$?
 else
@@ -145,7 +145,7 @@ else
             SUPPRESS=("$ARGUMENT_PREFIX.androidx.benchmark.suppressErrors=EMULATOR")
             ;;
     esac
-    ./gradlew --console=plain :baselineprofile:connectedBenchmarkReleaseAndroidTest \
+    ./gradlew --console=plain :baselineprofile:connectedDirectBenchmarkReleaseAndroidTest \
         "$ARGUMENT_PREFIX.turboistServer=$SERVER_URL" \
         "$ARGUMENT_PREFIX.androidx.benchmark.enabledRules=macrobenchmark" \
         ${SUPPRESS[@]+"${SUPPRESS[@]}"}
