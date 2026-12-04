@@ -334,6 +334,37 @@
 			"heading": "App version",
 			"description": "The currently running version of Turboist."
 		},
+		"updates": {
+			"heading": "Updates",
+			"description": "Check for new releases and install them without leaving the app.",
+			"currentVersion": "Current version {version}",
+			"autoCheckLabel": "Check for updates automatically",
+			"autoCheckDescription": "Look for new releases in the background. Off by default; nothing is sent to GitHub until you turn it on.",
+			"betaLabel": "Include beta releases",
+			"betaDescription": "Beta builds arrive before stable releases and may be unstable.",
+			"checkNow": "Check for updates",
+			"checking": "Checking for updates…",
+			"upToDate": "You're on the latest version.",
+			"lastChecked": "Last checked {date}",
+			"neverChecked": "Never checked",
+			"available": {
+				"version": "Version {version} is available",
+				"betaBadge": "Beta",
+				"releaseNotes": "Release notes",
+				"install": "Install",
+				"installAndRestart": "Install and restart",
+				"later": "Later"
+			},
+			"downloading": "Downloading update… {percent}%",
+			"installing": "Installing update…",
+			"restartWarning": "Save your work before restarting. An unsaved Quick Add draft or unsent offline changes will be lost.",
+			"checkFailed": "Could not check for updates.",
+			"rateLimited": "GitHub is limiting update checks. Try again later.",
+			"downloadFailed": "Could not download the update.",
+			"verifyFailed": "The update could not be verified and was not installed.",
+			"unknownSources": "Android needs permission to install apps from this source. Allow it in system settings, then try again.",
+			"openSystemSettings": "Open system settings"
+		},
 		"twofa": {
 			"heading": "Two-factor authentication",
 			"description": "Add a one-time code from your authenticator app on each login.",
@@ -1464,5 +1495,15 @@
 		"searchDestinations": "Search projects and tasks...",
 		"noMatches": "No matches",
 		"clearSearch": "Clear search"
+	},
+	"updates": {
+		"banner": {
+			"title": "Update available",
+			"version": "Turboist {version} is ready to install",
+			"betaBadge": "Beta",
+			"releaseNotes": "Release notes",
+			"install": "Install",
+			"dismiss": "Dismiss"
+		}
 	}
 }
