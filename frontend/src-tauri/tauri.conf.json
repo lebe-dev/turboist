@@ -3,6 +3,11 @@
   "productName": "Turboist",
   "version": "../package.json",
   "identifier": "ru.tinyops.turboist.desktop",
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ3RDQyNTJDQTg2MTMzRjAKUldUd00yR29MQ1hVUjdqSys5Nlk0dVRoeUlTK2Z4TFpXbUQ0dldMSHFJTFJCWjk2d2E1RWVnd1UK"
+    }
+  },
   "build": {
     "beforeDevCommand": "yarn dev",
     "devUrl": "http://localhost:5173",
