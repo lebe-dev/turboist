@@ -31,6 +31,7 @@ import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.core.model.TaskStatus
+import ru.tinyops.turboist.core.model.asTaskTitle
 import ru.tinyops.turboist.core.model.diagnostics.Faults
 import ru.tinyops.turboist.core.model.labelsuggest.LabelSuggestionRecipe
 import ru.tinyops.turboist.core.model.view.BlockEdge
@@ -43,6 +44,7 @@ import ru.tinyops.turboist.core.model.view.dependencyDropRefusal
 import ru.tinyops.turboist.core.model.view.isNestNoop
 import ru.tinyops.turboist.core.model.view.nestDropRefusal
 import ru.tinyops.turboist.core.model.view.splitForSubtaskDisplay
+import ru.tinyops.turboist.core.model.withoutTitleTail
 import ru.tinyops.turboist.core.sync.write.TaskDestination
 import ru.tinyops.turboist.core.sync.write.TaskEdit
 import ru.tinyops.turboist.core.sync.write.WriteRefused
@@ -379,11 +381,11 @@ class TaskDetailPresenter(
     // --- field editors -------------------------------------------------
 
     fun rename(title: String) {
-        val trimmed = title.trim()
+        val named = title.asTaskTitle()
         // An empty title would leave the task with nothing to identify it by, and
         // the server refuses one. The screen keeps the text it has instead.
-        if (trimmed.isEmpty()) return
-        apply { task -> TaskEdit(title = trimmed.takeIf { it != task.title }) }
+        if (named.isEmpty()) return
+        apply { task -> TaskEdit(title = named.takeIf { it != task.title }) }
     }
 
     fun describe(description: String) {
@@ -557,7 +559,7 @@ class TaskDetailPresenter(
      */
     fun decompose(titles: List<String>) {
         val task = state.value.task ?: return
-        val named = titles.map { it.trim() }.filter { it.isNotEmpty() }
+        val named = titles.map { it.asTaskTitle() }.filter { it.isNotEmpty() }
         if (named.isEmpty()) return
         scope.launch { report(TaskListMessage.DECOMPOSE_FAILED) { actions.decompose(task.localId, named) } }
     }
@@ -596,7 +598,7 @@ class TaskDetailPresenter(
 
     fun addSubtask(title: String) {
         val parent = state.value.task ?: return
-        val cleaned = subtaskTitle(title)
+        val cleaned = title.withoutTitleTail()
         if (cleaned.isEmpty()) return
         scope.launch { report { actions.createSubtask(parent.localId, cleaned) } }
     }
@@ -948,10 +950,3 @@ class TaskDetailPresenter(
             }
     }
 }
-
-/**
- * The title a new subtask is written down under: a line typed into a checklist
- * often ends like a sentence, and the spaces and dots it ends with are not part
- * of the name.
- */
-private fun subtaskTitle(typed: String): String = typed.trimEnd { it.isWhitespace() || it == '.' }.trimStart()

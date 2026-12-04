@@ -296,6 +296,17 @@ class TaskDetailPresenterTest {
         }
 
     @Test
+    fun `renaming drops the spaces and stops the title ends with`() =
+        runTest {
+            val presenter = open(task(1, title = "old"))
+
+            presenter.rename("  Buy milk. ")
+            runCurrent()
+
+            assertEquals("Buy milk", actions.edits.single().title)
+        }
+
+    @Test
     fun `each field editor sends one field`() =
         runTest {
             val presenter =
@@ -805,11 +816,11 @@ class TaskDetailPresenterTest {
         }
 
     @Test
-    fun `splitting a task asks for the titles that were typed, trimmed and without the blank lines`() =
+    fun `splitting asks for the titles typed, trimmed, without stops and without blank lines`() =
         runTest {
             val presenter = open(task(1, title = "Draft outline"))
 
-            presenter.decompose(listOf("  Review with team ", "", "   ", "Publish"))
+            presenter.decompose(listOf("  Review with team. ", "", "   ", "Publish..."))
             runCurrent()
 
             assertEquals(listOf("decompose 1 Review with team|Publish"), actions.calls)

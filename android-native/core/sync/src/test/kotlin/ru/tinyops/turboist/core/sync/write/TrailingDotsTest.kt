@@ -27,6 +27,16 @@ class TrailingDotsTest : WriteTest() {
         }
 
     @Test
+    fun `a retitled task loses the dot at the end of its title`() =
+        runTest {
+            val task = tasks.create(TaskDestination.Inbox, NewTask(title = "Buy milk"))
+            tasks.patch(task.entityLocalId, TaskEdit(title = " Buy milk. "))
+
+            assertEquals("Buy milk", assertNotNull(db.tasks().byLocalId(task.entityLocalId)).title)
+            assertEquals("Buy milk", (queuedOps().last() as PatchTaskOp).patch.title)
+        }
+
+    @Test
     fun `dots inside a title and a title made only of dots are kept`() =
         runTest {
             val inner = tasks.create(TaskDestination.Inbox, NewTask(title = "v1.2 release"))

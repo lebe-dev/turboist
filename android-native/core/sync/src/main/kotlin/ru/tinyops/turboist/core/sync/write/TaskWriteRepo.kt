@@ -12,6 +12,7 @@ import ru.tinyops.turboist.core.model.RelationDirection
 import ru.tinyops.turboist.core.model.RelationType
 import ru.tinyops.turboist.core.model.TaskStatus
 import ru.tinyops.turboist.core.model.WireTime
+import ru.tinyops.turboist.core.model.asTaskTitle
 import ru.tinyops.turboist.core.model.view.relationEnds
 import ru.tinyops.turboist.core.model.view.wouldCloseBlockingCycle
 import ru.tinyops.turboist.core.network.Clearable
@@ -106,7 +107,7 @@ class TaskWriteRepo(
         newTask: NewTask,
     ): QueuedWrite =
         writer.transaction {
-            val task = newTask.copy(title = withoutTrailingDots(newTask.title))
+            val task = newTask.copy(title = newTask.title.asTaskTitle())
             val at = writer.now()
             val placement = placementFor(destination)
             // A project standing in the daily plan fixes the priority of the work
@@ -178,6 +179,7 @@ class TaskWriteRepo(
         writer.transaction {
             val at = writer.now()
             val row = requireTask(taskLocalId)
+            val title = edit.title?.asTaskTitle()
             // Parking a task through an edit clears its day exactly as [plan]
             // does, unless the same edit names a day of its own: a parked task
             // left scheduled would keep surfacing in the day views.
@@ -193,7 +195,7 @@ class TaskWriteRepo(
             // expects, so refusing here would be stricter than the server.
             val edited =
                 row.copy(
-                    title = edit.title ?: row.title,
+                    title = title ?: row.title,
                     description = edit.description ?: row.description,
                     priority = edit.priority ?: row.priority,
                     dueAt = if (parks) null else edit.dueAt.applyTo(row.dueAt),
@@ -256,7 +258,7 @@ class TaskWriteRepo(
                         taskLocalId = taskLocalId,
                         patch =
                             PatchTaskPayload(
-                                title = edit.title,
+                                title = title,
                                 description = edit.description,
                                 priority = edit.priority?.wire,
                                 dueAt = (edit.dueAt as? Clearable.Set)?.let { WireTime.format(it.value) },
@@ -511,7 +513,7 @@ class TaskWriteRepo(
         writer.transaction {
             val at = writer.now()
             val source = requireTask(taskLocalId)
-            val named = titles.map { it.trim() }.filter { it.isNotEmpty() }
+            val named = titles.map { it.asTaskTitle() }.filter { it.isNotEmpty() }
             if (named.isEmpty()) throw WriteRefused.Invalid("nothing to decompose the task into")
             if (db.tasks().subtasksOf(taskLocalId).isNotEmpty()) {
                 throw WriteRefused.Invalid("a task with subtasks cannot be split")
@@ -779,11 +781,12 @@ class TaskWriteRepo(
             if (destination is TaskDestination.Inbox || destination is TaskDestination.SubtaskOf) {
                 throw WriteRefused.Placement("a group belongs to a context, a project or a section")
             }
+            val named = title.asTaskTitle()
             val placement = placementFor(destination)
             val parentLocalId =
                 db.tasks().insert(
                     TaskRow(
-                        title = title,
+                        title = named,
                         description = description,
                         contextLocalId = placement.contextLocalId,
                         projectLocalId = placement.projectLocalId,
@@ -796,7 +799,7 @@ class TaskWriteRepo(
                         updatedAt = at,
                     ),
                 )
-            val parentLabels = rules.labelsForTitle(title, labels, emptyList())
+            val parentLabels = rules.labelsForTitle(named, labels, emptyList())
             db.tasks().setLabels(parentLocalId, parentLabels, at)
             val children = childTaskLocalIds.distinct().filter { it != parentLocalId }
             for (childLocalId in children) {
@@ -820,7 +823,7 @@ class TaskWriteRepo(
                         parentTaskLocalId = parentLocalId,
                         childTaskLocalIds = children,
                         destination = destination,
-                        title = title,
+                        title = named,
                         description = description.ifEmpty { null },
                         priority = priority.wireOrNull(),
                         dayPart = dayPart.wireOrNull(),
@@ -1128,12 +1131,3 @@ private fun Clearable<String>?.applyTo(current: String?): String? =
         Clearable.Clear -> null
         is Clearable.Set -> value
     }
-
-/**
- * Drops the full stops a title is typed with at its end. A title made only of
- * them is kept as typed, since stripping it would leave an untitled task.
- */
-internal fun withoutTrailingDots(title: String): String {
-    val stripped = title.trimEnd { it == '.' || it.isWhitespace() }
-    return stripped.ifEmpty { title }
-}

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ru.tinyops.turboist.core.model.Task
+import ru.tinyops.turboist.core.model.withoutTitleTail
 import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.tasks.TaskListRow
 import java.time.LocalDate
@@ -245,9 +246,9 @@ private fun AddSubtaskField(
     }
 
     val submit = {
-        val trimmed = title.trim()
-        if (trimmed.isNotEmpty()) {
-            onAdd(trimmed)
+        val named = title.withoutTitleTail()
+        if (named.isNotEmpty()) {
+            onAdd(named)
             title = ""
             // Revealed again as soon as the row above lands, without waiting for
             // the list to settle: a run of subtasks must not walk off screen.

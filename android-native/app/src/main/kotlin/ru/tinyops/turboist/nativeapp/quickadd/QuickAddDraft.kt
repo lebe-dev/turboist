@@ -2,6 +2,7 @@ package ru.tinyops.turboist.nativeapp.quickadd
 
 import ru.tinyops.turboist.core.model.DayPart
 import ru.tinyops.turboist.core.model.Priority
+import ru.tinyops.turboist.core.model.withoutTitleTail
 import ru.tinyops.turboist.core.sync.write.NewTask
 import ru.tinyops.turboist.core.sync.write.TaskDestination
 import java.time.LocalDate
@@ -23,14 +24,6 @@ data class QuickAddRequest(
     /** True when the sheet is opened from the Today screen, which then leads with its projects. */
     val todayProjects: Boolean = false,
 )
-
-/**
- * A title line with the dots and spaces at its end taken off.
- *
- * A sentence's full stop is not part of a task's name, and neither is the space
- * a keyboard leaves behind a suggestion.
- */
-fun String.withoutTitleTail(): String = trim().trimEnd { it == '.' || it.isWhitespace() }
 
 /**
  * What the user has typed so far.

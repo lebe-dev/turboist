@@ -8,6 +8,7 @@ import ru.tinyops.turboist.core.database.entity.TaskTemplateSubtaskRow
 import ru.tinyops.turboist.core.database.sync.ReplicaEntityKind
 import ru.tinyops.turboist.core.model.DayPart
 import ru.tinyops.turboist.core.model.Priority
+import ru.tinyops.turboist.core.model.asTaskTitle
 
 /** One line of a template's checklist. */
 data class TemplateSubtaskDraft(
@@ -146,10 +147,11 @@ class TemplateWriteRepo(
             val project =
                 db.projects().byLocalId(projectLocalId)
                     ?: throw WriteRefused.RowMissing("project", projectLocalId)
+            val name = template.name.asTaskTitle()
             val rootLocalId =
                 db.tasks().insert(
                     TaskRow(
-                        title = template.name,
+                        title = name,
                         description = template.description,
                         contextLocalId = project.contextLocalId,
                         projectLocalId = project.localId,
@@ -159,13 +161,14 @@ class TemplateWriteRepo(
                         updatedAt = at,
                     ),
                 )
-            applyLabels(rootLocalId, template.name, db.taskTemplates().labelLocalIds(templateLocalId), at)
+            applyLabels(rootLocalId, name, db.taskTemplates().labelLocalIds(templateLocalId), at)
             val subtaskLocalIds =
                 db.taskTemplates().subtasksOf(templateLocalId).map { line ->
+                    val title = line.title.asTaskTitle()
                     val localId =
                         db.tasks().insert(
                             TaskRow(
-                                title = line.title,
+                                title = title,
                                 description = line.description,
                                 contextLocalId = project.contextLocalId,
                                 projectLocalId = project.localId,
@@ -176,7 +179,7 @@ class TemplateWriteRepo(
                                 updatedAt = at,
                             ),
                         )
-                    applyLabels(localId, line.title, db.taskTemplates().subtaskLabelLocalIds(line.localId), at)
+                    applyLabels(localId, title, db.taskTemplates().subtaskLabelLocalIds(line.localId), at)
                     localId
                 }
             val opId =

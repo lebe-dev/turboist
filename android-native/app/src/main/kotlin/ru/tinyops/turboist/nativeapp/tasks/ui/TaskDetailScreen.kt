@@ -104,6 +104,7 @@ import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.core.model.TaskStatus
+import ru.tinyops.turboist.core.model.asTaskTitle
 import ru.tinyops.turboist.core.model.view.TaskRelationGroup
 import ru.tinyops.turboist.core.sync.write.TaskDestination
 import ru.tinyops.turboist.nativeapp.R
@@ -860,7 +861,11 @@ private fun TitleField(
                 },
             textDecoration = if (strikeThrough) TextDecoration.LineThrough else null,
         )
-    val commit = { onCommit(text.replace('\n', ' ').trim()) }
+    val commit = {
+        val named = text.replace('\n', ' ').asTaskTitle()
+        text = named
+        onCommit(named)
+    }
 
     BasicTextField(
         value = text,

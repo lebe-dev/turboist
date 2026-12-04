@@ -16,6 +16,7 @@ import ru.tinyops.turboist.core.model.Label
 import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.Project
 import ru.tinyops.turboist.core.model.TaskTemplate
+import ru.tinyops.turboist.core.model.asTaskTitle
 import ru.tinyops.turboist.core.model.diagnostics.Faults
 import ru.tinyops.turboist.core.sync.write.TemplateDraft
 import ru.tinyops.turboist.core.sync.write.TemplateSubtaskDraft
@@ -71,14 +72,14 @@ data class TemplateEditor(
     /** What the editor would save, with blank lines dropped as the server drops them. */
     fun asDraft(): TemplateDraft =
         TemplateDraft(
-            name = name.trim(),
+            name = name.asTaskTitle(),
             description = description.trim(),
             priority = priority,
             dayPart = dayPart,
             labelLocalIds = labelLocalIds,
             subtasks =
                 lines.mapNotNull { line ->
-                    line.title.trim().takeIf { it.isNotEmpty() }?.let { line.copy(title = it) }
+                    line.title.asTaskTitle().takeIf { it.isNotEmpty() }?.let { line.copy(title = it) }
                 },
         )
 }
