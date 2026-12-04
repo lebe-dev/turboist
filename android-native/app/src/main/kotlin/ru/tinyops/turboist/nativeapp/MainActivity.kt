@@ -12,7 +12,9 @@ import ru.tinyops.turboist.nativeapp.navigation.taskLinkServerId
 import ru.tinyops.turboist.nativeapp.quickadd.QuickAddRequests
 import ru.tinyops.turboist.nativeapp.quickadd.quickAddRequest
 import ru.tinyops.turboist.nativeapp.shell.TurboistRoot
+import ru.tinyops.turboist.nativeapp.updates.UpdateCoordinator
 import javax.inject.Inject
+import javax.inject.Provider
 
 /**
  * The single activity the app runs in. Navigation happens inside Compose, so
@@ -47,6 +49,17 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var pendingTaskLinks: PendingTaskLinks
 
+    /**
+     * The check that runs when the app comes back to the front.
+     *
+     * Asked for through a provider so a store build never builds it and a build
+     * that can update builds it only when the user has been given the app. The
+     * coordinator itself refuses the check unless automatic checks are on and
+     * the last one is old enough, so a resume that costs nothing costs nothing.
+     */
+    @Inject
+    lateinit var updates: Provider<UpdateCoordinator>
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -68,5 +81,12 @@ class MainActivity : ComponentActivity() {
         intent.quickAddRequest()?.let(quickAddRequests::offer)
         intent.taskLinkServerId()?.let(pendingTaskLinks::offer)
         newIntents.tryEmit(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Coming back from the background is the moment a check is worth its
+        // request; the coordinator reads the automatic switch and the throttle.
+        if (BuildConfig.SELF_UPDATE_ENABLED) updates.get().checkOnResume()
     }
 }
