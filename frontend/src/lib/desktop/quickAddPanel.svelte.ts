@@ -13,6 +13,7 @@ import {
 	type ClipboardPayload
 } from './quickAddPanel';
 import { createLinkPreviewScheduler, requestedPreviewUrl } from './linkPreview';
+import { setQuickAddDraftPending } from './quickAddDraftMarker';
 import type { SharedDraftRecord } from './shareInbox';
 
 export type PanelNotice =
@@ -81,6 +82,15 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 	let shareQueue = $state<SharedDraftRecord[]>([]);
 	// The share envelope the visible draft came from, if any.
 	let activeShareId = $state<string | null>(null);
+
+	// Hiding the panel keeps the draft in memory, so the main window cannot see
+	// it. The shared marker is the only cross-window signal that a restart would
+	// discard unsaved text; a root keeps this factory usable without a component.
+	$effect.root(() => {
+		$effect(() => {
+			setQuickAddDraftPending(hasDraftContent(draft));
+		});
+	});
 
 	/**
 	 * Preview fills only untouched fields and only while the draft still shows

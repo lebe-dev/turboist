@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { tick } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '$lib/api/client';
 import { ApiError } from '$lib/api/errors';
 import { createOfflineBridge, statusStore } from '$lib/offline';
@@ -16,6 +17,7 @@ import {
 	type ClipboardPayload
 } from './quickAddPanel';
 import { createQuickAddPanel } from './quickAddPanel.svelte';
+import { QUICK_ADD_DRAFT_KEY } from './updater.svelte';
 
 const INSTANCE = 'https://todo.example.com';
 const CONTEXT: OfflineContext = { instance: INSTANCE, userId: 7 };
@@ -119,9 +121,7 @@ describe('planPaste', () => {
 
 describe('createQuickAddPanel', () => {
 	function panelWith(payload: ClipboardPayload | (() => Promise<ClipboardPayload>)) {
-		const readClipboard = vi.fn(
-			typeof payload === 'function' ? payload : async () => payload
-		);
+		const readClipboard = vi.fn(typeof payload === 'function' ? payload : async () => payload);
 		const save = vi.fn(async () => ({ count: 1, queued: false }));
 		const hide = vi.fn(async () => {});
 		const panel = createQuickAddPanel({ readClipboard, save, hide });
@@ -448,4 +448,118 @@ it('submits every title line as a child of the chosen task', async () => {
 		'/api/v1/tasks/19/subtasks',
 		'/api/v1/tasks/19/subtasks'
 	]);
+});
+
+describe('quick-add draft marker', () => {
+	function storageMock(): Storage {
+		const data = new Map<string, string>();
+		return {
+			get length() {
+				return data.size;
+			},
+			clear: () => data.clear(),
+			getItem: (key: string) => data.get(key) ?? null,
+			key: (index: number) => [...data.keys()][index] ?? null,
+			removeItem: (key: string) => void data.delete(key),
+			setItem: (key: string, value: string) => void data.set(key, value)
+		};
+	}
+
+	function panelWith(
+		save = vi.fn(async () => ({ count: 1, queued: false }))
+	): ReturnType<typeof createQuickAddPanel> {
+		return createQuickAddPanel({
+			readClipboard: async () => ({ kind: 'empty' }),
+			save,
+			hide: async () => {}
+		});
+	}
+
+	beforeEach(() => {
+		vi.stubGlobal('localStorage', storageMock());
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('publishes the marker while the draft has content', async () => {
+		const panel = panelWith();
+
+		panel.setTitle('Draft title');
+		await tick();
+		expect(localStorage.getItem(QUICK_ADD_DRAFT_KEY)).toBe('1');
+
+		panel.setTitle('   ');
+		await tick();
+		expect(localStorage.getItem(QUICK_ADD_DRAFT_KEY)).toBeNull();
+
+		panel.setDescription('Draft description');
+		await tick();
+		expect(localStorage.getItem(QUICK_ADD_DRAFT_KEY)).toBe('1');
+	});
+
+	it('clears the marker after a successful save', async () => {
+		const panel = panelWith();
+
+		panel.setTitle('Draft title');
+		await tick();
+		expect(localStorage.getItem(QUICK_ADD_DRAFT_KEY)).toBe('1');
+
+		await panel.submit();
+		await tick();
+		expect(localStorage.getItem(QUICK_ADD_DRAFT_KEY)).toBeNull();
+	});
+
+	it('clears the marker when the draft is reset', async () => {
+		const panel = panelWith();
+
+		panel.setTitle('Draft title');
+		await tick();
+
+		panel.reset();
+		await tick();
+		expect(localStorage.getItem(QUICK_ADD_DRAFT_KEY)).toBeNull();
+	});
+
+	it('keeps the marker when only the panel notice changes', async () => {
+		const panel = panelWith();
+
+		panel.setTitle('Draft title');
+		await tick();
+
+		panel.keepDraft();
+		await tick();
+		expect(localStorage.getItem(QUICK_ADD_DRAFT_KEY)).toBe('1');
+	});
+
+	it('works when storage is unavailable', async () => {
+		vi.stubGlobal('localStorage', undefined);
+		const panel = panelWith();
+
+		panel.setTitle('Draft title');
+		await tick();
+		panel.reset();
+		await tick();
+		expect(panel.draft.title).toBe('');
+	});
+
+	it('works when storage throws', async () => {
+		vi.stubGlobal('localStorage', {
+			getItem: () => {
+				throw new Error('storage denied');
+			},
+			setItem: () => {
+				throw new Error('storage denied');
+			},
+			removeItem: () => {
+				throw new Error('storage denied');
+			}
+		});
+		const panel = panelWith();
+
+		panel.setTitle('Draft title');
+		await tick();
+		expect(() => panel.reset()).not.toThrow();
+	});
 });

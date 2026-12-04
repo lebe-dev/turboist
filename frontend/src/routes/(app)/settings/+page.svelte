@@ -20,6 +20,7 @@
 	import TemplatesSection from '$lib/components/settings/TemplatesSection.svelte';
 	import TwoFactorSection from '$lib/components/settings/TwoFactorSection.svelte';
 	import DesktopShortcutsSection from '$lib/components/settings/DesktopShortcutsSection.svelte';
+	import DesktopUpdatesSection from '$lib/components/settings/DesktopUpdatesSection.svelte';
 	import { isDesktopPlatform } from '$lib/native/platform';
 	import PasskeysSection from '$lib/components/settings/PasskeysSection.svelte';
 	import { Switch } from '$lib/components/ui/switch';
@@ -448,6 +449,10 @@
 					{$t('legal.privacy.title')}
 				</a>
 			</section>
+
+			{#if desktop}
+				<DesktopUpdatesSection />
+			{/if}
 
 			<section class="flex items-center justify-between rounded-lg border border-border bg-card px-5 py-4 shadow-sm">
 				<div class="flex flex-col gap-0.5">
