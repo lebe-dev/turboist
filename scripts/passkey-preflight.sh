@@ -126,7 +126,7 @@ check("content-type: application/json" in headers,
       "/.well-known/assetlinks.json is not served as application/json")
 assetlinks = load(f"{out}/assetlinks.json")
 packages = {t.get("target", {}).get("package_name") for t in assetlinks}
-name = "ru.tinyops.turboist.native"
+name = "ru.tinyops.android.turboist"
 check(name in packages, f"the association file does not name {name}")
 for target in assetlinks:
     check(bool(target.get("target", {}).get("sha256_cert_fingerprints")),

@@ -18,8 +18,8 @@
         android:shortcutLongLabel="@string/dialog_quickAdd_title"
         android:shortcutShortLabel="@string/task_addTask">
         <intent
-            android:action="ru.tinyops.turboist.native.action.QUICK_ADD"
+            android:action="ru.tinyops.android.turboist.action.QUICK_ADD"
             android:targetClass="ru.tinyops.turboist.nativeapp.MainActivity"
-            android:targetPackage="ru.tinyops.turboist.native" />
+            android:targetPackage="ru.tinyops.android.turboist" />
     </shortcut>
 </shortcuts>

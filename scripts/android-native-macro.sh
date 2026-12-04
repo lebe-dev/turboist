@@ -25,7 +25,7 @@ esac
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/android-native/build/macro"
-TARGET_APP="ru.tinyops.turboist.native.benchmark"
+TARGET_APP="ru.tinyops.android.turboist.benchmark"
 rm -rf "$OUT"
 mkdir -p "$OUT"
 

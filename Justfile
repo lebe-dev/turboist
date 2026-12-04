@@ -518,10 +518,10 @@ android-native-run:
     # every launch run through the interpreter. Compile all of it now instead: a
     # few seconds here buys a build that is smooth from its first frame.
     echo "==> compiling the app ahead of time"
-    "$ADB" -s "$DEVICE" shell cmd package compile -m speed -f ru.tinyops.turboist.native >/dev/null \
+    "$ADB" -s "$DEVICE" shell cmd package compile -m speed -f ru.tinyops.android.turboist >/dev/null \
         || echo "note: ahead-of-time compilation failed; the first scrolls may stutter" >&2
     echo "==> launching"
-    "$ADB" -s "$DEVICE" shell am start -n ru.tinyops.turboist.native/ru.tinyops.turboist.nativeapp.MainActivity
+    "$ADB" -s "$DEVICE" shell am start -n ru.tinyops.android.turboist/ru.tinyops.turboist.nativeapp.MainActivity
 
 # `android-native-run` builds, installs and starts the app in one go, which is
 # what you want while writing code. This one only puts a build on a phone: it
@@ -654,7 +654,7 @@ android-native-deploy variant="debug":
                 echo "The app already on this device was signed with a different key, so it cannot" >&2
                 echo "be replaced in place. Uninstalling first WIPES its local copy of the workspace," >&2
                 echo "anything queued but not yet sent, and the sign-in:" >&2
-                echo "  adb -s $DEVICE uninstall ru.tinyops.turboist.native" >&2
+                echo "  adb -s $DEVICE uninstall ru.tinyops.android.turboist" >&2
                 ;;
         esac
         exit 1
@@ -665,7 +665,7 @@ android-native-deploy variant="debug":
     # every launch run through the interpreter. Compile all of it now instead: a
     # few seconds here buys a build that is smooth from its first frame.
     echo "==> compiling the app ahead of time"
-    "$ADB" -s "$DEVICE" shell cmd package compile -m speed -f ru.tinyops.turboist.native >/dev/null \
+    "$ADB" -s "$DEVICE" shell cmd package compile -m speed -f ru.tinyops.android.turboist >/dev/null \
         || echo "note: ahead-of-time compilation failed; the first scrolls may stutter" >&2
 
     echo "==> done"
@@ -801,8 +801,8 @@ android-native-e2e:
     "$ADB" -s "$DEVICE" reverse "tcp:$PORT" "tcp:$PORT" >/dev/null
 
     echo "==> reinstalling the app so the run starts from a fresh install"
-    "$ADB" -s "$DEVICE" uninstall ru.tinyops.turboist.native >/dev/null 2>&1 || true
-    "$ADB" -s "$DEVICE" uninstall ru.tinyops.turboist.native.test >/dev/null 2>&1 || true
+    "$ADB" -s "$DEVICE" uninstall ru.tinyops.android.turboist >/dev/null 2>&1 || true
+    "$ADB" -s "$DEVICE" uninstall ru.tinyops.android.turboist.test >/dev/null 2>&1 || true
     "$ADB" -s "$DEVICE" logcat -c >/dev/null 2>&1 || true
 
     echo "==> running the on-device suite"

@@ -21,7 +21,7 @@ answers `linked: true` for the same file, which is what makes the failure look
 like a fingerprint problem. `handle_all_urls` changes nothing about link
 handling here: this app claims no verified web links.
 
-The Android package is `ru.tinyops.turboist.native`. The entry is keyed by package
+The Android package is `ru.tinyops.android.turboist`. The entry is keyed by package
 name, so an app missing from this file gets the passkey sheet and then a failure,
 however correct its fingerprint is. A deployment that predates the native client
 may still name `ru.tinyops.turboist` — the Capacitor app that no longer exists —

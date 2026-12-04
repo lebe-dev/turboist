@@ -94,7 +94,7 @@ fun quickAddRequest(shared: SharedText): QuickAddRequest {
  * Its own action rather than the app's plain launch intent, so opening the app
  * and asking it to capture something are told apart without inspecting extras.
  */
-const val ACTION_QUICK_ADD: String = "ru.tinyops.turboist.native.action.QUICK_ADD"
+const val ACTION_QUICK_ADD: String = "ru.tinyops.android.turboist.action.QUICK_ADD"
 
 /**
  * What this intent is asking to capture, or `null` when it is asking for

@@ -69,7 +69,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "ru.tinyops.turboist.native"
+        applicationId = "ru.tinyops.android.turboist"
         minSdk = 28
         targetSdk = 36
         versionCode = AppVersion.versionCode(versionNameFromRepo)

@@ -15,7 +15,7 @@ import kotlin.test.assertSame
  * the user has been to the settings screen.
  */
 class ApkInstallerTest {
-    private val apk = File("/data/user/0/ru.tinyops.turboist.native/cache/updates/turboist-1.22.0.apk")
+    private val apk = File("/data/user/0/ru.tinyops.android.turboist/cache/updates/turboist-1.22.0.apk")
 
     @Test
     fun `without the permission the handoff is the settings screen`() {

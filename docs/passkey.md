@@ -114,7 +114,7 @@ just as well.
 `delegate_permission/common.handle_all_urls` (Google still requires both, even
 though only the first is about passkeys), plus the SHA-256 fingerprint of the
 certificate that signed the **installed** APK, under the package
-`ru.tinyops.turboist.native`. An app that is not named here gets the passkey
+`ru.tinyops.android.turboist`. An app that is not named here gets the passkey
 sheet and then a failure, however correct its fingerprint is.
 
 ```json
@@ -126,7 +126,7 @@ sheet and then a failure, however correct its fingerprint is.
     ],
     "target": {
       "namespace": "android_app",
-      "package_name": "ru.tinyops.turboist.native",
+      "package_name": "ru.tinyops.android.turboist",
       "sha256_cert_fingerprints": ["91:99:F3:…"]
     }
   }
@@ -293,7 +293,7 @@ keytool -list -v -alias androiddebugkey -keystore ~/.android/debug.keystore \
 curl -sG https://digitalassetlinks.googleapis.com/v1/assetlinks:check \
     --data-urlencode source.web.site=https://todo.example.com \
     --data-urlencode relation=delegate_permission/common.get_login_creds \
-    --data-urlencode target.android_app.package_name=ru.tinyops.turboist.native \
+    --data-urlencode target.android_app.package_name=ru.tinyops.android.turboist \
     --data-urlencode "target.android_app.certificate.sha256_fingerprint=91:99:F3:…"
 ```
 
