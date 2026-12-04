@@ -1,19 +1,34 @@
 package ru.tinyops.turboist.nativeapp.updates
 
+import android.content.Intent
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import ru.tinyops.turboist.nativeapp.di.SelfUpdateEnabled
+import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -27,6 +42,9 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class UpdateCoordinatorTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
     private val update =
         UpdateRelease(
             version = SemVer.parseOrNull("1.22.0")!!,
@@ -236,26 +254,127 @@ class UpdateCoordinatorTest {
             assertNull(fixture.preferences.read().skippedVersion)
         }
 
+    @Test
+    fun `an install downloads, verifies and hands the file to the installer`() =
+        runBlocking<Unit> {
+            val server = MockWebServer().apply { start() }
+            val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+            try {
+                server.serve("the apk")
+                val fixture = Fixture(scope)
+                val release = releaseOn(server)
+
+                fixture.coordinator.downloadAndInstall(release)
+
+                val ready =
+                    assertIs<UpdateInstallState.ReadyToInstall>(
+                        withTimeout(TEST_TIMEOUT_MILLIS) {
+                            fixture.coordinator.install.first { it is UpdateInstallState.ReadyToInstall }
+                        },
+                    )
+                assertEquals(release.version, ready.version)
+                assertSame(fixture.platform.installIntent, ready.installIntent)
+                assertEquals("turboist-1.22.0.apk", fixture.platform.installedFile?.name)
+            } finally {
+                scope.cancel()
+                server.close()
+            }
+        }
+
+    @Test
+    fun `a missing install permission is reported and retried`() =
+        runBlocking<Unit> {
+            val server = MockWebServer().apply { start() }
+            val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+            try {
+                server.serve("the apk")
+                val fixture = Fixture(scope, permitted = false)
+                val release = releaseOn(server)
+                fixture.coordinator.downloadAndInstall(release)
+
+                val needs =
+                    assertIs<UpdateInstallState.NeedsPermission>(
+                        withTimeout(TEST_TIMEOUT_MILLIS) {
+                            fixture.coordinator.install.first { it is UpdateInstallState.NeedsPermission }
+                        },
+                    )
+                assertSame(fixture.platform.settingsIntent, needs.settingsIntent)
+
+                fixture.platform.permitted = true
+                fixture.coordinator.downloadAndInstall(release)
+
+                val ready = assertIs<UpdateInstallState.ReadyToInstall>(fixture.coordinator.install.value)
+                assertSame(fixture.platform.installIntent, ready.installIntent)
+                assertEquals("turboist-1.22.0.apk", fixture.platform.installedFile?.name)
+            } finally {
+                scope.cancel()
+                server.close()
+            }
+        }
+
+    private fun releaseOn(server: MockWebServer): UpdateRelease =
+        update.copy(
+            apkUrl = server.url("/turboist-1.22.0.apk").toString(),
+            checksumUrl = server.url("/turboist-1.22.0.apk.sha256").toString(),
+        )
+
+    private fun MockWebServer.serve(body: String) {
+        val digest =
+            MessageDigest
+                .getInstance("SHA-256")
+                .digest(body.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        enqueue(MockResponse.Builder().code(200).body("$digest  turboist-1.22.0.apk\n").build())
+        enqueue(MockResponse.Builder().code(200).body(body).build())
+    }
+
     private inner class Fixture(
         scope: CoroutineScope,
         enabled: Boolean = true,
         initial: UpdateSettings = UpdateSettings(),
         answer: ReleaseLookup = ReleaseLookup.UpToDate(etag = null),
+        permitted: Boolean = true,
     ) {
         val preferences = InMemoryPreferences(initial)
         val source = FakeSource(answer)
         val schedule = FakeSchedule()
         val foreground = MutableStateFlow(false)
+        val platform = FakeInstallPlatform(permitted)
         val coordinator =
             UpdateCoordinator(
                 source = source,
                 preferences = preferences,
                 schedule = schedule,
                 selfUpdateAllowed = SelfUpdateEnabled(enabled),
+                downloader =
+                    ApkDownloader(
+                        http = OkHttpClient(),
+                        directory = File(folder.root, "updates"),
+                        userAgent = "Turboist/test",
+                        httpsOnly = false,
+                    ),
+                installer = ApkInstaller(platform),
                 currentVersion = SemVer.parseOrNull("1.21.0")!!,
                 foreground = foreground,
                 scope = scope,
             )
+    }
+
+    private class FakeInstallPlatform(
+        var permitted: Boolean,
+    ) : InstallPlatform {
+        val settingsIntent = Intent()
+        val installIntent = Intent()
+        var installedFile: File? = null
+
+        override fun canRequestPackageInstalls(): Boolean = permitted
+
+        override fun unknownSourcesSettingsIntent(): Intent = settingsIntent
+
+        override fun installIntent(apk: File): Intent {
+            installedFile = apk
+            return installIntent
+        }
     }
 
     private class InMemoryPreferences(
@@ -320,5 +439,9 @@ class UpdateCoordinatorTest {
             scheduled = false
             stopped += 1
         }
+    }
+
+    private companion object {
+        const val TEST_TIMEOUT_MILLIS = 10_000L
     }
 }

@@ -1,5 +1,6 @@
 package ru.tinyops.turboist.nativeapp.updates
 
+import android.content.Intent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,8 +16,10 @@ import kotlinx.coroutines.sync.withLock
 import ru.tinyops.turboist.nativeapp.di.ApplicationScope
 import ru.tinyops.turboist.nativeapp.di.ForegroundState
 import ru.tinyops.turboist.nativeapp.di.SelfUpdateEnabled
+import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -48,17 +51,61 @@ sealed interface UpdateCheckState {
 }
 
 /**
- * The one thing that checks for updates.
+ * Where downloading and handing a release to the installer is right now.
+ *
+ * The states are the whole of what the screen shows after the user taps install:
+ * how far the download has got, that the digest is being checked, that Android
+ * needs a permission first, that the package installer can be opened, or that
+ * nothing installable came out of the attempt.
+ */
+sealed interface UpdateInstallState {
+    /** Nothing has been downloaded in this process. */
+    data object Idle : UpdateInstallState
+
+    /** The APK is arriving; [totalBytes] is null when the server did not say how large it is. */
+    data class Downloading(
+        val version: SemVer,
+        val downloadedBytes: Long,
+        val totalBytes: Long?,
+    ) : UpdateInstallState
+
+    /** The APK has arrived and its SHA-256 is being checked. */
+    data class Verifying(
+        val version: SemVer,
+    ) : UpdateInstallState
+
+    /** The APK is verified, but Android needs the user to allow installs from this app first. */
+    data class NeedsPermission(
+        val version: SemVer,
+        val settingsIntent: Intent,
+    ) : UpdateInstallState
+
+    /** The APK is verified and the system package installer can be opened. */
+    data class ReadyToInstall(
+        val version: SemVer,
+        val installIntent: Intent,
+    ) : UpdateInstallState
+
+    /** The download or the handoff produced nothing installable. */
+    data class Failed(
+        val failure: UpdateDownloadFailure,
+    ) : UpdateInstallState
+}
+
+/**
+ * The one thing that checks for updates and installs one.
  *
  * It owns the two switches as they are written, the repeating background job,
- * the check run when the app comes to the front, and the state the screen
- * renders. Keeping all of that in one place is what makes the promise that no
- * request leaves the device unless the user allowed it checkable: the same
- * object that reads the switches is the one that makes the request.
+ * the check run when the app comes to the front, the download the user asked
+ * for, and the state the screen renders. Keeping all of that in one place is
+ * what makes the promise that no request leaves the device unless the user
+ * allowed it checkable: the same object that reads the switches is the one that
+ * makes the request.
  *
- * Nothing is scheduled and no request is made by a build that cannot install an
- * APK of its own ([SelfUpdateEnabled]). A manual check is allowed with automatic
- * checks off, because the user asking is not the app deciding.
+ * Nothing is scheduled, no request is made, and no APK is downloaded by a build
+ * that cannot install one of its own ([SelfUpdateEnabled]). A manual check is
+ * allowed with automatic checks off, because the user asking is not the app
+ * deciding.
  */
 @Singleton
 class UpdateCoordinator
@@ -68,6 +115,8 @@ class UpdateCoordinator
         private val preferences: UpdatePreferences,
         private val schedule: UpdateSchedule,
         private val selfUpdateAllowed: SelfUpdateEnabled,
+        private val downloader: ApkDownloader,
+        private val installer: ApkInstaller,
         val currentVersion: SemVer,
         @param:ForegroundState private val foreground: Flow<Boolean>,
         @param:ApplicationScope private val scope: CoroutineScope,
@@ -85,6 +134,24 @@ class UpdateCoordinator
 
         /** What the screen renders and what a background check leaves behind for it. */
         val state: StateFlow<UpdateCheckState> = current.asStateFlow()
+
+        private val installation = UpdateInstallSession(downloader, installer, scope)
+
+        /** The download the user started, and where it got to. */
+        val install: StateFlow<UpdateInstallState> get() = installation.state
+
+        /**
+         * Downloads [release], verifies it and hands it to the package installer.
+         *
+         * The work runs in the background and reports through [install]. Calling
+         * this again with the same release after the user returns from the
+         * permission screen does not download the APK a second time: the verified
+         * copy is still in the cache, so only the permission is read again.
+         */
+        fun downloadAndInstall(release: UpdateRelease) {
+            if (!selfUpdateAllowed.value) return
+            installation.start(release)
+        }
 
         /**
          * Starts following the switches and the app's time in front, once.
@@ -190,7 +257,11 @@ class UpdateCoordinator
                 when (val lookup = source.latestRelease(currentVersion, settings.betaChannel, settings.etag)) {
                     is ReleaseLookup.Available -> {
                         preferences.recordCheck(checkedAt, lookup.etag)
-                        offer(lookup.release, settings)
+                        if (settings.skippedVersion == lookup.release.version.toString()) {
+                            UpdateCheckState.UpToDate
+                        } else {
+                            UpdateCheckState.Available(lookup.release)
+                        }
                     }
                     is ReleaseLookup.UpToDate -> {
                         preferences.recordCheck(checkedAt, lookup.etag)
@@ -209,18 +280,88 @@ class UpdateCoordinator
             return next
         }
 
-        private fun offer(
-            release: UpdateRelease,
-            settings: UpdateSettings,
-        ): UpdateCheckState =
-            if (settings.skippedVersion == release.version.toString()) {
-                UpdateCheckState.UpToDate
-            } else {
-                UpdateCheckState.Available(release)
-            }
-
         private companion object {
             /** How stale the last check has to be before coming to the front runs another. */
             val FOREGROUND_THROTTLE_MILLIS: Long = TimeUnit.HOURS.toMillis(6)
         }
     }
+
+/**
+ * The download and install handoff behind [UpdateCoordinator.install].
+ *
+ * Separate from the check: once a release has been offered the two have nothing
+ * left to tell each other. One download runs at a time, and a verified file is
+ * kept until the permission to install packages is granted.
+ */
+private class UpdateInstallSession(
+    private val downloader: ApkDownloader,
+    private val installer: ApkInstaller,
+    private val scope: CoroutineScope,
+) {
+    private val installState = MutableStateFlow<UpdateInstallState>(UpdateInstallState.Idle)
+    private val downloading = AtomicBoolean(false)
+    private val waiting = AtomicReference<PendingInstall?>(null)
+
+    val state: StateFlow<UpdateInstallState> = installState.asStateFlow()
+
+    /**
+     * Downloads [release], or only re-reads the permission when its verified copy
+     * is already waiting. A call made while a download is running is ignored.
+     */
+    fun start(release: UpdateRelease) {
+        val pending = waiting.get()
+        if (pending != null && pending.version == release.version && pending.file.isFile) {
+            installState.value = handoff(pending)
+            return
+        }
+        if (!downloading.compareAndSet(false, true)) return
+        waiting.set(null)
+        scope.launch {
+            try {
+                follow(downloader.download(release), release.version)
+            } finally {
+                downloading.set(false)
+            }
+        }
+    }
+
+    private suspend fun follow(
+        states: Flow<UpdateDownloadState>,
+        version: SemVer,
+    ) {
+        states.collect { state ->
+            when (state) {
+                is UpdateDownloadState.Downloading ->
+                    installState.value =
+                        UpdateInstallState.Downloading(version, state.downloadedBytes, state.totalBytes)
+                is UpdateDownloadState.Verifying -> installState.value = UpdateInstallState.Verifying(version)
+                is UpdateDownloadState.Verified -> {
+                    val pending = PendingInstall(version, state.file)
+                    waiting.set(pending)
+                    installState.value = handoff(pending)
+                }
+                is UpdateDownloadState.Failed -> installState.value = UpdateInstallState.Failed(state.failure)
+            }
+        }
+    }
+
+    /** What the screen launches for a verified file, given the permission as it is now. */
+    private fun handoff(pending: PendingInstall): UpdateInstallState =
+        try {
+            when (val next = installer.handoff(pending.file)) {
+                is InstallHandoff.NeedsPermission ->
+                    UpdateInstallState.NeedsPermission(pending.version, next.settingsIntent)
+                is InstallHandoff.Ready -> UpdateInstallState.ReadyToInstall(pending.version, next.installIntent)
+            }
+        } catch (_: IllegalArgumentException) {
+            // The provider refuses files outside the paths it shares; without
+            // a readable URI there is nothing the installer could open.
+            UpdateInstallState.Failed(UpdateDownloadFailure.STORAGE)
+        }
+
+    /** A verified APK held for when the install permission arrives. */
+    private data class PendingInstall(
+        val version: SemVer,
+        val file: File,
+    )
+}
