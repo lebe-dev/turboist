@@ -6,6 +6,10 @@
 	import OfflineBanner from '$lib/components/app/OfflineBanner.svelte';
 	import TodayBanner from '$lib/components/app/TodayBanner.svelte';
 	import QuickAddDialog from '$lib/components/task/QuickAddDialog.svelte';
+	import ConfirmDestructiveDialog from '$lib/components/dialog/ConfirmDestructiveDialog.svelte';
+	import { Badge } from '$lib/components/ui/badge';
+	import { Button } from '$lib/components/ui/button';
+	import { Progress } from '$lib/components/ui/progress';
 	import QuickSwitcher from '$lib/components/app/QuickSwitcher.svelte';
 	import SelectionActionBar from '$lib/components/task/SelectionActionBar.svelte';
 	import { taskSelectionStore } from '$lib/stores/taskSelection.svelte';
@@ -50,6 +54,8 @@
 		consumePendingQuickAddPrefill
 	} from '$lib/native/deepLink';
 	import { isCapacitorPlatform, isDesktopPlatform } from '$lib/native/platform';
+	import { openExternalLink } from '$lib/native/externalLinks';
+	import { updaterStore } from '$lib/desktop/updater.svelte';
 	import { getServerUrl, normalizeServerUrl } from '$lib/native/serverUrl';
 	import { recentItemsStore, recentItemsWorkspaceKey } from '$lib/stores/recentItems.svelte';
 	import PullToRefresh from '$lib/components/app/PullToRefresh.svelte';
@@ -60,6 +66,24 @@
 	let { children } = $props();
 
 	const capacitor = isCapacitorPlatform();
+	const desktop = isDesktopPlatform();
+
+	let updateWarningOpen = $state(false);
+
+	const pendingUpdate = $derived(updaterStore.available);
+
+	$effect(() => {
+		if (desktop) void updaterStore.load();
+	});
+
+	function requestUpdateInstall(): void {
+		const work = updaterStore.pendingWork();
+		if (work.draft || work.outbox > 0) {
+			updateWarningOpen = true;
+			return;
+		}
+		void updaterStore.install();
+	}
 
 	const TITLE_KEYS: Record<string, string> = {
 		'/today': 'nav.today',
@@ -872,6 +896,45 @@
 				onMenuClick={() => (mobileSidebarOpen = true)}
 			/>
 			<OfflineBanner />
+			{#if desktop && updaterStore.bannerVisible && page.url.pathname !== '/settings'}
+				<div
+					role="status"
+					class="flex flex-wrap items-center gap-3 border-b border-border bg-muted/40 py-2 pl-3 pr-4 text-sm sm:pl-4 sm:pr-6"
+				>
+					<span class="min-w-0 flex-1">
+						{$t('updates.banner.version', {
+							values: { version: pendingUpdate?.version ?? '' }
+						})}
+					</span>
+					{#if pendingUpdate?.isPrerelease}
+						<Badge variant="secondary">{$t('updates.banner.betaBadge')}</Badge>
+					{/if}
+					{#if pendingUpdate?.releaseUrl}
+						<Button
+							variant="ghost"
+							size="sm"
+							onclick={() => openExternalLink(pendingUpdate?.releaseUrl ?? '')}
+						>
+							{$t('updates.banner.releaseNotes')}
+						</Button>
+					{/if}
+					{#if updaterStore.state === 'downloading'}
+						<span class="flex w-32 items-center gap-2">
+							<Progress value={updaterStore.progressPercent ?? 0} />
+							<span class="text-xs tabular-nums text-muted-foreground">
+								{updaterStore.progressPercent ?? 0}%
+							</span>
+						</span>
+					{:else}
+						<Button size="sm" onclick={requestUpdateInstall} disabled={updaterStore.busy}>
+							{$t('updates.banner.install')}
+						</Button>
+					{/if}
+					<Button variant="ghost" size="sm" onclick={() => void updaterStore.dismiss()}>
+						{$t('updates.banner.dismiss')}
+					</Button>
+				</div>
+			{/if}
 			{#if !page.url.pathname.startsWith('/settings')}
 				<ContextFilterBanner />
 				<CalendarReauthBanner />
@@ -933,6 +996,14 @@
 		bind:open={bulkMoveOpen}
 		count={taskSelectionStore.count}
 		onMove={onBulkMoveSubmit}
+	/>
+	<ConfirmDestructiveDialog
+		bind:open={updateWarningOpen}
+		variant="default"
+		title={$t('updates.banner.install')}
+		description={$t('settings.updates.restartWarning')}
+		confirmLabel={$t('settings.updates.available.installAndRestart')}
+		onConfirm={() => updaterStore.install()}
 	/>
 	<SelectionActionBar
 		onGroup={onGroupRequest}
