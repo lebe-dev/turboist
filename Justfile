@@ -295,6 +295,13 @@ build-ipa: cap-sync-versioned
 # the picker.
 androidDeviceId := env_var_or_default("ANDROID_DEVICE_ID", "")
 
+# Signing credentials for release builds. The keystore path and alias may be
+# overridden from the environment; the two passwords live only in the macOS
+# Keychain under this service and are never read from the repository.
+androidKeystore := env_var_or_default("TURBOIST_ANDROID_KEYSTORE", env_var("HOME") + "/.android-signing/turboist-release.jks")
+androidKeyAlias := env_var_or_default("TURBOIST_ANDROID_KEY_ALIAS", "turboist")
+androidKeychainService := "ru.tinyops.android.turboist.signing"
+
 #
 # `test-android` and `android-lint` are part of `test` and `lint`, so an Android SDK (found via ANDROID_SDK_ROOT/ANDROID_HOME, or a
 # standard install path) and a JDK are needed to run either of those aggregates
@@ -346,39 +353,58 @@ android-native-benchmark:
 # matter: a class the runtime looks up by name and no rule protects is gone from
 # this artifact and from no other.
 #
-# Signing credentials are read from the environment, never from the repository —
-# put them in .env (gitignored) or export them:
-#
-#   TURBOIST_ANDROID_KEYSTORE           path to the upload keystore
-#   TURBOIST_ANDROID_KEYSTORE_PASSWORD  its password
-#   TURBOIST_ANDROID_KEY_ALIAS          the key inside it
-#   TURBOIST_ANDROID_KEY_PASSWORD       that key's password
+# Signing credentials are read from the macOS Keychain, never from the
+# repository. On this machine the passwords are stored once with
+# `just android-native-signing-store`; every recipe that signs reads the same
+# two items afterwards. The keystore path and alias default to the upload key
+# above and can be overridden from the environment.
 #
 # Gradle would happily produce an unsigned bundle without them and the store
-# would reject it at the upload form, so the recipe stops here instead and says
-# which value is missing.
+# would reject it at the upload form, so the recipes stop here instead.
 #
+# Save the upload-key passwords into the macOS Keychain (run once).
+android-native-signing-store:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    KEYSTORE="{{ androidKeystore }}"
+    ALIAS="{{ androidKeyAlias }}"
+    SERVICE="{{ androidKeychainService }}"
+
+    [ -f "$KEYSTORE" ] || {
+        echo "error: keystore not found: $KEYSTORE" >&2
+        exit 1
+    }
+
+    read -rsp "Keystore password: " store_pass
+    echo ""
+    read -rsp "Key password: " key_pass
+    echo ""
+
+    # Refuse to store a password that does not open the keystore, so a typo is
+    # caught here rather than by a signing failure during a release.
+    export store_pass
+    if ! keytool -list -keystore "$KEYSTORE" -storepass:env store_pass -alias "$ALIAS" >/dev/null 2>&1; then
+        unset store_pass key_pass
+        echo "error: that keystore password does not open $KEYSTORE" >&2
+        exit 1
+    fi
+
+    security add-generic-password -U -a "${USER}-store" -s "$SERVICE" -w "$store_pass"
+    security add-generic-password -U -a "${USER}-key" -s "$SERVICE" -w "$key_pass"
+    unset store_pass key_pass
+
+    echo "Saved the Android signing passwords to the macOS Keychain ($SERVICE)."
+
 # Build a signed release bundle of the native Android client for the store.
 android-native-release:
     #!/usr/bin/env bash
     set -euo pipefail
     ROOT="{{ justfile_directory() }}"
 
-    missing=""
-    for name in TURBOIST_ANDROID_KEYSTORE TURBOIST_ANDROID_KEYSTORE_PASSWORD \
-                TURBOIST_ANDROID_KEY_ALIAS TURBOIST_ANDROID_KEY_PASSWORD; do
-        eval "value=\${$name:-}"
-        [ -n "$value" ] || missing="$missing $name"
-    done
-    if [ -n "$missing" ]; then
-        echo "error: the release signing credentials are not set:$missing" >&2
-        echo "  Put them in .env (gitignored) or export them, then re-run." >&2
-        exit 1
-    fi
-    [ -f "$TURBOIST_ANDROID_KEYSTORE" ] || {
-        echo "error: keystore not found: $TURBOIST_ANDROID_KEYSTORE" >&2
-        exit 1
-    }
+    source "$ROOT/scripts/android-release-signing.sh" \
+        "{{ androidKeystore }}" "{{ androidKeyAlias }}" "{{ androidKeychainService }}"
+
+    osascript -e 'display dialog "Sign the Turboist bundle for {{ version }} ({{ gitShortHash }})?" with title "Android Release Signing" buttons {"Cancel", "Sign"} default button "Sign"' >/dev/null
 
     # What the artifact is called is what the bundle declares inside it: the
     # release version with its build suffix dropped, plus the commit. A beta
@@ -412,21 +438,10 @@ android-native-release-apk:
     set -euo pipefail
     ROOT="{{ justfile_directory() }}"
 
-    missing=""
-    for name in TURBOIST_ANDROID_KEYSTORE TURBOIST_ANDROID_KEYSTORE_PASSWORD \
-                TURBOIST_ANDROID_KEY_ALIAS TURBOIST_ANDROID_KEY_PASSWORD; do
-        eval "value=\${$name:-}"
-        [ -n "$value" ] || missing="$missing $name"
-    done
-    if [ -n "$missing" ]; then
-        echo "error: the release signing credentials are not set:$missing" >&2
-        echo "  Put them in .env (gitignored) or export them, then re-run." >&2
-        exit 1
-    fi
-    [ -f "$TURBOIST_ANDROID_KEYSTORE" ] || {
-        echo "error: keystore not found: $TURBOIST_ANDROID_KEYSTORE" >&2
-        exit 1
-    }
+    source "$ROOT/scripts/android-release-signing.sh" \
+        "{{ androidKeystore }}" "{{ androidKeyAlias }}" "{{ androidKeychainService }}"
+
+    osascript -e 'display dialog "Sign the Turboist APK for {{ version }} ({{ gitShortHash }})?" with title "Android Release Signing" buttons {"Cancel", "Sign"} default button "Sign"' >/dev/null
 
     VERSION="{{ version }}"
 
@@ -529,9 +544,9 @@ android-native-run:
 # is the shape a tester should be given and the one `android-native-release`
 # cannot hand to a device — a store bundle is not installable.
 #
-# Pass `release` to install that build. It needs the same TURBOIST_ANDROID_KEYSTORE*
-# values as `android-native-release`, and the recipe insists on them: without
-# them Gradle produces an *unsigned* APK, which the phone refuses at install time
+# Pass `release` to install that build. It reads the same Keychain credentials
+# as `android-native-release`, and the recipe insists on them: without them
+# Gradle produces an *unsigned* APK, which the phone refuses at install time
 # rather than at build time.
 #
 # The SDK is located exactly like `android-native-run` does; the target device is
@@ -547,25 +562,13 @@ android-native-deploy variant="debug":
         *) echo "error: variant must be 'debug' or 'release', not '$VARIANT'" >&2; exit 1 ;;
     esac
 
-    # A release APK that nothing signed cannot be installed, so ask for the
-    # credentials here rather than letting the phone deliver the verdict.
+    # A release APK that nothing signed cannot be installed, so load the
+    # credentials from the Keychain here rather than letting the phone deliver
+    # the verdict.
     if [ "$VARIANT" = "release" ]; then
-        missing=""
-        for name in TURBOIST_ANDROID_KEYSTORE TURBOIST_ANDROID_KEYSTORE_PASSWORD \
-                    TURBOIST_ANDROID_KEY_ALIAS TURBOIST_ANDROID_KEY_PASSWORD; do
-            eval "value=\${$name:-}"
-            [ -n "$value" ] || missing="$missing $name"
-        done
-        if [ -n "$missing" ]; then
-            echo "error: a release build needs the signing credentials:$missing" >&2
-            echo "  Put them in .env (gitignored) or export them, then re-run." >&2
-            echo "  Or install the debug build instead: just android-native-deploy" >&2
-            exit 1
-        fi
-        [ -f "$TURBOIST_ANDROID_KEYSTORE" ] || {
-            echo "error: keystore not found: $TURBOIST_ANDROID_KEYSTORE" >&2
-            exit 1
-        }
+        source "{{ justfile_directory() }}/scripts/android-release-signing.sh" \
+            "{{ androidKeystore }}" "{{ androidKeyAlias }}" "{{ androidKeychainService }}"
+        osascript -e 'display dialog "Install a signed Turboist release on the connected device?" with title "Android Release Signing" buttons {"Cancel", "Install"} default button "Install"' >/dev/null
     fi
 
     # Locate the Android SDK.

@@ -19,12 +19,23 @@ Install the Android SDK and a JDK, then run these commands from the repository r
 
 ## Release
 
-Set `TURBOIST_ANDROID_KEYSTORE`, `TURBOIST_ANDROID_KEYSTORE_PASSWORD`, `TURBOIST_ANDROID_KEY_ALIAS` and `TURBOIST_ANDROID_KEY_PASSWORD` in the environment or `.env`. Then run:
+Signing credentials live in the macOS Keychain, not in the repository. Store them once:
 
 ```sh
-just android-native-release
+just android-native-signing-store
 ```
 
-The command builds a signed release bundle and writes the `.aab` and its matching deobfuscation map to `android-native/build/release/`. Keep the map with its bundle. Upload the bundle and map through Play Console.
+The recipe asks for the keystore and key passwords, checks that the keystore password opens `~/.android-signing/turboist-release.jks`, and saves both items under the `ru.tinyops.android.turboist.signing` service. Override the keystore path or alias with `TURBOIST_ANDROID_KEYSTORE` and `TURBOIST_ANDROID_KEY_ALIAS` if the upload key lives elsewhere.
+
+Then build the artifacts:
+
+```sh
+just android-native-release      # Play bundle
+just android-native-release-apk  # signed APK for GitHub Releases
+```
+
+Both recipes read the passwords from the Keychain, show a confirmation dialog, and export the credentials only for the Gradle process. `android-native-release` writes the `.aab` and its matching deobfuscation map to `android-native/build/release/`; keep the map with its bundle and upload both through Play Console. `android-native-release-apk` writes the APK, its `.sha256` and the map to `dist/android/`.
+
+Play builds are re-signed by Google with the app signing key, while the direct APK keeps the upload key. An install from one channel cannot be updated by the other.
 
 The release is minified. `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` and `SENTRY_PROJECT` enable mapping upload to Sentry; `SENTRY_URL` selects a self-hosted instance.
