@@ -300,9 +300,9 @@ androidDeviceId := env_var_or_default("ANDROID_DEVICE_ID", "")
 # standard install path) and a JDK are needed to run either of those aggregates
 # — and therefore to run `build-image`, which is gated on them.
 
-# Build the native Android client's debug APK.
+# Build the native Android client's debug APK for direct distribution.
 android-native-build:
-    cd android-native && ./gradlew --console=plain :app:assembleDebug
+    cd android-native && ./gradlew --console=plain :app:assembleDirectDebug
 
 # The build-logic tests run first: they pin the rules that turn the repo-root
 # VERSION into the app's versionName and versionCode.
@@ -381,29 +381,73 @@ android-native-release:
     }
 
     # What the artifact is called is what the bundle declares inside it: the
-    # release version with any working suffix dropped, plus the commit. Naming
-    # the file anything else means the answer to "which build is this" depends on
-    # where you read it.
+    # release version with its build suffix dropped, plus the commit. A beta
+    # suffix stays, because it names the release the bundle belongs to.
     STAMPED="{{ version }}"
-    STAMPED="${STAMPED%%-*}"
     STAMPED="${STAMPED%%+*}+{{ gitShortHash }}"
 
     echo "==> building the signed bundle ($STAMPED)"
     cd "$ROOT/android-native"
-    ./gradlew --console=plain :app:bundleRelease -Pturboist.buildStamp={{ gitShortHash }}
+    ./gradlew --console=plain :app:bundlePlayRelease -Pturboist.buildStamp={{ gitShortHash }}
 
     OUT="$ROOT/android-native/build/release"
     mkdir -p "$OUT"
-    cp app/build/outputs/bundle/release/app-release.aab "$OUT/turboist-$STAMPED.aab"
+    cp app/build/outputs/bundle/playRelease/app-playRelease.aab "$OUT/turboist-$STAMPED.aab"
     # The names in a release build are single letters, so a stack trace from the
     # store is unreadable without this file. Keep the one that goes with this
     # exact bundle — a later build produces different names.
-    cp app/build/outputs/mapping/release/mapping.txt "$OUT/turboist-$STAMPED-mapping.txt"
+    cp app/build/outputs/mapping/playRelease/mapping.txt "$OUT/turboist-$STAMPED-mapping.txt"
 
     echo "==> done"
     echo "    bundle:  $OUT/turboist-$STAMPED.aab"
     echo "    mapping: $OUT/turboist-$STAMPED-mapping.txt"
     echo "    upload both to the internal testing track (see docs/android/README.md)"
+
+# The store build cannot install a downloaded APK, so the GitHub Releases
+# artifact is built from the direct flavor. The file name is the release tag,
+# which is how the updater finds the APK and its checksum in the release.
+# Build a signed direct-distribution APK for GitHub Releases.
+android-native-release-apk:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ROOT="{{ justfile_directory() }}"
+
+    missing=""
+    for name in TURBOIST_ANDROID_KEYSTORE TURBOIST_ANDROID_KEYSTORE_PASSWORD \
+                TURBOIST_ANDROID_KEY_ALIAS TURBOIST_ANDROID_KEY_PASSWORD; do
+        eval "value=\${$name:-}"
+        [ -n "$value" ] || missing="$missing $name"
+    done
+    if [ -n "$missing" ]; then
+        echo "error: the release signing credentials are not set:$missing" >&2
+        echo "  Put them in .env (gitignored) or export them, then re-run." >&2
+        exit 1
+    fi
+    [ -f "$TURBOIST_ANDROID_KEYSTORE" ] || {
+        echo "error: keystore not found: $TURBOIST_ANDROID_KEYSTORE" >&2
+        exit 1
+    }
+
+    VERSION="{{ version }}"
+
+    echo "==> building the signed direct APK ($VERSION)"
+    cd "$ROOT/android-native"
+    ./gradlew --console=plain :app:assembleDirectRelease -Pturboist.buildStamp={{ gitShortHash }}
+
+    OUT="$ROOT/dist/android"
+    mkdir -p "$OUT"
+    cp app/build/outputs/apk/direct/release/app-direct-release.apk "$OUT/turboist-$VERSION.apk"
+    # The names in a release build are single letters, so a stack trace from a
+    # phone is unreadable without this file. Keep the one that goes with this
+    # exact APK.
+    cp app/build/outputs/mapping/directRelease/mapping.txt "$OUT/turboist-$VERSION-mapping.txt"
+    (cd "$OUT" && shasum -a 256 "turboist-$VERSION.apk" > "turboist-$VERSION.apk.sha256")
+
+    echo "==> done"
+    echo "    apk:      $OUT/turboist-$VERSION.apk"
+    echo "    checksum: $OUT/turboist-$VERSION.apk.sha256"
+    echo "    mapping:  $OUT/turboist-$VERSION-mapping.txt"
+    echo "    upload all three to the GitHub release tagged $VERSION"
 
 # It starts an instance configured as a relying party, serves the association
 # file from deploy/well-known, and compares both ceremonies with the recordings
@@ -465,8 +509,8 @@ android-native-run:
     fi
     echo "==> building the native client (sdk $SDK)"
     cd android-native
-    ./gradlew --console=plain :app:assembleDebug
-    APK="app/build/outputs/apk/debug/app-debug.apk"
+    ./gradlew --console=plain :app:assembleDirectDebug
+    APK="app/build/outputs/apk/direct/debug/app-direct-debug.apk"
     echo "==> installing $APK on $DEVICE"
     "$ADB" -s "$DEVICE" install -r "$APK"
     # adb installs the APK alone, without the profile Gradle or a store would hand
@@ -586,13 +630,13 @@ android-native-deploy variant="debug":
     echo "==> building the $VARIANT APK (sdk $SDK)"
     cd android-native
     if [ "$VARIANT" = "release" ]; then
-        # Stamped the same way the store bundle is, so a report from a phone names
-        # the exact code that produced what is running on it.
-        ./gradlew --console=plain :app:assembleRelease -Pturboist.buildStamp={{ gitShortHash }}
-        APK="app/build/outputs/apk/release/app-release.apk"
+        # Stamped the same way the GitHub release APK is, so a report from a
+        # phone names the exact code that produced what is running on it.
+        ./gradlew --console=plain :app:assembleDirectRelease -Pturboist.buildStamp={{ gitShortHash }}
+        APK="app/build/outputs/apk/direct/release/app-direct-release.apk"
     else
-        ./gradlew --console=plain :app:assembleDebug
-        APK="app/build/outputs/apk/debug/app-debug.apk"
+        ./gradlew --console=plain :app:assembleDirectDebug
+        APK="app/build/outputs/apk/direct/debug/app-direct-debug.apk"
     fi
     [ -f "$APK" ] || { echo "error: the build produced no APK at $APK" >&2; exit 1; }
 
@@ -764,7 +808,7 @@ android-native-e2e:
     echo "==> running the on-device suite"
     cd "$ROOT/android-native"
     set +e
-    ANDROID_SERIAL="$DEVICE" ./gradlew --console=plain :app:connectedDebugAndroidTest -Pturboist.debuggable=true \
+    ANDROID_SERIAL="$DEVICE" ./gradlew --console=plain :app:connectedDirectDebugAndroidTest -Pturboist.debuggable=true \
         "-Pandroid.testInstrumentationRunnerArguments.turboistAppBaseUrl=http://$APP_HOST:$PORT" \
         "-Pandroid.testInstrumentationRunnerArguments.turboistControlBaseUrl=http://127.0.0.1:$PORT" \
         "-Pandroid.testInstrumentationRunnerArguments.turboistUsername={{ e2eUser }}" \

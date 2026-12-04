@@ -155,14 +155,14 @@ android_native_bundle:
     TURBOIST_ANDROID_KEY_ALIAS: $ANDROID_UPLOAD_KEY_ALIAS
     TURBOIST_ANDROID_KEY_PASSWORD: $ANDROID_UPLOAD_KEY_PASSWORD
   script:
-    - ./gradlew :app:bundleRelease -Pturboist.buildStamp=$CI_COMMIT_SHORT_SHA
+    - ./gradlew :app:bundlePlayRelease -Pturboist.buildStamp=$CI_COMMIT_SHORT_SHA
   artifacts:
     expire_in: 1 month
     paths:
-      - android-native/app/build/outputs/bundle/release/
+      - android-native/app/build/outputs/bundle/playRelease/
       # A release build's names are single letters. Without this file a crash
       # report from a tester is unreadable, and it is only valid for this bundle.
-      - android-native/app/build/outputs/mapping/release/mapping.txt
+      - android-native/app/build/outputs/mapping/playRelease/mapping.txt
 
 # --- Desktop shell (macOS arm64) ---
 #

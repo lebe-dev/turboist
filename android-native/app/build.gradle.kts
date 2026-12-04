@@ -24,7 +24,7 @@ plugins {
 val versionNameFromRepo: String =
     providers.fileContents(rootProject.layout.projectDirectory.file("../VERSION"))
         .asText
-        .map(AppVersion::normalize)
+        .map(AppVersion::versionName)
         .get()
 
 // A build somebody is handed also carries the commit it was made from, so a
@@ -77,6 +77,23 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SENTRY_DSN", buildConfigString(buildMachineValue("SENTRY_ANDROID_DSN")))
         buildConfigField("String", "SENTRY_ENVIRONMENT", buildConfigString(buildMachineValue("SENTRY_ENVIRONMENT")))
+    }
+
+    // Google Play forbids in-app APK self-updates, so the store build must not
+    // carry the permission or the installer that the version handed out on
+    // GitHub Releases needs. Both flavors share the application id and the
+    // signing key, so one can replace the other on a device and keep its data.
+    flavorDimensions += "distribution"
+
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "SELF_UPDATE_ENABLED", "false")
+        }
+        create("direct") {
+            dimension = "distribution"
+            buildConfigField("boolean", "SELF_UPDATE_ENABLED", "true")
+        }
     }
 
     signingConfigs {
