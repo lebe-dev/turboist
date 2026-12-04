@@ -140,56 +140,110 @@ class TemplateWriteRepo(
         projectLocalId: Long,
     ): QueuedWrite =
         writer.transaction {
-            val at = writer.now()
-            val template =
-                db.taskTemplates().byLocalId(templateLocalId)
-                    ?: throw WriteRefused.RowMissing("template", templateLocalId)
             val project =
                 db.projects().byLocalId(projectLocalId)
                     ?: throw WriteRefused.RowMissing("project", projectLocalId)
-            val name = template.name.asTaskTitle()
-            val rootLocalId =
-                db.tasks().insert(
-                    TaskRow(
-                        title = name,
-                        description = template.description,
-                        contextLocalId = project.contextLocalId,
-                        projectLocalId = project.localId,
-                        priority = template.priority,
-                        dayPart = template.dayPart,
-                        createdAt = at,
-                        updatedAt = at,
-                    ),
-                )
-            applyLabels(rootLocalId, name, db.taskTemplates().labelLocalIds(templateLocalId), at)
-            val subtaskLocalIds =
-                db.taskTemplates().subtasksOf(templateLocalId).map { line ->
-                    val title = line.title.asTaskTitle()
-                    val localId =
-                        db.tasks().insert(
-                            TaskRow(
-                                title = title,
-                                description = line.description,
-                                contextLocalId = project.contextLocalId,
-                                projectLocalId = project.localId,
-                                parentLocalId = rootLocalId,
-                                priority = line.priority,
-                                dayPart = line.dayPart,
-                                createdAt = at,
-                                updatedAt = at,
-                            ),
-                        )
-                    applyLabels(localId, title, db.taskTemplates().subtaskLabelLocalIds(line.localId), at)
-                    localId
-                }
-            val opId =
-                writer.enqueue(
-                    InstantiateTemplateOp(templateLocalId, projectLocalId, rootLocalId, subtaskLocalIds),
-                    ReplicaEntityKind.TASK,
-                    rootLocalId,
-                )
-            QueuedWrite(opId, rootLocalId)
+            writeTree(
+                templateLocalId = templateLocalId,
+                projectLocalId = project.localId,
+                contextLocalId = project.contextLocalId,
+                sectionLocalId = null,
+                parentLocalId = null,
+            )
         }
+
+    /**
+     * Turns a template into subtasks of an existing task.
+     *
+     * The root takes the parent's placement, so the tree stays where the parent
+     * is; the parent may live in a context alone, which is why no project is
+     * named here.
+     *
+     * @return the queued write, naming the root task now under the parent.
+     */
+    suspend fun instantiateUnder(
+        templateLocalId: Long,
+        parentLocalId: Long,
+    ): QueuedWrite =
+        writer.transaction {
+            val parent =
+                db.tasks().byLocalId(parentLocalId)
+                    ?: throw WriteRefused.RowMissing("task", parentLocalId)
+            if (parent.inboxId != null) {
+                throw WriteRefused.Invalid("subtasks cannot be placed in inbox")
+            }
+            writeTree(
+                templateLocalId = templateLocalId,
+                projectLocalId = parent.projectLocalId,
+                contextLocalId = parent.contextLocalId,
+                sectionLocalId = parent.sectionLocalId,
+                parentLocalId = parent.localId,
+            )
+        }
+
+    private suspend fun writeTree(
+        templateLocalId: Long,
+        projectLocalId: Long?,
+        contextLocalId: Long?,
+        sectionLocalId: Long?,
+        parentLocalId: Long?,
+    ): QueuedWrite {
+        val at = writer.now()
+        val template =
+            db.taskTemplates().byLocalId(templateLocalId)
+                ?: throw WriteRefused.RowMissing("template", templateLocalId)
+        val name = template.name.asTaskTitle()
+        val rootLocalId =
+            db.tasks().insert(
+                TaskRow(
+                    title = name,
+                    description = template.description,
+                    contextLocalId = contextLocalId,
+                    projectLocalId = projectLocalId,
+                    sectionLocalId = sectionLocalId,
+                    parentLocalId = parentLocalId,
+                    priority = template.priority,
+                    dayPart = template.dayPart,
+                    createdAt = at,
+                    updatedAt = at,
+                ),
+            )
+        applyLabels(rootLocalId, name, db.taskTemplates().labelLocalIds(templateLocalId), at)
+        val subtaskLocalIds =
+            db.taskTemplates().subtasksOf(templateLocalId).map { line ->
+                val title = line.title.asTaskTitle()
+                val localId =
+                    db.tasks().insert(
+                        TaskRow(
+                            title = title,
+                            description = line.description,
+                            contextLocalId = contextLocalId,
+                            projectLocalId = projectLocalId,
+                            sectionLocalId = sectionLocalId,
+                            parentLocalId = rootLocalId,
+                            priority = line.priority,
+                            dayPart = line.dayPart,
+                            createdAt = at,
+                            updatedAt = at,
+                        ),
+                    )
+                applyLabels(localId, title, db.taskTemplates().subtaskLabelLocalIds(line.localId), at)
+                localId
+            }
+        val opId =
+            writer.enqueue(
+                InstantiateTemplateOp(
+                    templateLocalId = templateLocalId,
+                    projectLocalId = projectLocalId,
+                    parentLocalId = parentLocalId,
+                    rootTaskLocalId = rootLocalId,
+                    subtaskLocalIds = subtaskLocalIds,
+                ),
+                ReplicaEntityKind.TASK,
+                rootLocalId,
+            )
+        return QueuedWrite(opId, rootLocalId)
+    }
 
     /**
      * Gives a task made from a template the labels the template names, and the

@@ -19,7 +19,7 @@ class WriteRepoTemplateActions
     constructor(
         private val templates: TemplateWriteRepo,
         private val drafts: TemplateDrafts,
-    ) : TemplateActions, TemplateCapture {
+    ) : TemplateActions, TemplateCapture, TemplateUse {
         override suspend fun create(draft: TemplateDraft) {
             templates.create(draft)
         }
@@ -39,6 +39,11 @@ class WriteRepoTemplateActions
             templateLocalId: Long,
             projectLocalId: Long,
         ): Long = templates.instantiate(templateLocalId, projectLocalId).entityLocalId
+
+        override suspend fun instantiateUnder(
+            templateLocalId: Long,
+            parentLocalId: Long,
+        ): Long = templates.instantiateUnder(templateLocalId, parentLocalId).entityLocalId
 
         override suspend fun draftFromTask(taskLocalId: Long): TemplateDraft = drafts.fromTask(taskLocalId)
 

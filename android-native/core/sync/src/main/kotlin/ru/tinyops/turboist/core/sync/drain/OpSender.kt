@@ -392,7 +392,10 @@ class OpSender(
         val answer =
             templates.instantiate(
                 templateId(op.templateLocalId),
-                InstantiateTemplateRequest(projectId(op.projectLocalId)),
+                InstantiateTemplateRequest(
+                    projectId = op.projectLocalId?.let { projectId(it) },
+                    parentId = op.parentLocalId?.let { taskId(it) },
+                ),
                 key,
             )
         val root = op.rootTaskLocalId ?: return answer.outcome()

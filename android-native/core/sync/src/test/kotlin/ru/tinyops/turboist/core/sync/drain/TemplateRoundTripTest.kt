@@ -71,6 +71,43 @@ class TemplateRoundTripTest : DrainTest() {
         }
 
     @Test
+    fun `a template used on a task drains under that task`() =
+        runReplicaTest {
+            val projectLocalId = givenSyncedProject(serverId = 7)
+            val project = assertNotNull(db.projects().byLocalId(projectLocalId))
+            val parentLocalId = givenSyncedTask(serverId = 31, title = "Release")
+            val parentRow = assertNotNull(db.tasks().byLocalId(parentLocalId))
+            db.tasks().update(
+                parentRow.copy(
+                    inboxId = null,
+                    projectLocalId = projectLocalId,
+                    contextLocalId = project.contextLocalId,
+                ),
+            )
+            scripted.givenProject(id = 7)
+            scripted.givenTask(id = 31, title = "Release")
+            scripted.givenTemplate(id = 5, name = "Sprint", subtaskTitles = listOf("Plan"))
+            val templateLocalId = givenSyncedTemplate(serverId = 5, name = "Sprint", lines = listOf("Plan"))
+
+            val write =
+                withServerUnreachable {
+                    runBlocking { templates().instantiateUnder(templateLocalId, parentLocalId) }
+                }
+            assertEquals(SyncCycleResult.Synced, cycle.runSyncCycle())
+
+            val root = assertNotNull(db.tasks().byLocalId(write.entityLocalId))
+            val rootOnServer = assertNotNull(scripted.tasks().firstOrNull { it.parentId == 31L })
+            assertEquals(rootOnServer.id, root.serverId)
+            assertEquals(31L, rootOnServer.parentId, "the root hangs off the task it was dropped on")
+            assertContentEquals(
+                listOf("Plan"),
+                scripted.tasks().filter { it.parentId == rootOnServer.id }.map { it.title },
+            )
+            assertEquals(3, scripted.tasks().size)
+            assertTrue(queue().isEmpty())
+        }
+
+    @Test
     fun `the tree survives the process that drew it, and drains from the next one`() =
         runReplicaTest {
             val projectLocalId = givenSyncedProject(serverId = 7)

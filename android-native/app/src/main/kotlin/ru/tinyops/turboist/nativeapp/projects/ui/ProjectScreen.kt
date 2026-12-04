@@ -1,5 +1,6 @@
 package ru.tinyops.turboist.nativeapp.projects.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -478,6 +479,7 @@ private fun BoardBody(
     onMoveTask: (Task) -> Unit,
 ) {
     val drag = remember { SubtaskDragState() }
+    BackHandler(enabled = drag.draggedLocalId != null) { drag.reset() }
     val placement = remember { ListPlacement() }
     val listState = rememberLazyListState()
     val dependencies =
@@ -545,7 +547,7 @@ private fun BoardBody(
                 }
             }
         }
-        if (drag.draggedLocalId != null) {
+        if (drag.draggedLocalId != null && !drag.parked) {
             ProjectDragScrollZone(
                 drag = drag,
                 listState = listState,
@@ -599,7 +601,13 @@ private fun BoardTaskRow(
             selectionMode = false,
             selected = false,
             onToggleComplete = { callbacks.onToggleComplete(row.task) },
-            onOpen = { callbacks.onOpenTask(row.task) },
+            onOpen = {
+                if (drag.draggedLocalId != null) {
+                    if (localId == drag.draggedLocalId) drag.reset() else drag.selectTarget(localId)
+                } else {
+                    callbacks.onOpenTask(row.task)
+                }
+            },
             onSelectToggle = { onMoveTask(row.task) },
             // An open row's long press belongs to the drag (see subtaskDragSource),
             // which falls back to asking for a column when the finger does not move;

@@ -894,12 +894,18 @@ data class DeleteTemplateOp(
  * The rows are absent from a write queued by a build that left the whole
  * expansion to the server. Such a write still sends; its tasks simply arrive
  * with the next catch-up instead of being named here.
+ *
+ * [parentLocalId] is set when the template was dropped onto a task rather than
+ * into a project; the root then becomes that task's subtask and takes the
+ * parent's placement, so [projectLocalId] is absent for a parent that lives in a
+ * context alone.
  */
 @Serializable
 @SerialName(OpNames.TEMPLATE_INSTANTIATE)
 data class InstantiateTemplateOp(
     val templateLocalId: Long,
-    val projectLocalId: Long,
+    val projectLocalId: Long? = null,
+    val parentLocalId: Long? = null,
     val rootTaskLocalId: Long? = null,
     val subtaskLocalIds: List<Long> = emptyList(),
 ) : OutboxOp {

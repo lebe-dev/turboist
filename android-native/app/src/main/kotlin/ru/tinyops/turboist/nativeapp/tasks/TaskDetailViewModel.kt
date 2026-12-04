@@ -15,6 +15,8 @@ import ru.tinyops.turboist.nativeapp.labels.RecentLabels
 import ru.tinyops.turboist.nativeapp.labelsuggest.LabelSuggestions
 import ru.tinyops.turboist.nativeapp.sync.SyncScheduler
 import ru.tinyops.turboist.nativeapp.templates.TemplateCapture
+import ru.tinyops.turboist.nativeapp.templates.TemplateRepository
+import ru.tinyops.turboist.nativeapp.templates.TemplateUse
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
@@ -37,6 +39,8 @@ class TaskDetailViewModel
         actions: TaskDetailActions,
         relationSearch: TaskRelationSearch,
         templates: TemplateCapture,
+        templateUse: TemplateUse,
+        templateRepository: TemplateRepository,
         recentLabels: RecentLabels,
         labelSuggestions: LabelSuggestions,
         sync: SyncScheduler,
@@ -71,6 +75,8 @@ class TaskDetailViewModel
                 templates,
                 recentLabels,
                 labelSuggestions,
+                templateUse,
+                templateRepository.observeTemplates(),
             )
 
         /** Where the task can be moved to. Read only while the move sheet is open. */

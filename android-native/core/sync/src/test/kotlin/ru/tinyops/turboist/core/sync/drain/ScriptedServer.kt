@@ -241,8 +241,10 @@ class ScriptedServer(private val now: Long) : Dispatcher() {
     ): Pair<Int, String> {
         val id = path.removePrefix("$TEMPLATES/").removeSuffix("/instantiate").toLongOrNull() ?: return notFound()
         val template = templates[id] ?: return notFound()
-        val projectId = request.body?.utf8().orEmpty().numberField("projectId") ?: return notFound()
-        val root = Task(nextId++, title = template.name, inboxId = null, projectId = projectId)
+        val body = request.body?.utf8().orEmpty()
+        val projectId = body.numberField("projectId") ?: return notFound()
+        val parentId = body.numberField("parentId")
+        val root = Task(nextId++, title = template.name, inboxId = null, projectId = projectId, parentId = parentId)
         tasks[root.id] = root
         val subtasks =
             template.subtaskTitles.map { title ->

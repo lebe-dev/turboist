@@ -4704,6 +4704,10 @@ components:
       type: object
     DtoInstantiateTemplateRequest:
       properties:
+        parentId:
+          type:
+          - "null"
+          - integer
         projectId:
           format: int64
           type: integer

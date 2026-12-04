@@ -14,10 +14,17 @@ export const templates = {
 		return client.fetch(`/api/v1/task-templates/${id}`, { method: 'DELETE' });
 	},
 
-	instantiate(client: ApiClient, id: number, projectId: number): Promise<InstantiateTemplateResult> {
+	instantiate(
+		client: ApiClient,
+		id: number,
+		target: { projectId?: number | null; parentId?: number | null }
+	): Promise<InstantiateTemplateResult> {
 		return client.fetch(`/api/v1/task-templates/${id}/instantiate`, {
 			method: 'POST',
-			body: { projectId }
+			body: {
+				...(target.projectId != null ? { projectId: target.projectId } : {}),
+				...(target.parentId != null ? { parentId: target.parentId } : {})
+			}
 		});
 	}
 };

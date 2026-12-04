@@ -706,6 +706,8 @@
 			"createTemplate": "Создать шаблон",
 			"createTemplateSuccess": "Шаблон создан",
 			"createTemplateFailed": "Не удалось создать шаблон",
+			"useTemplate": "Добавить из шаблона",
+			"useTemplateFailed": "Не удалось добавить задачи из шаблона",
 			"applyLabelsToSubtasks": "Перезаписать метки подзадач метками родителя"
 		},
 		"dayPart": {

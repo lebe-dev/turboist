@@ -57,6 +57,11 @@ func NewTaskService(tasks *repo.TaskRepo, projects *repo.ProjectRepo, taskLabels
 	return &TaskService{tasks: tasks, projects: projects, taskLabels: taskLabels, autoLabels: autoLabels}
 }
 
+// Get returns a task by its id.
+func (s *TaskService) Get(ctx context.Context, id int64) (*model.Task, error) {
+	return s.tasks.Get(ctx, id)
+}
+
 // Create creates a task and applies explicit labels and auto-label rules.
 // If the task is created in a project with a Troiki category, the task's
 // priority is coerced to the category-derived priority — the same invariant

@@ -13,6 +13,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DriveFileMove
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -29,9 +30,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import ru.tinyops.turboist.core.model.Task
+import ru.tinyops.turboist.core.model.TaskTemplate
 import ru.tinyops.turboist.core.sync.write.TaskDestination
 import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.tasks.MoveProject
@@ -64,6 +67,7 @@ fun TaskActionsSheet(
     canDecompose: Boolean = false,
     onDecompose: (List<String>) -> Unit = {},
     onCreateTemplate: () -> Unit = {},
+    onOpenTemplates: () -> Unit = {},
     onCopyJson: () -> Unit = {},
 ) {
     var confirmingDelete by remember { mutableStateOf(false) }
@@ -92,6 +96,18 @@ fun TaskActionsSheet(
                     onDuplicate()
                 },
             )
+            // The inbox cannot hold subtasks, so a template has nowhere to nest
+            // its tree; the server refuses the same placement.
+            if (task.inboxId == null) {
+                SheetActionRow(
+                    text = stringResource(R.string.task_actions_useTemplate),
+                    leading = Icons.Outlined.Layers,
+                    onClick = {
+                        onDismiss()
+                        onOpenTemplates()
+                    },
+                )
+            }
             SheetActionRow(
                 text = stringResource(R.string.task_actions_createTemplate),
                 leading = Icons.Outlined.Bookmark,
@@ -219,6 +235,56 @@ private fun DecomposeDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
         },
     )
+}
+
+/**
+ * The templates a task can be given as a subtree.
+ *
+ * Using one adds its root and checklist under the task on screen, so the choice
+ * names only the template: the placement is the task the sheet was opened from.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TemplatePickerSheet(
+    templates: List<TaskTemplate>,
+    onPick: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+            Text(
+                text = stringResource(R.string.task_actions_useTemplate),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+            if (templates.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.settings_templates_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+            for (template in templates) {
+                ListItem(
+                    headlineContent = { Text(template.name) },
+                    supportingContent = {
+                        Text(
+                            pluralStringResource(
+                                R.plurals.settings_templates_subtaskCount,
+                                template.subtasks.size,
+                                template.subtasks.size,
+                            ),
+                        )
+                    },
+                    modifier = Modifier.clickable { onPick(template.localId) },
+                )
+            }
+        }
+    }
 }
 
 /**

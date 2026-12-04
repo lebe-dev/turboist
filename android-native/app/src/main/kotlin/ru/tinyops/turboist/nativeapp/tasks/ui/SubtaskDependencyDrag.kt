@@ -392,19 +392,14 @@ fun Modifier.subtaskDragSource(
                 },
                 onEnd = {
                     val pressAction = pressed
-                    if (pressAction != null) {
-                        val drop = drag.finish()
-                        when {
-                            drop != null -> deliver(drop, current)
-                            travelled < viewConfiguration.touchSlop -> pressAction()
-                        }
-                    } else {
-                        val drop = drag.peekDrop()
-                        if (drop != null && deliver(drop, current)) {
+                    val drop = drag.peekDrop()
+                    when {
+                        drop != null && deliver(drop, current) -> drag.reset()
+                        pressAction != null && travelled < viewConfiguration.touchSlop -> {
                             drag.reset()
-                        } else {
-                            drag.park()
+                            pressAction()
                         }
+                        else -> drag.park()
                     }
                 },
             )

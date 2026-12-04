@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
@@ -31,6 +32,7 @@ import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.core.model.TaskStatus
+import ru.tinyops.turboist.core.model.TaskTemplate
 import ru.tinyops.turboist.core.model.asTaskTitle
 import ru.tinyops.turboist.core.model.diagnostics.Faults
 import ru.tinyops.turboist.core.model.labelsuggest.LabelSuggestionRecipe
@@ -54,6 +56,7 @@ import ru.tinyops.turboist.nativeapp.labelsuggest.SuggestionRequest
 import ru.tinyops.turboist.nativeapp.labelsuggest.SuggestionSurface
 import ru.tinyops.turboist.nativeapp.sync.SyncScheduler
 import ru.tinyops.turboist.nativeapp.templates.TemplateCapture
+import ru.tinyops.turboist.nativeapp.templates.TemplateUse
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -76,6 +79,8 @@ data class TaskDetailUiState(
     val recentLabelOrder: List<Long> = emptyList(),
     /** The labels the on-device model ranks highest for this task, best first; none of them already on it. */
     val suggestedLabels: List<Label> = emptyList(),
+    /** The templates this task can be given as a subtree. */
+    val templates: List<TaskTemplate> = emptyList(),
 ) {
     /** True once the task is known not to be here, as opposed to not being known yet. */
     val missing: Boolean get() = !loading && task == null
@@ -283,6 +288,8 @@ class TaskDetailPresenter(
     private val templates: TemplateCapture = TemplateCapture.Unavailable,
     private val recentLabels: RecentLabels = RecentLabels.None,
     private val labelSuggestions: LabelSuggestions = LabelSuggestions.None,
+    private val templateUse: TemplateUse = TemplateUse.Unavailable,
+    templateOptions: Flow<List<TaskTemplate>> = flowOf(emptyList()),
 ) {
     /** One read of the task for both the screen and the label suggestions asked about it. */
     private val detail = content.shareIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), replay = 1)
@@ -305,7 +312,8 @@ class TaskDetailPresenter(
                 suggested,
             ->
             render(current, isRefreshing, offered).copy(recentLabelOrder = recent).withSuggestedLabels(suggested)
-        }.stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), TaskDetailUiState())
+        }.combine(templateOptions) { rendered, available -> rendered.copy(templates = available) }
+            .stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), TaskDetailUiState())
 
     /**
      * The model's ranking for the task's title in its project, asked again only
@@ -576,6 +584,21 @@ class TaskDetailPresenter(
         scope.launch {
             if (report(TaskListMessage.TEMPLATE_FAILED) { templates.captureFromTask(task.localId) }) {
                 outgoing.emit(TaskListMessage.TEMPLATE_CREATED)
+            }
+        }
+    }
+
+    /**
+     * Adds a template's tree under this task.
+     *
+     * The work appears under the task on screen, so unlike [createTemplate] the
+     * result is visible without saying anything.
+     */
+    fun useTemplate(templateLocalId: Long) {
+        val task = state.value.task ?: return
+        scope.launch {
+            report(TaskListMessage.TEMPLATE_ADD_FAILED) {
+                templateUse.instantiateUnder(templateLocalId, task.localId)
             }
         }
     }

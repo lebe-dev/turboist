@@ -24,6 +24,7 @@ import ru.tinyops.turboist.nativeapp.labelsuggest.FakeLabelSuggestions
 import ru.tinyops.turboist.nativeapp.labelsuggest.SuggestionSurface
 import ru.tinyops.turboist.nativeapp.sync.SyncScheduler
 import ru.tinyops.turboist.nativeapp.templates.TemplateCapture
+import ru.tinyops.turboist.nativeapp.templates.TemplateUse
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.test.Test
@@ -888,6 +889,43 @@ class TaskDetailPresenterTest {
             assertEquals(listOf(TaskListMessage.TEMPLATE_FAILED), said)
         }
 
+    @Test
+    fun `using a template nests its tree under the task, with nothing to say`() =
+        runTest {
+            val use = RecordingTemplateUse()
+            val presenter =
+                TaskDetailPresenter(backgroundScope, content, actions, sync, relationSearch, templateUse = use)
+            backgroundScope.launch { presenter.state.collect {} }
+            val said = mutableListOf<TaskListMessage>()
+            backgroundScope.launch { presenter.messages.collect { said += it } }
+            content.value = detail(task(1, title = "Ship the site"))
+            runCurrent()
+
+            presenter.useTemplate(7)
+            runCurrent()
+
+            assertEquals(listOf(7L to 1L), use.used)
+            assertEquals(emptyList(), said, "the work appears on the screen, so there is nothing to report")
+        }
+
+    @Test
+    fun `a template that could not be used says that`() =
+        runTest {
+            val use = RecordingTemplateUse().apply { refuseWith = WriteRefused.RowMissing("task", 1) }
+            val presenter =
+                TaskDetailPresenter(backgroundScope, content, actions, sync, relationSearch, templateUse = use)
+            backgroundScope.launch { presenter.state.collect {} }
+            val said = mutableListOf<TaskListMessage>()
+            backgroundScope.launch { presenter.messages.collect { said += it } }
+            content.value = detail(task(1, title = "Ship the site"))
+            runCurrent()
+
+            presenter.useTemplate(7)
+            runCurrent()
+
+            assertEquals(listOf(TaskListMessage.TEMPLATE_ADD_FAILED), said)
+        }
+
     // --- dropping one subtask onto another ---------------------------------
 
     private val siblings =
@@ -1342,6 +1380,20 @@ class TaskDetailPresenterTest {
         override suspend fun captureFromTask(taskLocalId: Long) {
             refuseWith?.let { throw it }
             captured += taskLocalId
+        }
+    }
+
+    private class RecordingTemplateUse : TemplateUse {
+        val used = mutableListOf<Pair<Long, Long>>()
+        var refuseWith: WriteRefused? = null
+
+        override suspend fun instantiateUnder(
+            templateLocalId: Long,
+            parentLocalId: Long,
+        ): Long {
+            refuseWith?.let { throw it }
+            used += templateLocalId to parentLocalId
+            return 1L
         }
     }
 

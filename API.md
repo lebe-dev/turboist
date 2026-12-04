@@ -305,6 +305,12 @@ day part and labels. A template can be seeded from an existing task with
 `GET /api/v1/tasks/:id/template-draft`, which returns an unsaved draft to
 prefill the editor.
 
+`POST /api/v1/task-templates/:id/instantiate` takes either `projectId`, to create
+the root as a top-level task in that project, or `parentId`, to create it as a
+subtask of that task. With `parentId` the root inherits the parent's project,
+context and section, so `projectId` may be omitted; a parent in the inbox is
+refused.
+
 ### Inbox processing
 
 An optional background job files open Inbox tasks into projects with an

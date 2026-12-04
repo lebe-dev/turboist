@@ -285,7 +285,8 @@ data class TaskTemplateRequest(
 
 @Serializable
 data class InstantiateTemplateRequest(
-    val projectId: Long,
+    val projectId: Long? = null,
+    val parentId: Long? = null,
 )
 
 @Serializable

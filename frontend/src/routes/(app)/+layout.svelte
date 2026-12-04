@@ -720,10 +720,13 @@
 		}
 	}
 
-	async function instantiateTemplate(templateId: number, projectId: number): Promise<void> {
+	async function instantiateTemplate(
+		templateId: number,
+		target: { projectId?: number | null; parentId?: number | null }
+	): Promise<void> {
 		try {
 			const client = getApiClient();
-			const result = await templatesApi.instantiate(client, templateId, projectId);
+			const result = await templatesApi.instantiate(client, templateId, target);
 			toast.success(
 				$t('template.toast.created', { values: { count: result.subtasks.length + 1 } })
 			);
@@ -742,18 +745,32 @@
 					})
 				);
 			}
+			// A task page owns its subtree rather than reading the lists the events
+			// above feed, so it is told to reload the tree it is showing.
+			if (target.parentId != null) {
+				window.dispatchEvent(
+					new CustomEvent('turboist:subtasks-created', {
+						detail: { parentId: target.parentId }
+					})
+				);
+			}
 		} catch (err) {
 			toast.error(describeError(err, $t('template.toast.failed')));
 		}
 	}
 
-	// Materialize a template into the current project. When the active route has
-	// no project context (e.g. /today, a context view), ask the user to pick one.
+	// Materialize a template into the current context. A task page nests the whole
+	// tree under the task being viewed; any other route adds it as a top-level task
+	// in the active project, asking for one when the route names none.
 	function onPickTemplate(templateId: number): void {
 		templateSheetOpen = false;
+		if (quickAddDefaults.parentId !== null) {
+			void instantiateTemplate(templateId, { parentId: quickAddDefaults.parentId });
+			return;
+		}
 		const projectId = quickAddDefaults.projectId;
 		if (projectId !== null) {
-			void instantiateTemplate(templateId, projectId);
+			void instantiateTemplate(templateId, { projectId });
 			return;
 		}
 		pendingTemplateId = templateId;
@@ -763,7 +780,7 @@
 	function onProjectPicked(projectId: number): void {
 		const templateId = pendingTemplateId;
 		pendingTemplateId = null;
-		if (templateId !== null) void instantiateTemplate(templateId, projectId);
+		if (templateId !== null) void instantiateTemplate(templateId, { projectId });
 	}
 
 	// Mobile FAB: a tap opens quick-add; a long-press opens the template sheet.

@@ -6,6 +6,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import ru.tinyops.turboist.nativeapp.templates.TemplateActions
 import ru.tinyops.turboist.nativeapp.templates.TemplateCapture
+import ru.tinyops.turboist.nativeapp.templates.TemplateUse
 import ru.tinyops.turboist.nativeapp.templates.WriteRepoTemplateActions
 import javax.inject.Singleton
 
@@ -31,4 +32,12 @@ abstract class TemplatesModule {
     @Binds
     @Singleton
     abstract fun bindTemplateCapture(actions: WriteRepoTemplateActions): TemplateCapture
+
+    /**
+     * The same object under the name the task screen uses to add a template's
+     * tree under the task it is showing.
+     */
+    @Binds
+    @Singleton
+    abstract fun bindTemplateUse(actions: WriteRepoTemplateActions): TemplateUse
 }

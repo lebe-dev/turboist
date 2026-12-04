@@ -88,6 +88,7 @@ fun TaskListScreen(
                     TaskListMessage.RELATION_CYCLE,
                     TaskListMessage.TEMPLATE_CREATED,
                     TaskListMessage.TEMPLATE_FAILED,
+                    TaskListMessage.TEMPLATE_ADD_FAILED,
                     TaskListMessage.DECOMPOSE_FAILED,
                     -> failed
 

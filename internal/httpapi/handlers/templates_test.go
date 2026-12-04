@@ -201,3 +201,165 @@ func TestTemplateInstantiate_TemplateNotFound(t *testing.T) {
 		t.Fatalf("got %d, want 404; body: %s", resp.StatusCode, body)
 	}
 }
+
+func TestTemplateInstantiate_UnderParentTask(t *testing.T) {
+	e := setupAPIEnv(t)
+	ctx := context.Background()
+	work, err := e.ctxs.Create(ctx, "work", "blue", false)
+	if err != nil {
+		t.Fatalf("ctx: %v", err)
+	}
+	proj, err := e.projects.Create(ctx, repo.CreateProject{ContextID: work.ID, Title: "Q3", Color: "purple"})
+	if err != nil {
+		t.Fatalf("project: %v", err)
+	}
+	parent, err := e.tasks.Create(ctx, repo.CreateTask{
+		Placement: repo.Placement{ContextID: &work.ID, ProjectID: &proj.ID},
+		Title:     "Release",
+	})
+	if err != nil {
+		t.Fatalf("parent: %v", err)
+	}
+	tmpl, err := e.templates.Create(ctx, repo.TemplateInput{
+		Name:     "Sprint",
+		Subtasks: []repo.TemplateSubtaskInput{{Title: "Plan"}, {Title: "Review"}},
+	})
+	if err != nil {
+		t.Fatalf("template: %v", err)
+	}
+
+	resp, body := doReq(t, e.app, e.authedReq(t, http.MethodPost, "/api/v1/task-templates/"+itoa(tmpl.ID)+"/instantiate", map[string]any{
+		"projectId": proj.ID,
+		"parentId":  parent.ID,
+	}))
+	if resp.StatusCode != 201 {
+		t.Fatalf("got %d, want 201; body: %s", resp.StatusCode, body)
+	}
+	var result dto.InstantiateTemplateResponse
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if result.Root.ParentID == nil || *result.Root.ParentID != parent.ID {
+		t.Errorf("root parent: got %v, want %d", result.Root.ParentID, parent.ID)
+	}
+	if result.Root.ProjectID == nil || *result.Root.ProjectID != proj.ID {
+		t.Errorf("root project: got %v, want %d", result.Root.ProjectID, proj.ID)
+	}
+	if result.Root.ContextID == nil || *result.Root.ContextID != work.ID {
+		t.Errorf("root context: got %v, want %d", result.Root.ContextID, work.ID)
+	}
+	if len(result.Subtasks) != 2 {
+		t.Fatalf("subtasks: got %d, want 2", len(result.Subtasks))
+	}
+	for _, st := range result.Subtasks {
+		if st.ParentID == nil || *st.ParentID != result.Root.ID {
+			t.Errorf("subtask parent: got %v, want %d", st.ParentID, result.Root.ID)
+		}
+	}
+}
+
+func TestTemplateInstantiate_UnderParentWithoutProject(t *testing.T) {
+	e := setupAPIEnv(t)
+	ctx := context.Background()
+	work, err := e.ctxs.Create(ctx, "work", "blue", false)
+	if err != nil {
+		t.Fatalf("ctx: %v", err)
+	}
+	parent, err := e.tasks.Create(ctx, repo.CreateTask{
+		Placement: repo.Placement{ContextID: &work.ID},
+		Title:     "Release",
+	})
+	if err != nil {
+		t.Fatalf("parent: %v", err)
+	}
+	tmpl, err := e.templates.Create(ctx, repo.TemplateInput{
+		Name:     "Sprint",
+		Subtasks: []repo.TemplateSubtaskInput{{Title: "Plan"}},
+	})
+	if err != nil {
+		t.Fatalf("template: %v", err)
+	}
+
+	resp, body := doReq(t, e.app, e.authedReq(t, http.MethodPost, "/api/v1/task-templates/"+itoa(tmpl.ID)+"/instantiate", map[string]any{
+		"parentId": parent.ID,
+	}))
+	if resp.StatusCode != 201 {
+		t.Fatalf("got %d, want 201; body: %s", resp.StatusCode, body)
+	}
+	var result dto.InstantiateTemplateResponse
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if result.Root.ParentID == nil || *result.Root.ParentID != parent.ID {
+		t.Errorf("root parent: got %v, want %d", result.Root.ParentID, parent.ID)
+	}
+	if result.Root.ProjectID != nil {
+		t.Errorf("root project: got %v, want nil", result.Root.ProjectID)
+	}
+	if result.Root.ContextID == nil || *result.Root.ContextID != work.ID {
+		t.Errorf("root context: got %v, want %d", result.Root.ContextID, work.ID)
+	}
+}
+
+func TestTemplateInstantiate_InboxParentRefused(t *testing.T) {
+	e := setupAPIEnv(t)
+	ctx := context.Background()
+	inboxID := int64(1)
+	parent, err := e.tasks.Create(ctx, repo.CreateTask{
+		Placement: repo.Placement{InboxID: &inboxID},
+		Title:     "Inbox task",
+	})
+	if err != nil {
+		t.Fatalf("parent: %v", err)
+	}
+	tmpl, err := e.templates.Create(ctx, repo.TemplateInput{Name: "Sprint"})
+	if err != nil {
+		t.Fatalf("template: %v", err)
+	}
+	resp, body := doReq(t, e.app, e.authedReq(t, http.MethodPost, "/api/v1/task-templates/"+itoa(tmpl.ID)+"/instantiate", map[string]any{
+		"parentId": parent.ID,
+	}))
+	if resp.StatusCode != 422 {
+		t.Fatalf("got %d, want 422; body: %s", resp.StatusCode, body)
+	}
+}
+
+func TestTemplateInstantiate_ParentNotFound(t *testing.T) {
+	e := setupAPIEnv(t)
+	tmpl, err := e.templates.Create(context.Background(), repo.TemplateInput{Name: "Sprint"})
+	if err != nil {
+		t.Fatalf("template: %v", err)
+	}
+	resp, body := doReq(t, e.app, e.authedReq(t, http.MethodPost, "/api/v1/task-templates/"+itoa(tmpl.ID)+"/instantiate", map[string]any{
+		"parentId": 999,
+	}))
+	if resp.StatusCode != 404 {
+		t.Fatalf("got %d, want 404; body: %s", resp.StatusCode, body)
+	}
+}
+
+func TestTemplateInstantiate_ParentProjectMismatch(t *testing.T) {
+	e := setupAPIEnv(t)
+	ctx := context.Background()
+	work, _ := e.ctxs.Create(ctx, "work", "blue", false)
+	first, _ := e.projects.Create(ctx, repo.CreateProject{ContextID: work.ID, Title: "First", Color: "blue"})
+	second, _ := e.projects.Create(ctx, repo.CreateProject{ContextID: work.ID, Title: "Second", Color: "red"})
+	parent, err := e.tasks.Create(ctx, repo.CreateTask{
+		Placement: repo.Placement{ContextID: &work.ID, ProjectID: &first.ID},
+		Title:     "Release",
+	})
+	if err != nil {
+		t.Fatalf("parent: %v", err)
+	}
+	tmpl, err := e.templates.Create(ctx, repo.TemplateInput{Name: "Sprint"})
+	if err != nil {
+		t.Fatalf("template: %v", err)
+	}
+	resp, body := doReq(t, e.app, e.authedReq(t, http.MethodPost, "/api/v1/task-templates/"+itoa(tmpl.ID)+"/instantiate", map[string]any{
+		"projectId": second.ID,
+		"parentId":  parent.ID,
+	}))
+	if resp.StatusCode != 400 {
+		t.Fatalf("got %d, want 400; body: %s", resp.StatusCode, body)
+	}
+}

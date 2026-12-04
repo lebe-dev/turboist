@@ -706,6 +706,8 @@
 			"createTemplate": "Create template",
 			"createTemplateSuccess": "Template created",
 			"createTemplateFailed": "Failed to create template",
+			"useTemplate": "Add from template",
+			"useTemplateFailed": "Failed to add tasks from template",
 			"applyLabelsToSubtasks": "Overwrite subtask labels with parent's"
 		},
 		"dayPart": {

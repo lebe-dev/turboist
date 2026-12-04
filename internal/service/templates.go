@@ -24,11 +24,16 @@ func NewTemplateService(templates *repo.TemplateRepo, projects *repo.ProjectRepo
 	return &TemplateService{templates: templates, projects: projects, tasks: tasks}
 }
 
-// ErrTemplateNotFound / ErrProjectNotFound are returned by Instantiate so the
-// handler can map them to 404 without depending on repo error identity.
+// ErrTemplateNotFound, ErrProjectNotFound and ErrParentNotFound are returned by
+// Instantiate so the handler can map them to 404 without depending on repo
+// error identity. ErrParentInbox and ErrParentProjectMismatch describe a parent
+// that cannot take the template's tasks.
 var (
-	ErrTemplateNotFound = errors.New("template not found")
-	ErrProjectNotFound  = errors.New("project not found")
+	ErrTemplateNotFound      = errors.New("template not found")
+	ErrProjectNotFound       = errors.New("project not found")
+	ErrParentNotFound        = errors.New("parent task not found")
+	ErrParentInbox           = errors.New("parent task is in inbox")
+	ErrParentProjectMismatch = errors.New("parent task is not in the requested project")
 )
 
 // InstantiateResult is the outcome of creating tasks from a template: the root
@@ -38,11 +43,12 @@ type InstantiateResult struct {
 	Subtasks []model.Task
 }
 
-// Instantiate creates the template's root task in the given project and then
-// each subtask under it. It is best-effort and not transactional across tasks:
-// a subtask failure surfaces an error but does not roll back the root or
+// Instantiate creates the template's root task and then each subtask under it.
+// The root lands in projectID, or, when parentID names a task, under that task
+// with the parent's placement. It is best-effort and not transactional across
+// tasks: a subtask failure surfaces an error but does not roll back the root or
 // already-created siblings (mirrors GroupService semantics).
-func (s *TemplateService) Instantiate(ctx context.Context, templateID, projectID int64) (*InstantiateResult, error) {
+func (s *TemplateService) Instantiate(ctx context.Context, templateID, projectID int64, parentID *int64) (*InstantiateResult, error) {
 	const op = "service.templates.Instantiate"
 
 	tmpl, err := s.templates.Get(ctx, templateID)
@@ -52,15 +58,12 @@ func (s *TemplateService) Instantiate(ctx context.Context, templateID, projectID
 		}
 		return nil, err
 	}
-	proj, err := s.projects.Get(ctx, projectID)
+
+	rootPlacement, err := s.rootPlacement(ctx, projectID, parentID)
 	if err != nil {
-		if errors.Is(err, repo.ErrNotFound) {
-			return nil, ErrProjectNotFound
-		}
 		return nil, err
 	}
 
-	rootPlacement := repo.Placement{ContextID: &proj.ContextID, ProjectID: &proj.ID}
 	root, err := s.tasks.Create(ctx, repo.CreateTask{
 		Placement:   rootPlacement,
 		Title:       tmpl.Name,
@@ -75,7 +78,12 @@ func (s *TemplateService) Instantiate(ctx context.Context, templateID, projectID
 	out := &InstantiateResult{Root: root, Subtasks: make([]model.Task, 0, len(tmpl.Subtasks))}
 	for _, st := range tmpl.Subtasks {
 		sub, err := s.tasks.Create(ctx, repo.CreateTask{
-			Placement:   repo.Placement{ContextID: &proj.ContextID, ProjectID: &proj.ID, ParentID: &root.ID},
+			Placement: repo.Placement{
+				ContextID: root.ContextID,
+				ProjectID: root.ProjectID,
+				SectionID: root.SectionID,
+				ParentID:  &root.ID,
+			},
 			Title:       st.Title,
 			Description: st.Description,
 			Priority:    st.Priority,
@@ -90,6 +98,42 @@ func (s *TemplateService) Instantiate(ctx context.Context, templateID, projectID
 		out.Subtasks = append(out.Subtasks, *sub)
 	}
 	return out, nil
+}
+
+// rootPlacement resolves where the template's root task goes. A parent task
+// places it exactly where the parent is; otherwise it becomes a top-level task
+// in the project.
+func (s *TemplateService) rootPlacement(ctx context.Context, projectID int64, parentID *int64) (repo.Placement, error) {
+	if parentID == nil {
+		proj, err := s.projects.Get(ctx, projectID)
+		if err != nil {
+			if errors.Is(err, repo.ErrNotFound) {
+				return repo.Placement{}, ErrProjectNotFound
+			}
+			return repo.Placement{}, err
+		}
+		return repo.Placement{ContextID: &proj.ContextID, ProjectID: &proj.ID}, nil
+	}
+
+	parent, err := s.tasks.Get(ctx, *parentID)
+	if err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			return repo.Placement{}, ErrParentNotFound
+		}
+		return repo.Placement{}, err
+	}
+	if parent.InboxID != nil {
+		return repo.Placement{}, ErrParentInbox
+	}
+	if projectID > 0 && (parent.ProjectID == nil || *parent.ProjectID != projectID) {
+		return repo.Placement{}, ErrParentProjectMismatch
+	}
+	return repo.Placement{
+		ContextID: parent.ContextID,
+		ProjectID: parent.ProjectID,
+		SectionID: parent.SectionID,
+		ParentID:  &parent.ID,
+	}, nil
 }
 
 func labelNames(labels []model.Label) []string {

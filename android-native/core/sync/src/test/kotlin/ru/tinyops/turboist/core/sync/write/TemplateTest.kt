@@ -78,6 +78,44 @@ class TemplateTest : WriteTest() {
         }
 
     @Test
+    fun `a template used from a task nests the whole tree under it`() =
+        runTest {
+            val contextLocalId = givenContext()
+            val projectLocalId = givenProject(contextLocalId)
+            val parentLocalId = givenTask(title = "Release", projectLocalId = projectLocalId)
+            db.tasks().update(
+                assertNotNull(db.tasks().byLocalId(parentLocalId)).copy(contextLocalId = contextLocalId),
+            )
+            val templateLocalId =
+                givenTemplate(
+                    TemplateDraft(
+                        name = "Sprint",
+                        subtasks =
+                            listOf(
+                                TemplateSubtaskDraft(title = "Plan"),
+                                TemplateSubtaskDraft(title = "Review"),
+                            ),
+                    ),
+                )
+
+            val write = templates.instantiateUnder(templateLocalId, parentLocalId)
+
+            val root = assertNotNull(db.tasks().byLocalId(write.entityLocalId))
+            assertEquals(parentLocalId, root.parentLocalId, "the root is the parent's subtask")
+            assertEquals(projectLocalId, root.projectLocalId, "and it stays where the parent is")
+            assertEquals(contextLocalId, root.contextLocalId)
+            val subtasks = db.tasks().subtasksOf(root.localId)
+            assertContentEquals(listOf("Plan", "Review"), subtasks.map { it.title })
+            for (subtask in subtasks) {
+                assertEquals(projectLocalId, subtask.projectLocalId)
+                assertEquals(contextLocalId, subtask.contextLocalId)
+            }
+            val op = queuedOps().filterIsInstance<InstantiateTemplateOp>().single()
+            assertEquals(parentLocalId, op.parentLocalId)
+            assertEquals(projectLocalId, op.projectLocalId)
+        }
+
+    @Test
     fun `each line of the checklist keeps its own fields`() =
         runTest {
             val projectLocalId = givenProject(givenContext())

@@ -144,17 +144,30 @@ func (h *TemplateHandler) instantiate(c fiber.Ctx) error {
 		logValidation(c, opTemplateInstantiate, msgInvalidBody)
 		return httpapi.ErrValidation(msgInvalidRequestBody)
 	}
-	if req.ProjectID <= 0 {
-		logValidation(c, opTemplateInstantiate, "projectId required")
-		return httpapi.ErrValidation("projectId is required")
+	if req.ProjectID <= 0 && req.ParentID == nil {
+		logValidation(c, opTemplateInstantiate, "projectId or parentId required")
+		return httpapi.ErrValidation("projectId or parentId is required")
 	}
-	res, err := h.svc.Instantiate(c.Context(), id, req.ProjectID)
+	if req.ParentID != nil && *req.ParentID <= 0 {
+		logValidation(c, opTemplateInstantiate, "invalid parentId")
+		return httpapi.ErrValidation("parentId must be a positive id")
+	}
+	res, err := h.svc.Instantiate(c.Context(), id, req.ProjectID, req.ParentID)
 	if err != nil {
 		if errors.Is(err, service.ErrTemplateNotFound) {
 			return httpapi.ErrNotFound(msgTemplateNotFound)
 		}
 		if errors.Is(err, service.ErrProjectNotFound) {
 			return httpapi.ErrNotFound("project not found")
+		}
+		if errors.Is(err, service.ErrParentNotFound) {
+			return httpapi.ErrNotFound("parent task not found")
+		}
+		if errors.Is(err, service.ErrParentInbox) {
+			return httpapi.ErrForbiddenPlacement("subtasks cannot be placed in inbox")
+		}
+		if errors.Is(err, service.ErrParentProjectMismatch) {
+			return httpapi.ErrValidation("parentId does not belong to projectId")
 		}
 		return httpapi.ErrInternal("instantiate template").WithCause(err)
 	}

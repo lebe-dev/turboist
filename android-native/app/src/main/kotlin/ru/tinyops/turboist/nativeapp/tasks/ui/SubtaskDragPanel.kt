@@ -479,5 +479,5 @@ private const val DRAGGED_ALPHA = 0.4f
 /** How far an action the target refuses is dimmed: visible, not offered. */
 private const val DISABLED_ALPHA = 0.38f
 
-/** The gap between the row a drag belongs to and the panel opened beside it. */
-private val PANEL_GAP = 8.dp
+/** Flush with the anchor row so moving into the panel never crosses an adjacent row. */
+private val PANEL_GAP = 0.dp

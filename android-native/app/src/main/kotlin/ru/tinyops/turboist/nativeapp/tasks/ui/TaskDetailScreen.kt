@@ -173,6 +173,8 @@ data class TaskDetailCallbacks(
     val onDecompose: (List<String>) -> Unit = {},
     /** Saves the task and its subtree as a reusable template. */
     val onCreateTemplate: () -> Unit = {},
+    /** Adds the chosen template's tree as subtasks of this task. */
+    val onUseTemplate: (Long) -> Unit = {},
     /** A subtask was dropped onto another's edge: the first now waits for the second. */
     val onMakeDependent: (draggedLocalId: Long, targetLocalId: Long) -> Unit = { _, _ -> },
     /** Takes back a wait a drop just added. */
@@ -192,7 +194,7 @@ data class TaskDetailCallbacks(
 )
 
 /** The field a sheet is currently open for, or nothing when none is. */
-private enum class TaskField { DATE, DEADLINE, REPEAT, PLAN, LABELS, ACTIONS, MOVE }
+private enum class TaskField { DATE, DEADLINE, REPEAT, PLAN, LABELS, ACTIONS, MOVE, TEMPLATES }
 
 /**
  * One task, whole.
@@ -308,6 +310,7 @@ private fun TaskMessageSnackbars(
     val failed = stringResource(R.string.task_toast_failedUpdate)
     val templateCreated = stringResource(R.string.task_actions_createTemplateSuccess)
     val templateFailed = stringResource(R.string.task_actions_createTemplateFailed)
+    val templateAddFailed = stringResource(R.string.task_actions_useTemplateFailed)
     val splitFailed = stringResource(R.string.task_toast_failedDecompose)
     val weekFull = stringResource(R.string.native_task_weekFull)
     val backlogFull = stringResource(R.string.native_task_backlogFull)
@@ -322,6 +325,7 @@ private fun TaskMessageSnackbars(
         failed,
         templateCreated,
         templateFailed,
+        templateAddFailed,
         splitFailed,
         weekFull,
         backlogFull,
@@ -336,6 +340,7 @@ private fun TaskMessageSnackbars(
                     TaskListMessage.RELATION_CYCLE -> linkCycle
                     TaskListMessage.TEMPLATE_CREATED -> templateCreated
                     TaskListMessage.TEMPLATE_FAILED -> templateFailed
+                    TaskListMessage.TEMPLATE_ADD_FAILED -> templateAddFailed
                     TaskListMessage.DECOMPOSE_FAILED -> splitFailed
                     TaskListMessage.WEEK_LIMIT_REACHED -> weekFull
                     TaskListMessage.BACKLOG_LIMIT_REACHED -> backlogFull
@@ -622,6 +627,7 @@ private fun TaskFieldSheets(
                 canDecompose = state.openSubtasks.isEmpty() && state.doneSubtasks.isEmpty(),
                 onDecompose = callbacks.onDecompose,
                 onCreateTemplate = callbacks.onCreateTemplate,
+                onOpenTemplates = { onField(TaskField.TEMPLATES) },
                 onCopyJson = {
                     val json = callbacks.taskJson()
                     if (json != null) {
@@ -637,6 +643,16 @@ private fun TaskFieldSheets(
                 onPick = { destination ->
                     onClose()
                     callbacks.onMove(destination)
+                },
+                onDismiss = onClose,
+            )
+
+        TaskField.TEMPLATES ->
+            TemplatePickerSheet(
+                templates = state.templates,
+                onPick = { templateLocalId ->
+                    onClose()
+                    callbacks.onUseTemplate(templateLocalId)
                 },
                 onDismiss = onClose,
             )
@@ -1472,6 +1488,7 @@ private fun detailCallbacks(
             onOpenContext = onOpenContext,
             onDecompose = presenter::decompose,
             onCreateTemplate = presenter::createTemplate,
+            onUseTemplate = presenter::useTemplate,
             onMakeDependent = presenter::makeDependent,
             onUndoDependency = presenter::undoDependency,
             onNestUnder = presenter::nestUnder,

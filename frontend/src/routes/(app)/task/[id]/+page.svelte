@@ -502,6 +502,17 @@
 		}
 	);
 
+	// A template dropped onto this task from the shell adds a whole subtree the
+	// page never saw; reload it so the new work appears without leaving the task.
+	$effect(() => {
+		const handler = (e: Event) => {
+			const detail = (e as CustomEvent<{ parentId: number }>).detail;
+			if (detail?.parentId === taskId) void loader.revalidate();
+		};
+		window.addEventListener('turboist:subtasks-created', handler);
+		return () => window.removeEventListener('turboist:subtasks-created', handler);
+	});
+
 	const pageMutator: ListMutator = {
 		replace(updated: Task) {
 			hydrate(updated);

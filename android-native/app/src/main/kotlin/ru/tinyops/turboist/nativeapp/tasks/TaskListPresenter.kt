@@ -100,6 +100,9 @@ enum class TaskListMessage {
     /** The template was not made, and the user is not expected to know why. */
     TEMPLATE_FAILED,
 
+    /** The template's tasks were not added under the task, and the user is not expected to know why. */
+    TEMPLATE_ADD_FAILED,
+
     /** The task was not split — most often because there is already work under it. */
     DECOMPOSE_FAILED,
 
