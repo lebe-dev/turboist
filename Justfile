@@ -417,7 +417,7 @@ release-android:
 
     OUT="$ROOT/android/build/release"
     mkdir -p "$OUT"
-    cp app/build/outputs/bundle/playRelease/app-playRelease.aab "$OUT/turboist-$STAMPED.aab"
+    cp app/build/outputs/bundle/playRelease/app-play-release.aab "$OUT/turboist-$STAMPED.aab"
     # The names in a release build are single letters, so a stack trace from the
     # store is unreadable without this file. Keep the one that goes with this
     # exact bundle — a later build produces different names.
