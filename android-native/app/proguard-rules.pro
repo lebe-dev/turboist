@@ -15,6 +15,11 @@
 # of the app, which may be a later build of it.
 -keep class ru.tinyops.turboist.nativeapp.calendar.** { *; }
 
+# The release list is read with a generated JSON codec, and a field's name is the
+# key GitHub writes it under.
+-keep class ru.tinyops.turboist.nativeapp.updates.GitHubRelease { *; }
+-keep class ru.tinyops.turboist.nativeapp.updates.GitHubAsset { *; }
+
 # The generated serializers for both, and the companion object each is reached
 # through.
 -keep class ru.tinyops.turboist.nativeapp.**$$serializer { *; }

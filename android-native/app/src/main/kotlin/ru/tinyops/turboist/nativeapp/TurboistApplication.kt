@@ -8,6 +8,7 @@ import ru.tinyops.turboist.nativeapp.diagnostics.ErrorReporting
 import ru.tinyops.turboist.nativeapp.labelsuggest.OnDeviceSuggestions
 import ru.tinyops.turboist.nativeapp.sync.SyncStartup
 import ru.tinyops.turboist.nativeapp.sync.SyncWorkerFactory
+import ru.tinyops.turboist.nativeapp.updates.UpdateCoordinator
 import javax.inject.Inject
 import javax.inject.Provider
 
@@ -45,6 +46,9 @@ class TurboistApplication :
     @Inject
     lateinit var suggestions: Provider<OnDeviceSuggestions>
 
+    @Inject
+    lateinit var updates: Provider<UpdateCoordinator>
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
@@ -65,5 +69,9 @@ class TurboistApplication :
         // Dormant unless the user turned suggestions on and the model is here;
         // otherwise it only resumes a download that was cut short.
         suggestions.get().start()
+        // Follows the update switches and arms the repeating check only when both
+        // this build and the user allow it. Built now for the same reason as the
+        // triggers above: it reaches the job scheduler.
+        updates.get().start()
     }
 }
