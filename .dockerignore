@@ -44,7 +44,7 @@ tasks
 **/node_modules
 
 # Android client
-/android-native
+/android
 
 # Archives, logs and OS metadata
 *.tar.gz

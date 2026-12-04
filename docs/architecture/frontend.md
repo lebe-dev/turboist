@@ -1,6 +1,6 @@
 # Frontend Architecture
 
-The web client is a SvelteKit 2 / Svelte 5 single-page application written in TypeScript, styled with Tailwind CSS 4 and bits-ui/shadcn-svelte primitives. It builds to static files with `adapter-static` (`fallback: index.html`), is embedded into the Go binary by `//go:embed all:frontend/build`, and is served by the same process as the API. The same bundle also runs inside the Capacitor iOS shell and the Tauri macOS shell; the native Android client is a separate Kotlin application and is described in [android.md](android.md).
+The web client is a SvelteKit 2 / Svelte 5 single-page application written in TypeScript, styled with Tailwind CSS 4 and bits-ui/shadcn-svelte primitives. It builds to static files with `adapter-static` (`fallback: index.html`), is embedded into the Go binary by `//go:embed all:frontend/build`, and is served by the same process as the API. The same bundle also runs inside the Capacitor iOS shell and the Tauri macOS shell; the Android client is a separate Kotlin application and is described in [android.md](android.md).
 
 ## Boot and routing
 

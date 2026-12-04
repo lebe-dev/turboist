@@ -23,14 +23,14 @@
 frontend/coverage
 !deploy/well-known/README.md
 
-# Native Android client build artifacts
-/android-native/.gradle/
-/android-native/**/.kotlin/
-/android-native/local.properties
-/android-native/build/
-/android-native/*/build/
-/android-native/*/*/build/
-/android-native/buildSrc/.gradle/
+# Android client build artifacts
+/android/.gradle/
+/android/**/.kotlin/
+/android/local.properties
+/android/build/
+/android/*/build/
+/android/*/*/build/
+/android/buildSrc/.gradle/
 
 # Signing keys. A key that reaches the repository is a key that has to be
 # replaced, and an app signed with a replaced key cannot be updated in place.

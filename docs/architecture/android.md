@@ -1,6 +1,6 @@
 # Android architecture
 
-The native Android app is a separate Kotlin and Compose application in `android-native/`. It connects to the same backend as the web client and stores a local workspace replica. Screens read the local database; synchronization exchanges changes with the server.
+The Android app is a separate Kotlin and Compose application in `android/`. It connects to the same backend as the web client and stores a local workspace replica. Screens read the local database; synchronization exchanges changes with the server.
 
 ## Modules
 

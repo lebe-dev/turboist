@@ -53,7 +53,7 @@ frontend-lint:
 lint: format
     just lint-backend
     just lint-frontend
-    just android-lint
+    just lint-android
 
 # --- Tests ---
 # `static.go` embeds frontend/build, which is gitignored: without a real build the
@@ -61,7 +61,7 @@ lint: format
 ensure-frontend-build:
     @[ -d frontend/build ] || { mkdir -p frontend/build && touch frontend/build/.placeholder; }
 
-# Every automated test suite: the web client (backend + frontend) and the native Android client.
+# Every automated test suite: the web client (backend + frontend) and the Android client.
 test: test-web test-android
 
 # Web client: Go tests and Vitest.
@@ -285,8 +285,8 @@ build-ipa: cap-sync-versioned
     (cd "$STAGE" && zip -qry "$IPA" Payload)
     echo "==> done: $IPA ($(du -h "$IPA" | cut -f1))"
 
-# --- Native Android client ---
-# `android-native/` is a Gradle build of its own, with nothing from the web bundle
+# --- Android client ---
+# `android/` is a Gradle build of its own, with nothing from the web bundle
 # in it. It shares the repo-root VERSION file.
 #
 # The Android recipes find the SDK via ANDROID_SDK_ROOT/ANDROID_HOME, else common
@@ -303,49 +303,48 @@ androidKeyAlias := env_var_or_default("TURBOIST_ANDROID_KEY_ALIAS", "turboist")
 androidKeychainService := "ru.tinyops.android.turboist.signing"
 
 #
-# `test-android` and `android-lint` are part of `test` and `lint`, so an Android SDK (found via ANDROID_SDK_ROOT/ANDROID_HOME, or a
+# `test-android` and `lint-android` are part of `test` and `lint`, so an Android SDK (found via ANDROID_SDK_ROOT/ANDROID_HOME, or a
 # standard install path) and a JDK are needed to run either of those aggregates
 # — and therefore to run `build-image`, which is gated on them.
 
-# Build the native Android client's debug APK for direct distribution.
-android-native-build:
-    cd android-native && ./gradlew --console=plain :app:assembleDirectDebug
+# Build the Android client's debug APK for direct distribution.
+build-android:
+    cd android && ./gradlew --console=plain :app:assembleDirectDebug
 
 # The build-logic tests run first: they pin the rules that turn the repo-root
 # VERSION into the app's versionName and versionCode.
-# Run the native Android client's JVM unit tests.
+# Run the Android client's JVM unit tests.
 test-android:
-    cd android-native && ./gradlew --console=plain -p buildSrc test
-    cd android-native && ./gradlew --console=plain test
+    cd android && ./gradlew --console=plain -p buildSrc test
+    cd android && ./gradlew --console=plain test
 
-# Check the native Android client: ktlint (Kotlin style), detekt with the Compose
+# Check the Android client: ktlint (Kotlin style), detekt with the Compose
 # rules (code smells, likely bugs, Compose misuse) and Android Lint.
-android-lint:
-    cd android-native && ./gradlew --console=plain ktlintCheck detekt lint
+lint-android:
+    cd android && ./gradlew --console=plain ktlintCheck detekt lint
 
-alias android-native-lint := android-lint
 
 # Rewrite the per-module detekt baselines after clearing old findings. New findings
 # are meant to be fixed rather than added here.
-android-detekt-baseline:
-    cd android-native && ./gradlew --console=plain detektBaseline
+detekt-baseline-android:
+    cd android && ./gradlew --console=plain detektBaseline
 
-# Rewrite the native Android client's Kotlin sources to the ktlint style.
-android-native-format:
-    cd android-native && ./gradlew --console=plain ktlintFormat
+# Rewrite the Android client's Kotlin sources to the ktlint style.
+format-android:
+    cd android && ./gradlew --console=plain ktlintFormat
 
 # Needs an attached device or emulator on API 33+, a Go toolchain and python3. It
 # drives a suffixed build against a throwaway local server, so the app already on
 # the device is left alone. The result is committed.
-# Regenerate the native Android client's baseline and startup profiles.
-android-native-baseline-profile:
-    scripts/android-native-macro.sh profile
+# Regenerate the Android client's baseline and startup profiles.
+baseline-profile-android:
+    scripts/android-macro.sh profile
 
 # Only a physical device gives numbers worth comparing; ANDROID_DEVICE_ID picks one
 # when several are attached.
-# Measure the native Android client's cold start, memory and scrolling.
-android-native-benchmark:
-    scripts/android-native-macro.sh benchmark
+# Measure the Android client's cold start, memory and scrolling.
+benchmark-android:
+    scripts/android-macro.sh benchmark
 
 # The bundle carries the repository VERSION as its version name plus the commit
 # it was built from, so a report from a tester names the exact code that produced
@@ -355,7 +354,7 @@ android-native-benchmark:
 #
 # Signing credentials are read from the macOS Keychain, never from the
 # repository. On this machine the passwords are stored once with
-# `just android-native-signing-store`; every recipe that signs reads the same
+# `just signing-store-android`; every recipe that signs reads the same
 # two items afterwards. The keystore path and alias default to the upload key
 # above and can be overridden from the environment.
 #
@@ -363,7 +362,7 @@ android-native-benchmark:
 # would reject it at the upload form, so the recipes stop here instead.
 #
 # Save the upload-key passwords into the macOS Keychain (run once).
-android-native-signing-store:
+signing-store-android:
     #!/usr/bin/env bash
     set -euo pipefail
     KEYSTORE="{{ androidKeystore }}"
@@ -395,8 +394,8 @@ android-native-signing-store:
 
     echo "Saved the Android signing passwords to the macOS Keychain ($SERVICE)."
 
-# Build a signed release bundle of the native Android client for the store.
-android-native-release:
+# Build a signed release bundle of the Android client for the store.
+release-android:
     #!/usr/bin/env bash
     set -euo pipefail
     ROOT="{{ justfile_directory() }}"
@@ -413,10 +412,10 @@ android-native-release:
     STAMPED="${STAMPED%%+*}+{{ gitShortHash }}"
 
     echo "==> building the signed bundle ($STAMPED)"
-    cd "$ROOT/android-native"
+    cd "$ROOT/android"
     ./gradlew --console=plain :app:bundlePlayRelease -Pturboist.buildStamp={{ gitShortHash }}
 
-    OUT="$ROOT/android-native/build/release"
+    OUT="$ROOT/android/build/release"
     mkdir -p "$OUT"
     cp app/build/outputs/bundle/playRelease/app-playRelease.aab "$OUT/turboist-$STAMPED.aab"
     # The names in a release build are single letters, so a stack trace from the
@@ -433,7 +432,7 @@ android-native-release:
 # artifact is built from the direct flavor. The file name is the release tag,
 # which is how the updater finds the APK and its checksum in the release.
 # Build a signed direct-distribution APK for GitHub Releases.
-android-native-release-apk:
+release-android-apk:
     #!/usr/bin/env bash
     set -euo pipefail
     ROOT="{{ justfile_directory() }}"
@@ -446,7 +445,7 @@ android-native-release-apk:
     VERSION="{{ version }}"
 
     echo "==> building the signed direct APK ($VERSION)"
-    cd "$ROOT/android-native"
+    cd "$ROOT/android"
     ./gradlew --console=plain :app:assembleDirectRelease -Pturboist.buildStamp={{ gitShortHash }}
 
     OUT="$ROOT/dist/android"
@@ -468,11 +467,11 @@ android-native-release-apk:
 # file from deploy/well-known, and compares both ceremonies with the recordings
 # the client's tests are pinned to. Pass a port to use one other than 18099.
 # Check what a server must get right before a phone can sign in with a passkey.
-android-native-passkey-preflight port="18099":
+passkey-preflight-android port="18099":
     ./scripts/passkey-preflight.sh {{ port }}
 
-# Build, install and launch the native Android client on a device or emulator.
-android-native-run:
+# Build, install and launch the Android client on a device or emulator.
+run-android:
     #!/usr/bin/env bash
     set -euo pipefail
     # Locate the Android SDK.
@@ -523,7 +522,7 @@ android-native-run:
         fi
     fi
     echo "==> building the native client (sdk $SDK)"
-    cd android-native
+    cd android
     ./gradlew --console=plain :app:assembleDirectDebug
     APK="app/build/outputs/apk/direct/debug/app-direct-debug.apk"
     echo "==> installing $APK on $DEVICE"
@@ -538,22 +537,22 @@ android-native-run:
     echo "==> launching"
     "$ADB" -s "$DEVICE" shell am start -n ru.tinyops.android.turboist/ru.tinyops.turboist.nativeapp.MainActivity
 
-# `android-native-run` builds, installs and starts the app in one go, which is
+# `run-android` builds, installs and starts the app in one go, which is
 # what you want while writing code. This one only puts a build on a phone: it
 # does not launch it, and it can install the **minified release** build, which
-# is the shape a tester should be given and the one `android-native-release`
+# is the shape a tester should be given and the one `release-android`
 # cannot hand to a device — a store bundle is not installable.
 #
 # Pass `release` to install that build. It reads the same Keychain credentials
-# as `android-native-release`, and the recipe insists on them: without them
+# as `release-android`, and the recipe insists on them: without them
 # Gradle produces an *unsigned* APK, which the phone refuses at install time
 # rather than at build time.
 #
-# The SDK is located exactly like `android-native-run` does; the target device is
+# The SDK is located exactly like `run-android` does; the target device is
 # picked with fzf, or set ANDROID_DEVICE_ID=<serial> to skip the picker.
 #
-# Install the native Android client's APK on a connected device.
-android-native-deploy variant="debug":
+# Install the Android client's APK on a connected device.
+deploy-android variant="debug":
     #!/usr/bin/env bash
     set -euo pipefail
     VARIANT="{{ variant }}"
@@ -631,7 +630,7 @@ android-native-deploy variant="debug":
     fi
 
     echo "==> building the $VARIANT APK (sdk $SDK)"
-    cd android-native
+    cd android
     if [ "$VARIANT" = "release" ]; then
         # Stamped the same way the GitHub release APK is, so a report from a
         # phone names the exact code that produced what is running on it.
@@ -673,7 +672,7 @@ android-native-deploy variant="debug":
 
     echo "==> done"
     echo "    installed the $VARIANT build on $DEVICE"
-    echo "    start it from the launcher, or: just android-native-run"
+    echo "    start it from the launcher, or: just run-android"
 
 e2eUser := env_var_or_default("TURBOIST_E2E_USER", "harness")
 e2ePassword := env_var_or_default("TURBOIST_E2E_PASSWORD", "harness-password")
@@ -695,12 +694,12 @@ e2eAppHost := env_var_or_default("TURBOIST_E2E_APP_HOST", "")
 # Everything started here is stopped again on the way out, including after a
 # failure, and a failure leaves the server log and a logcat capture behind.
 #
-# Drive the native Android client on an emulator against a freshly built server.
-android-native-e2e:
+# Drive the Android client on an emulator against a freshly built server.
+e2e-android:
     #!/usr/bin/env bash
     set -euo pipefail
     ROOT="{{ justfile_directory() }}"
-    OUT="$ROOT/android-native/build/e2e"
+    OUT="$ROOT/android/build/e2e"
     rm -rf "$OUT"
     mkdir -p "$OUT"
 
@@ -809,7 +808,7 @@ android-native-e2e:
     "$ADB" -s "$DEVICE" logcat -c >/dev/null 2>&1 || true
 
     echo "==> running the on-device suite"
-    cd "$ROOT/android-native"
+    cd "$ROOT/android"
     set +e
     ANDROID_SERIAL="$DEVICE" ./gradlew --console=plain :app:connectedDirectDebugAndroidTest -Pturboist.debuggable=true \
         "-Pandroid.testInstrumentationRunnerArguments.turboistAppBaseUrl=http://$APP_HOST:$PORT" \
@@ -824,7 +823,7 @@ android-native-e2e:
         echo "==> the on-device run failed" >&2
         echo "    server log:  $OUT/server.log" >&2
         echo "    device log:  $OUT/logcat.txt" >&2
-        echo "    report:      $ROOT/android-native/app/build/reports/androidTests/connected/debug/index.html" >&2
+        echo "    report:      $ROOT/android/app/build/reports/androidTests/connected/debug/index.html" >&2
         exit "$STATUS"
     fi
     echo "==> done"

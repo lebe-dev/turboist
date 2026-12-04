@@ -19,7 +19,7 @@ fi
 if ! security find-generic-password -a "${USER}-store" -s "$service" >/dev/null 2>&1 \
     || ! security find-generic-password -a "${USER}-key" -s "$service" >/dev/null 2>&1; then
     echo "error: the Android signing passwords are not in the macOS Keychain." >&2
-    echo "  Run once: just android-native-signing-store" >&2
+    echo "  Run once: just signing-store-android" >&2
     exit 1
 fi
 

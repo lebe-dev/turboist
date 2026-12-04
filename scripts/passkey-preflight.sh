@@ -22,8 +22,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORT="${1:-18099}"
-OUT="$ROOT/android-native/build/passkey-preflight"
-FIXTURES="$ROOT/android-native/app/src/testDebug/resources/passkey"
+OUT="$ROOT/android/build/passkey-preflight"
+FIXTURES="$ROOT/android/app/src/testDebug/resources/passkey"
 
 # The host the credentials would be bound to. Any name works here — nothing
 # resolves it — but it has to match the recordings, which were taken against it.

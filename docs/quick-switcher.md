@@ -2,7 +2,7 @@
 
 One panel to jump to any task or project, or to write a new task down, without leaving the
 current screen. Available in the web app (desktop and the iOS shell) and in the
-native Android client.
+Android client.
 
 ## Opening it
 
@@ -10,7 +10,7 @@ native Android client.
 |---|---|
 | Web, desktop | `⌘P` on macOS, `Ctrl+P` elsewhere (it replaces the browser's print shortcut inside the app), or the ⌘ button in the top bar |
 | Web on a phone / iOS shell | the ⌘ button in the top bar |
-| Native Android | the search-list button in the top bar of every list screen |
+| Android | the search-list button in the top bar of every list screen |
 
 `/` still opens the full search page, and the Android search screen stays as it was:
 the switcher is for reaching one thing quickly, the search page is for browsing results.

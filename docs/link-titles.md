@@ -12,7 +12,7 @@ The link moves into the description, followed by the page's own summary
 (`og:description`) and whatever the description already said.
 
 Off by default. Turn it on in **Settings → Inbox → Link titles** on the web, or
-**Settings → Rules → Link titles** in the native Android app.
+**Settings → Rules → Link titles** in the Android app.
 
 ## What counts as a link
 

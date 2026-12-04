@@ -1,6 +1,6 @@
 # Web and iOS offline support
 
-The web app, the iOS shell and the desktop shell share the offline layer in `frontend/src/lib/offline/`. The native Android client uses a separate [replica and sync engine](android.md).
+The web app, the iOS shell and the desktop shell share the offline layer in `frontend/src/lib/offline/`. The Android client uses a separate [replica and sync engine](android.md).
 
 ## Reads
 
