@@ -7,6 +7,7 @@
 	import { calendars as calendarsApi } from '$lib/api/endpoints/calendars';
 	import { getApiClient } from '$lib/api/client';
 	import { describeError } from '$lib/utils/taskActions';
+	import { openAuthUrl } from '$lib/native/externalLinks';
 
 	let busy = $state(false);
 
@@ -15,7 +16,7 @@
 		busy = true;
 		try {
 			const res = await calendarsApi.googleStart(getApiClient());
-			window.location.href = res.url;
+			if (openAuthUrl(res.url)) busy = false;
 		} catch (err) {
 			toast.error(describeError(err, $t('settings.calendars.connectFailed')));
 			busy = false;

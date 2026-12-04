@@ -18,6 +18,7 @@
 	import { troikiStore } from '$lib/stores/troiki.svelte';
 	import { settingsStore } from '$lib/stores/settings.svelte';
 	import { soundStore } from '$lib/stores/sound.svelte';
+	import { recentItemsStore } from '$lib/stores/recentItems.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import TaskTree from '$lib/components/task/TaskTree.svelte';
 	import CompletedTasksGroup from '$lib/components/project/CompletedTasksGroup.svelte';
@@ -197,7 +198,8 @@
 		}
 		const client = getApiClient();
 		try {
-			await projectsApi.createTask(client, target.projectId, payload);
+			const created = await projectsApi.createTask(client, target.projectId, payload);
+			recentItemsStore.visitTask(created);
 			toast.success(
 				$t('troiki.toast.addedTo', { values: { section: sectionLabel(addCategory) } })
 			);

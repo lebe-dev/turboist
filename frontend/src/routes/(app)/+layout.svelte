@@ -374,6 +374,18 @@
 		};
 		window.addEventListener('turboist:quick-add', handler);
 
+		const onTaskCreated = (e: Event) => {
+			const task = (e as CustomEvent<{ task?: Task }>).detail?.task;
+			if (task) recentItemsStore.visitTask(task);
+		};
+		const onStorage = (e: StorageEvent) => {
+			if (e.key === null || e.key.startsWith('turboist:recentItems')) {
+				recentItemsStore.reload();
+			}
+		};
+		window.addEventListener('turboist:task-created', onTaskCreated);
+		window.addEventListener('storage', onStorage);
+
 		// A native deep link (lock-screen widget) that arrived before this layout
 		// was mounted stashes a pending flag instead of dispatching; drain it now
 		// that the listener is live, and let warm deep links dispatch normally.
@@ -386,6 +398,8 @@
 		return () => {
 			markAppLayoutGone();
 			window.removeEventListener('turboist:quick-add', handler);
+			window.removeEventListener('turboist:task-created', onTaskCreated);
+			window.removeEventListener('storage', onStorage);
 		};
 	});
 

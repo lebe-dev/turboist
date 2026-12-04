@@ -28,7 +28,11 @@ vi.mock('$lib/api/endpoints/projects', () => ({
 import type { Project } from '$lib/api/types';
 import { projectsStore } from '$lib/stores/projects.svelte';
 import { recentProjectsStore } from '$lib/stores/recentProjects.svelte';
-import { recentItemsStore } from '$lib/stores/recentItems.svelte';
+import {
+	recentItemsStore,
+	taskToRecentEntry,
+	visitRecentItemInStorage
+} from '$lib/stores/recentItems.svelte';
 import QuickSwitcher from './QuickSwitcher.svelte';
 
 /** The shape `tasks.createInbox` and `projects.createTask` answer with, as far as the panel reads it. */
@@ -148,5 +152,35 @@ describe('QuickSwitcher', () => {
 		await waitFor(() => expect(screen.getByText('Fresh 101')).toBeTruthy());
 
 		await waitFor(() => expect(list.scrollTop).toBe(0));
+	});
+
+	it('reloads recents on open so tasks added from another window lead the list', async () => {
+		const store = new Map<string, string>();
+		vi.stubGlobal('localStorage', {
+			getItem: (k: string) => store.get(k) ?? null,
+			setItem: (k: string, v: string) => void store.set(k, String(v)),
+			removeItem: (k: string) => void store.delete(k),
+			clear: () => store.clear(),
+			key: (i: number) => [...store.keys()][i] ?? null,
+			get length() {
+				return store.size;
+			}
+		} as Storage);
+		try {
+			recentItemsStore.clear();
+			recentItemsStore.visitTask({ id: 1, title: 'Older task', labels: [] });
+			const { rerender } = render(QuickSwitcher, { open: false });
+
+			visitRecentItemInStorage(
+				'turboist:recentItems',
+				taskToRecentEntry({ id: 99, title: 'Added in Quick Add', labels: [] })
+			);
+
+			await rerender({ open: true });
+			const rows = screen.getAllByRole('option');
+			expect(rows[0].textContent).toContain('Added in Quick Add');
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 });

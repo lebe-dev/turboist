@@ -26,3 +26,17 @@ export function openExternalLink(href: string): void {
 		window.open(href, '_blank', 'noopener,noreferrer');
 	}
 }
+
+/**
+ * Open an OAuth URL. On desktop, hand off to the default browser so the app
+ * window stays open; returns true when handled externally.
+ */
+export function openAuthUrl(url: string): boolean {
+	if (typeof window === 'undefined') return false;
+	if (isDesktopPlatform()) {
+		openInDefaultBrowser(url);
+		return true;
+	}
+	window.location.href = url;
+	return false;
+}

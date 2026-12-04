@@ -57,6 +57,62 @@ export function readRecentItems(key: string = STORAGE_KEY): RecentEntry[] {
 	}
 }
 
+export interface RecentTaskSnapshot {
+	id: number;
+	title: string;
+	labels?: readonly { name: string }[];
+}
+
+export function taskToRecentEntry(task: RecentTaskSnapshot): RecentEntry {
+	return {
+		kind: 'task',
+		id: task.id,
+		title: task.title,
+		labels: (task.labels ?? []).map((l) => l.name)
+	};
+}
+
+function prependRecentEntry(
+	entries: RecentEntry[],
+	entry: RecentEntry,
+	key: string | null
+): RecentEntry[] | null {
+	if (!Number.isFinite(entry.id)) return null;
+	const snapshot: RecentEntry = {
+		kind: entry.kind,
+		id: entry.id,
+		title: entry.title,
+		labels: [...entry.labels]
+	};
+	const first = entries[0];
+	if (
+		first &&
+		first.kind === snapshot.kind &&
+		first.id === snapshot.id &&
+		first.title === snapshot.title &&
+		first.labels.join('\n') === snapshot.labels.join('\n')
+	) {
+		return null;
+	}
+	const next = [
+		snapshot,
+		...entries.filter((e) => !(e.kind === snapshot.kind && e.id === snapshot.id))
+	];
+	return limitEntries(next, key);
+}
+
+/** Update a workspace's persisted recent-items list from another window (e.g. Quick Add panel). */
+export function visitRecentItemInStorage(key: string, entry: RecentEntry): void {
+	if (typeof localStorage === 'undefined') return;
+	const next = prependRecentEntry(readRecentItems(key), entry, key);
+	if (!next) return;
+	try {
+		localStorage.setItem(key, JSON.stringify(next));
+	} catch {
+		// ignore (quota / disabled storage)
+	}
+}
+
 class RecentItemsStore {
 	private key: string | null = STORAGE_KEY;
 
@@ -65,29 +121,25 @@ class RecentItemsStore {
 
 	/** Record that the user opened a task or project; moves it to the front. */
 	visit(entry: RecentEntry): void {
-		if (!Number.isFinite(entry.id)) return;
-		const snapshot: RecentEntry = {
-			kind: entry.kind,
-			id: entry.id,
-			title: entry.title,
-			labels: [...entry.labels]
-		};
-		const first = this.entries[0];
+		const next = prependRecentEntry(this.entries, entry, this.key);
+		if (!next) return;
+		this.entries = next;
+		this.persist();
+	}
+
+	visitTask(task: RecentTaskSnapshot): void {
+		this.visit(taskToRecentEntry(task));
+	}
+
+	reload(): void {
 		if (
-			first &&
-			first.kind === snapshot.kind &&
-			first.id === snapshot.id &&
-			first.title === snapshot.title &&
-			first.labels.join('\n') === snapshot.labels.join('\n')
+			this.key === null ||
+			typeof localStorage === 'undefined' ||
+			typeof localStorage.getItem !== 'function'
 		) {
 			return;
 		}
-		const next = [
-			snapshot,
-			...this.entries.filter((e) => !(e.kind === snapshot.kind && e.id === snapshot.id))
-		];
-		this.entries = limitEntries(next, this.key);
-		this.persist();
+		this.entries = readRecentItems(this.key);
 	}
 
 	/** Drop an entry whose row is gone (deleted, or not found when opened). */

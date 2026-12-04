@@ -378,6 +378,7 @@
 		if (!sec) return;
 		try {
 			const created = await sectionsApi.createTask(getApiClient(), sec.id, payload);
+			recentItemsStore.visitTask(created);
 			taskList.items = [...taskList.items, created];
 			toast.success($t('page.project.taskAdded'));
 		} catch (err) {
@@ -391,6 +392,7 @@
 	): Promise<void> {
 		try {
 			const created = await projectsApi.createTask(getApiClient(), projectId, payload);
+			recentItemsStore.visitTask(created);
 			taskList.items = [...taskList.items, created];
 			toast.success($t('page.project.taskAdded'));
 		} catch (err) {

@@ -3,7 +3,9 @@ import {
 	recentItemsStore,
 	RECENT_ITEMS_MEMORY,
 	readRecentItems,
-	recentItemsWorkspaceKey
+	recentItemsWorkspaceKey,
+	taskToRecentEntry,
+	visitRecentItemInStorage
 } from './recentItems.svelte';
 
 function createStorageMock(): Storage {
@@ -61,6 +63,24 @@ describe('recentItemsStore', () => {
 		recentItemsStore.forget('task', 1);
 		expect(recentItemsStore.entries.map((e) => e.kind)).toEqual(['project']);
 		expect(JSON.parse(localStorage.getItem('turboist:recentItems')!)).toHaveLength(1);
+	});
+
+	it('records a task snapshot and reloads entries persisted from another window', () => {
+		const key = recentItemsWorkspaceKey('https://app.example', 9);
+		recentItemsStore.useStorageKey(key);
+		recentItemsStore.visitTask({ id: 10, title: 'First', labels: [{ name: 'work' }] });
+
+		visitRecentItemInStorage(
+			key,
+			taskToRecentEntry({ id: 11, title: 'From Quick Add', labels: [] })
+		);
+		recentItemsStore.reload();
+
+		expect(recentItemsStore.entries.map((e) => `${e.kind}:${e.id}:${e.title}`)).toEqual([
+			'task:11:From Quick Add',
+			'task:10:First'
+		]);
+		recentItemsStore.useStorageKey('turboist:recentItems');
 	});
 });
 
