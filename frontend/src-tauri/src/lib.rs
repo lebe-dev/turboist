@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use tauri::menu::{AboutMetadata, Menu, MenuItemKind, PredefinedMenuItem};
+use tauri::menu::{AboutMetadata, Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
 use tauri::{Emitter, Manager, State};
 use url::Url;
 
@@ -15,6 +15,7 @@ mod session;
 mod share;
 mod shortcuts;
 mod sse;
+mod updater;
 mod window_chrome;
 
 use events_owner::{EventOwner, OwnerStatus};
@@ -585,6 +586,14 @@ fn app_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<Menu<
     )?;
     application.remove_at(0)?;
     application.insert(&about, 0)?;
+    let check = MenuItem::with_id(
+        app,
+        updater::CHECK_FOR_UPDATES_ID,
+        "Check for Updates...",
+        true,
+        None::<&str>,
+    )?;
+    application.insert(&check, 1)?;
     Ok(menu)
 }
 
@@ -599,6 +608,8 @@ pub fn run() {
     tauri::Builder::default()
         .menu(app_menu)
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(transport)
         .manage(session)
         .manage(EventOwner::default())
@@ -609,6 +620,7 @@ pub fn run() {
                 session.set_app(app.handle().clone());
             }
             app.manage(shortcuts::Shortcuts::install(app.handle()));
+            app.manage(updater::Updater::install(app.handle()));
             quick_add::enable_overlay_behavior(app.handle());
             share::start_pickup(app.handle().clone());
             if let Some(window) = app.get_webview_window(quick_add::MAIN_LABEL) {
@@ -669,8 +681,18 @@ pub fn run() {
             quick_add::desktop_quick_add_take_paste,
             quick_add::desktop_clipboard_read_text,
             shortcuts::desktop_shortcuts_status,
-            shortcuts::desktop_shortcuts_set
+            shortcuts::desktop_shortcuts_set,
+            updater::desktop_updater_status,
+            updater::desktop_updater_set_preferences,
+            updater::desktop_updater_check,
+            updater::desktop_updater_install,
+            updater::desktop_updater_dismiss
         ])
+        .on_menu_event(|app, event| {
+            if event.id().as_ref() == updater::CHECK_FOR_UPDATES_ID {
+                updater::spawn_menu_check(app);
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
