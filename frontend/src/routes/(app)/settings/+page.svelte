@@ -463,6 +463,24 @@
 				<DesktopUpdatesSection />
 			{/if}
 
+			<section class="flex flex-col gap-3 rounded-lg border border-border bg-card p-5 shadow-sm">
+				<div class="flex items-start justify-between gap-3">
+					<div class="flex flex-col gap-0.5">
+						<h2 class="text-sm font-semibold">{$t('settings.project.bugButtonHeading')}</h2>
+						<p class="text-xs text-muted-foreground">{$t('settings.project.bugButtonDescription')}</p>
+						{#if labelsStore.items.length === 0}
+							<p class="text-xs text-muted-foreground">{$t('settings.project.bugButtonEmpty')}</p>
+						{/if}
+					</div>
+					<Switch
+						checked={settingsStore.bugButtonEnabled}
+						onCheckedChange={setBugButtonEnabled}
+						disabled={labelsStore.items.length === 0}
+						aria-label={$t('settings.project.bugButtonToggle')}
+					/>
+				</div>
+			</section>
+
 			<section class="flex items-center justify-between rounded-lg border border-border bg-card px-5 py-4 shadow-sm">
 				<div class="flex flex-col gap-0.5">
 					<h2 class="text-sm font-semibold">{$t('settings.version.heading')}</h2>
@@ -620,24 +638,6 @@
 		</Tabs.Content>
 
 		<Tabs.Content value="project" class="flex flex-col gap-4">
-			<section class="flex flex-col gap-3 rounded-lg border border-border bg-card p-5 shadow-sm">
-				<div class="flex items-start justify-between gap-3">
-					<div class="flex flex-col gap-0.5">
-						<h2 class="text-sm font-semibold">{$t('settings.project.bugButtonHeading')}</h2>
-						<p class="text-xs text-muted-foreground">{$t('settings.project.bugButtonDescription')}</p>
-						{#if labelsStore.items.length === 0}
-							<p class="text-xs text-muted-foreground">{$t('settings.project.bugButtonEmpty')}</p>
-						{/if}
-					</div>
-					<Switch
-						checked={settingsStore.bugButtonEnabled}
-						onCheckedChange={setBugButtonEnabled}
-						disabled={labelsStore.items.length === 0}
-						aria-label={$t('settings.project.bugButtonToggle')}
-					/>
-				</div>
-			</section>
-
 			<section class="flex flex-col gap-3 rounded-lg border border-border bg-card p-5 shadow-sm">
 				<div class="flex flex-col gap-0.5">
 					<h2 class="text-sm font-semibold">{$t('settings.project.bugLabelsHeading')}</h2>

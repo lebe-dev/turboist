@@ -141,7 +141,7 @@ fun SettingsSectionScreen(
                 SettingsSection.SECURITY -> SettingsSectionLinks(section, destinations)
                 SettingsSection.DEVICE -> DeviceSection(state, callbacks, destinations, suggestions)
                 SettingsSection.ABOUT -> {
-                    AboutSection(state)
+                    AboutSection(state, callbacks)
                     updates()
                 }
             }

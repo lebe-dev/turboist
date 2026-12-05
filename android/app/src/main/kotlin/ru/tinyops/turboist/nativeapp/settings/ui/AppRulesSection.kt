@@ -236,19 +236,6 @@ private fun LabelListSettings(
         }
     }
 
-    SettingsGroupLabel(stringResource(R.string.settings_project_bugButtonHeading))
-    SettingsGroup {
-        row {
-            SettingsSwitchRow(
-                titleRes = R.string.settings_project_bugButtonToggle,
-                checked = state.user.bugButtonEnabled,
-                onCheckedChange = callbacks.onSetBugButtonEnabled,
-                descriptionRes = R.string.settings_project_bugButtonDescription,
-                enabled = labels.isNotEmpty(),
-            )
-        }
-    }
-
     SettingsGroupLabel(stringResource(R.string.settings_project_bugLabelsHeading))
     Hint(R.string.settings_project_bugLabelsDescription)
     SettingsGroup {

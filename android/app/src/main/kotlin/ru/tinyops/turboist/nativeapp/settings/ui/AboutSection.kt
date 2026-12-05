@@ -17,7 +17,8 @@ import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.settings.SettingsUiState
 
 /**
- * What this build is, and the documents that govern using it.
+ * What this build is, whether the bug button is offered, and the documents that
+ * govern using it.
  *
  * The version is read from the installed package, so it is the artifact's own
  * answer rather than a constant that can drift from it; on a build made by a
@@ -31,8 +32,24 @@ import ru.tinyops.turboist.nativeapp.settings.SettingsUiState
  * at all until there is a server to open them on.
  */
 @Composable
-internal fun AboutSection(state: SettingsUiState) {
+internal fun AboutSection(
+    state: SettingsUiState,
+    callbacks: SettingsCallbacks,
+) {
     val links = LocalUriHandler.current
+
+    SettingsGroupLabel(stringResource(R.string.settings_project_bugButtonHeading))
+    SettingsGroup {
+        row {
+            SettingsSwitchRow(
+                titleRes = R.string.settings_project_bugButtonToggle,
+                checked = state.user.bugButtonEnabled,
+                onCheckedChange = callbacks.onSetBugButtonEnabled,
+                descriptionRes = R.string.settings_project_bugButtonDescription,
+                enabled = state.nameableLabels.isNotEmpty(),
+            )
+        }
+    }
 
     SettingsGroup(modifier = Modifier.padding(top = 8.dp)) {
         row {
