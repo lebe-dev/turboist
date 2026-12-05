@@ -287,6 +287,25 @@ class ReplicaRules(
         }
     }
 
+    /**
+     * Takes every open subtask out of the week when the task above it leaves the
+     * week for the unplanned state.
+     *
+     * A subtask left planned would keep showing as week work after the user
+     * dropped the plan for the whole piece. Only week subtasks are touched - one
+     * already parked in the backlog stays there - and due dates are kept, exactly
+     * as they are on the parent.
+     */
+    suspend fun cascadeUnplanWeek(
+        taskLocalId: Long,
+        at: Long,
+    ) {
+        for (child in descendants(taskLocalId)) {
+            if (!cascades(child) || child.planState != PlanState.WEEK) continue
+            db.tasks().update(child.copy(planState = PlanState.NONE, updatedAt = at))
+        }
+    }
+
     private fun cascades(child: TaskRow): Boolean = child.status == TaskStatus.OPEN && child.inboxId == null
 
     // --- the priority a place in the daily plan fixes -------------------------

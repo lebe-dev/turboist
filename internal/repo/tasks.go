@@ -697,6 +697,35 @@ func (r *TaskRepo) CascadeUnparkToDescendants(ctx context.Context, parentID int6
 	return nil
 }
 
+// CascadeUnplanWeekToDescendants takes every open descendant of parentID, at any
+// depth, out of the week when the parent leaves it for the unplanned state. A
+// subtask left planned would keep showing as week work after the user dropped the
+// plan for the whole piece.
+//
+// Only week descendants are touched - one already parked in the backlog stays
+// there - and due dates are kept: the parent keeps its own, and a day the user
+// picked is not undone by removing the week commitment. Completed/cancelled and
+// inbox descendants are skipped for the same reasons as in
+// CascadeBacklogToDescendants.
+func (r *TaskRepo) CascadeUnplanWeekToDescendants(ctx context.Context, parentID int64) error {
+	const op = "repo.tasks.CascadeUnplanWeekToDescendants"
+	now := model.FormatUTC(time.Now())
+	_, err := r.db.ExecContext(ctx,
+		`WITH RECURSIVE descendants(id) AS (
+			SELECT id FROM tasks WHERE parent_id = ?
+			UNION ALL
+			SELECT t.id FROM tasks t JOIN descendants d ON t.parent_id = d.id
+		 )
+		 UPDATE tasks SET plan_state = 'none', updated_at = ?
+		 WHERE id IN (SELECT id FROM descendants) AND status = 'open' AND inbox_id IS NULL
+		   AND plan_state = 'week'`,
+		parentID, now)
+	if err != nil {
+		return logErr(ctx, op, fmt.Errorf("cascade unplan week: %w", err))
+	}
+	return nil
+}
+
 // OpenChildIDs returns the IDs of parentID's open direct subtasks. Used by
 // CompleteService to cascade completion onto subtasks — one level at a time,
 // since each subtask's own completion (via CompleteService.completeAt) recurses

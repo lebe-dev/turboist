@@ -249,7 +249,12 @@ class TaskWriteRepo(
             when (edited.planState.takeIf { edit.planState != null || unparks }) {
                 PlanState.BACKLOG -> rules.cascadeBacklog(taskLocalId, at)
                 PlanState.WEEK -> rules.cascadeWeek(taskLocalId, at)
-                PlanState.NONE -> if (row.planState == PlanState.BACKLOG) rules.cascadeUnpark(taskLocalId, at)
+                PlanState.NONE ->
+                    when (row.planState) {
+                        PlanState.BACKLOG -> rules.cascadeUnpark(taskLocalId, at)
+                        PlanState.WEEK -> rules.cascadeUnplanWeek(taskLocalId, at)
+                        else -> Unit
+                    }
                 else -> Unit
             }
             val opId =
@@ -430,7 +435,12 @@ class TaskWriteRepo(
             when (state) {
                 PlanState.BACKLOG -> rules.cascadeBacklog(taskLocalId, at)
                 PlanState.WEEK -> rules.cascadeWeek(taskLocalId, at)
-                PlanState.NONE -> if (row.planState == PlanState.BACKLOG) rules.cascadeUnpark(taskLocalId, at)
+                PlanState.NONE ->
+                    when (row.planState) {
+                        PlanState.BACKLOG -> rules.cascadeUnpark(taskLocalId, at)
+                        PlanState.WEEK -> rules.cascadeUnplanWeek(taskLocalId, at)
+                        else -> Unit
+                    }
                 else -> Unit
             }
             val opId =

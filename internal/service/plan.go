@@ -119,6 +119,14 @@ func (s *PlanService) SetPlanState(ctx context.Context, taskID int64, state mode
 			return nil, err
 		}
 	}
+	// Leaving the week unpans the work under it for the mirror reason: subtasks
+	// left planned would keep showing as week work after the plan was dropped.
+	if state == model.PlanStateNone && t.PlanState == model.PlanStateWeek {
+		if err := s.tasks.CascadeUnplanWeekToDescendants(ctx, taskID); err != nil {
+			logRepoErr(ctx, op+": cascade unplan week to subtasks", err, slog.Int64("task_id", taskID))
+			return nil, err
+		}
+	}
 	log.InfoContext(ctx, "plan state changed", slog.String("op", op), slog.Int64("task_id", taskID), slog.String("state", string(state)))
 	return updated, nil
 }

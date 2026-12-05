@@ -316,6 +316,13 @@ func (h *TaskHandler) patch(c fiber.Ctx) error {
 		}
 	}
 
+	// And out of the week, exactly as service.PlanService.SetPlanState does it.
+	if updated.PlanState == model.PlanStateNone && t.PlanState == model.PlanStateWeek {
+		if err := h.taskSvc.CascadeUnplanWeek(c.Context(), id); err != nil {
+			return httpapi.ErrInternal("cascade unplan week").WithCause(err)
+		}
+	}
+
 	needsLabelUpdate := req.Title != nil || req.Labels != nil || len(req.RemovedAutoLabels) > 0
 	if needsLabelUpdate {
 		if err := h.taskSvc.PatchLabels(c.Context(), t, updated.Title, req.Labels, req.RemovedAutoLabels); err != nil {

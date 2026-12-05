@@ -214,6 +214,55 @@ class PlanCascadeTest : WriteTest() {
         }
 
     @Test
+    fun `taking a task out of the week takes the planned work under it along`() =
+        runTest {
+            val projectLocalId = givenProject(givenContext())
+            val parent = givenTask(title = "Release", serverId = 11, projectLocalId = projectLocalId)
+            val child = scheduled("Tag it", parent, projectLocalId)
+            val grandchild = scheduled("Sign the tag", child, projectLocalId)
+            tasks.plan(parent, PlanState.WEEK)
+
+            tasks.plan(parent, PlanState.NONE)
+
+            for (localId in listOf(child, grandchild)) {
+                val row = assertNotNull(db.tasks().byLocalId(localId))
+                assertEquals(PlanState.NONE, row.planState)
+                assertEquals(NOW, row.dueAt, "unplanning does not undo a day the user picked")
+            }
+        }
+
+    @Test
+    fun `taking a task out of the week leaves a parked subtask in the backlog`() =
+        runTest {
+            val projectLocalId = givenProject(givenContext())
+            val parent = givenTask(title = "Release", serverId = 11, projectLocalId = projectLocalId)
+            val child = scheduled("Tag it", parent, projectLocalId)
+            tasks.plan(parent, PlanState.WEEK)
+            db.tasks().update(assertNotNull(db.tasks().byLocalId(child)).copy(planState = PlanState.BACKLOG))
+
+            tasks.plan(parent, PlanState.NONE)
+
+            assertEquals(
+                PlanState.BACKLOG,
+                assertNotNull(db.tasks().byLocalId(child)).planState,
+                "a parked subtask is a separate decision",
+            )
+        }
+
+    @Test
+    fun `unplanning a task through an edit takes its week subtasks out of the plan`() =
+        runTest {
+            val projectLocalId = givenProject(givenContext())
+            val parent = givenTask(title = "Release", serverId = 11, projectLocalId = projectLocalId)
+            val child = scheduled("Tag it", parent, projectLocalId)
+            tasks.plan(parent, PlanState.WEEK)
+
+            tasks.patch(parent, TaskEdit(planState = PlanState.NONE))
+
+            assertEquals(PlanState.NONE, assertNotNull(db.tasks().byLocalId(child)).planState)
+        }
+
+    @Test
     fun `unplanning a task through an edit takes its parked subtasks out of the backlog`() =
         runTest {
             val projectLocalId = givenProject(givenContext())
