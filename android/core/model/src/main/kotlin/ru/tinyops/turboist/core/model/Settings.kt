@@ -52,6 +52,8 @@ data class HarpoonRef(
 data class UserSettings(
     val weeklyUnplannedExcludedLabelIds: List<Long> = emptyList(),
     val bugLabelIds: List<Long> = emptyList(),
+    /** Shows a dedicated bug button beside the capture button. Off by default. */
+    val bugButtonEnabled: Boolean = false,
     val locale: String = "",
     val publicView: Boolean = false,
     val bannerText: String = "",

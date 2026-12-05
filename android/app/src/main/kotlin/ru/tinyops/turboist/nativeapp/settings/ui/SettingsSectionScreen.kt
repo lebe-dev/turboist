@@ -62,6 +62,7 @@ fun SettingsSectionScreen(
                 onSetLocale = presenter::setLocale,
                 onSetPublicView = presenter::setPublicView,
                 onSetTroikiEnabled = presenter::setTroikiEnabled,
+                onSetBugButtonEnabled = presenter::setBugButtonEnabled,
                 onSetCalendarEnabled = presenter::setCalendarEnabled,
                 onSetCalendarHidePastEvents = presenter::setCalendarHidePastEvents,
                 onEditBannerText = presenter::editBannerText,

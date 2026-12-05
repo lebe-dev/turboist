@@ -23,6 +23,8 @@ data class QuickAddRequest(
     val sectionLocalId: Long? = null,
     /** True when the sheet is opened from the Today screen, which then leads with its projects. */
     val todayProjects: Boolean = false,
+    /** True when the sheet is opened already tagged with the bug labels and the highest priority. */
+    val bug: Boolean = false,
 )
 
 /**

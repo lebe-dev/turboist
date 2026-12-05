@@ -62,6 +62,7 @@
 
 	import PlusIcon from 'phosphor-svelte/lib/Plus';
 	import CardsIcon from 'phosphor-svelte/lib/Cards';
+	import BugIcon from 'phosphor-svelte/lib/Bug';
 
 	let { children } = $props();
 
@@ -130,6 +131,7 @@
 	let loadStarted = $state(false);
 	let loadFailed = $state(false);
 	let quickOpen = $state(false);
+	let quickBug = $state(false);
 	let mobileSidebarOpen = $state(false);
 	let templateSheetOpen = $state(false);
 	let projectPickerOpen = $state(false);
@@ -381,8 +383,24 @@
 	function onQuickAdd(): void {
 		followUpOverride = null;
 		quickAddPrefill = null;
+		quickBug = false;
 		quickOpen = true;
 	}
+
+	function onBugAdd(): void {
+		if (settingsStore.bugLabelIds.length === 0) {
+			toast.error($t('project.bugLabelsNotConfigured'));
+			return;
+		}
+		followUpOverride = null;
+		quickAddPrefill = null;
+		quickBug = true;
+		quickOpen = true;
+	}
+
+	const bugButtonEnabled = $derived(
+		settingsStore.bugButtonEnabled && settingsStore.bugLabelIds.length > 0
+	);
 
 	$effect(() => {
 		const handler = (e: Event) => {
@@ -394,6 +412,7 @@
 				dayPart: detail?.dayPart ?? 'none'
 			};
 			followUpOverride = null;
+			quickBug = false;
 			quickOpen = true;
 		};
 		window.addEventListener('turboist:quick-add', handler);
@@ -581,6 +600,7 @@
 	}
 
 	function onFollowUpNext(task: Task): void {
+		quickBug = false;
 		followUpOverride = {
 			projectId: task.projectId,
 			labelIds: task.labels.map((l) => l.id),
@@ -891,6 +911,7 @@
 		<div class="flex min-w-0 flex-1 flex-col" class:select-none={noTextSelection}>
 			<Topbar
 				onQuickAdd={quickAddHidden ? undefined : onQuickAdd}
+				onBugAdd={quickAddHidden || !bugButtonEnabled ? undefined : onBugAdd}
 				onQuickSwitcher={() => (quickSwitcherOpen = true)}
 				onPickTemplate={quickAddHidden ? undefined : onPickTemplate}
 				onMenuClick={() => (mobileSidebarOpen = true)}
@@ -981,6 +1002,7 @@
 		defaultParentId={quickAddParent.id}
 		defaultParentTitle={quickAddParent.title}
 		defaultSectionId={followUpOverride?.sectionId ?? null}
+		defaultBug={quickBug}
 		onSubmit={onQuickSubmit}
 	/>
 	{#if groupSnapshot}
@@ -1012,6 +1034,16 @@
 		busy={groupBusy || bulkBusy}
 	/>
 	{#if !quickAddHidden && !taskSelectionStore.mode}
+		{#if bugButtonEnabled}
+			<button
+				onclick={onBugAdd}
+				class="fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom))] right-6 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg active:scale-95 transition-transform md:hidden"
+				aria-label={$t('project.createBugAriaLabel')}
+				title={$t('project.createBugAriaLabel')}
+			>
+				<BugIcon class="h-7 w-7" />
+			</button>
+		{/if}
 		<button
 			onclick={fabClick}
 			onpointerdown={fabPointerDown}

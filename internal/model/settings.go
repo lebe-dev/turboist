@@ -29,10 +29,13 @@ const (
 type UserSettings struct {
 	WeeklyUnplannedExcludedLabelIDs []int64 `json:"weeklyUnplannedExcludedLabelIds"`
 	BugLabelIDs                     []int64 `json:"bugLabelIds"`
-	Locale                          string  `json:"locale"`
-	PublicView                      bool    `json:"publicView"`
-	BannerText                      string  `json:"bannerText"`
-	BannerPublished                 bool    `json:"bannerPublished"`
+	// BugButtonEnabled shows a dedicated bug button next to the capture button.
+	// Off by default, because filing bugs is not what every workspace uses.
+	BugButtonEnabled bool   `json:"bugButtonEnabled"`
+	Locale           string `json:"locale"`
+	PublicView       bool   `json:"publicView"`
+	BannerText       string `json:"bannerText"`
+	BannerPublished  bool   `json:"bannerPublished"`
 
 	// BannerDayPart narrows the Today banner to a single day phase. Empty means
 	// "all day" (no restriction); otherwise the banner is shown only while that

@@ -64,6 +64,7 @@ data class SettingsCallbacks(
     val onSetLocale: (String) -> Unit = {},
     val onSetPublicView: (Boolean) -> Unit = {},
     val onSetTroikiEnabled: (Boolean) -> Unit = {},
+    val onSetBugButtonEnabled: (Boolean) -> Unit = {},
     val onSetCalendarEnabled: (Boolean) -> Unit = {},
     val onSetCalendarHidePastEvents: (Boolean) -> Unit = {},
     val onEditBannerText: (String) -> Unit = {},

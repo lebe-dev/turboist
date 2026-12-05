@@ -429,6 +429,22 @@ describe('QuickAddDialog bug shortcut', () => {
 		expect(onSubmit.mock.calls[0][0].labels).toEqual(['bug', 'urgent']);
 	});
 
+	it('opens already tagged as a bug when asked for it', async () => {
+		labelsStore.setItems([label(3, 'bug'), label(4, 'urgent')]);
+		settingsStore.value = { ...settingsStore.value, bugLabelIds: [3, 4] };
+		const onSubmit = vi.fn();
+		render(QuickAddDialog, {
+			props: { open: true, defaultTitle: 'Crash', defaultBug: true, onSubmit }
+		});
+		const dialog = await screen.findByRole('dialog');
+
+		expect(screen.getByTestId('quick-add-bug').getAttribute('aria-pressed')).toBe('true');
+		await fireEvent.submit(dialog.querySelector('form')!);
+		await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+		expect(onSubmit.mock.calls[0][0].priority).toBe('high');
+		expect(onSubmit.mock.calls[0][0].labels).toEqual(['bug', 'urgent']);
+	});
+
 	it('restores the previous priority when switched off', async () => {
 		labelsStore.setItems([label(3, 'bug')]);
 		settingsStore.value = { ...settingsStore.value, bugLabelIds: [3] };

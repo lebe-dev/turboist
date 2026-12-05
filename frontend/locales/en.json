@@ -145,7 +145,12 @@
 		"project": {
 			"bugLabelsHeading": "Bug labels",
 			"bugLabelsDescription": "Labels applied automatically when filing a bug from a Software project.",
-			"bugLabelsEmpty": "No labels yet. Create labels first to configure bug filing."
+			"bugLabelsEmpty": "No labels yet. Create labels first to configure bug filing.",
+			"bugButtonHeading": "Bug button",
+			"bugButtonDescription": "Show a dedicated bug button next to the capture button. It applies the bug labels and the highest priority.",
+			"bugButtonToggle": "Show the bug button",
+			"bugButtonEmpty": "Configure at least one bug label to use the bug button.",
+			"bugButtonUpdateFailed": "Failed to update the bug button setting."
 		},
 		"projectSuggestions": {
 			"heading": "Project suggestions",

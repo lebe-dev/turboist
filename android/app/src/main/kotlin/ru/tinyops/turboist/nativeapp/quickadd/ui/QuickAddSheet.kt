@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.SwapVert
@@ -140,6 +141,11 @@ fun QuickAddHost(
         // The button opens on the project on screen, if any: a task written down
         // while looking at a project belongs to it far more often than to the inbox.
         onOpen = { presenter.open(QuickAddRequest(projectLocalId = projectLocalId, todayProjects = onToday)) },
+        onOpenBug = {
+            presenter.open(
+                QuickAddRequest(projectLocalId = projectLocalId, todayProjects = onToday, bug = true),
+            )
+        },
         modifier = modifier,
         showButton = showButton,
     )
@@ -159,6 +165,7 @@ fun QuickAddHost(
     callbacks: QuickAddCallbacks,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenBug: () -> Unit = {},
     showButton: Boolean = true,
 ) {
     val snackbars = remember { SnackbarHostState() }
@@ -186,16 +193,33 @@ fun QuickAddHost(
         // is not conditional on it: a share from another app opens the sheet
         // without anyone having touched the button.
         if (showButton) {
-            FloatingActionButton(
-                onClick = onOpen,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+            Column(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = stringResource(R.string.task_addTask),
-                )
+                if (state.bugButtonEnabled) {
+                    FloatingActionButton(
+                        onClick = onOpenBug,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.BugReport,
+                            contentDescription = stringResource(R.string.native_quickAdd_bugButton),
+                        )
+                    }
+                }
+                FloatingActionButton(
+                    onClick = onOpen,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = stringResource(R.string.task_addTask),
+                    )
+                }
             }
         }
         // What was just written down is said above the button rather than across

@@ -52,6 +52,7 @@
 		defaultParentId = null,
 		defaultParentTitle = '',
 		defaultSectionId = null,
+		defaultBug = false,
 		emptyProjectLabel: emptyProjectLabelProp = null,
 		wrap = null,
 		onSubmit
@@ -67,6 +68,8 @@
 		defaultParentId?: number | null;
 		defaultParentTitle?: string;
 		defaultSectionId?: number | null;
+		/** Opens with the bug labels and highest priority already applied. */
+		defaultBug?: boolean;
 		emptyProjectLabel?: string | null;
 		wrap?: { tasks: Array<{ id: number; title: string }>; warning?: string | null } | null;
 		onSubmit?: (
@@ -84,6 +87,11 @@
 
 	function initialLabelIds(): number[] {
 		const base = defaultLabelIds.map(Number);
+		if (defaultBug) {
+			for (const id of settingsStore.bugLabelIds) {
+				if (!base.includes(id)) base.push(id);
+			}
+		}
 		if (!defaultProjectId || defaultParentId !== null) return base;
 		const project = projectsStore.items.find((p) => p.id === defaultProjectId);
 		if (!project || project.labels.length === 0) return base;
@@ -99,7 +107,7 @@
 	// svelte-ignore state_referenced_locally
 	let description = $state(defaultDescription);
 	// svelte-ignore state_referenced_locally
-	let priority = $state<Priority>(defaultPriority);
+	let priority = $state<Priority>(defaultBug ? 'high' : defaultPriority);
 	// svelte-ignore state_referenced_locally
 	let dayPart = $state<DayPart>(defaultDayPart);
 	// svelte-ignore state_referenced_locally
@@ -355,7 +363,7 @@
 	function reset() {
 		titles = defaultTitle;
 		description = '';
-		priority = defaultPriority;
+		priority = defaultBug ? 'high' : defaultPriority;
 		dayPart = defaultDayPart;
 		dueDate = defaultDueDate ?? '';
 		recurrenceRule = null;
@@ -365,7 +373,7 @@
 		parentId = defaultParentId;
 		sectionId = defaultSectionId;
 		dismissedAutoLabels = [];
-		priorityBeforeBug = null;
+		priorityBeforeBug = defaultBug ? defaultPriority : null;
 	}
 
 	let prevOpen = false;
@@ -377,10 +385,11 @@
 			projectId = defaultProjectId ? String(defaultProjectId) : '';
 			labelIds = initialLabelIds();
 			labelsChanged = false;
-			priority = defaultPriority;
+			priority = defaultBug ? 'high' : defaultPriority;
 			dayPart = defaultDayPart;
 			parentId = defaultParentId;
 			sectionId = defaultSectionId;
+			priorityBeforeBug = defaultBug ? defaultPriority : null;
 		}
 		prevOpen = open;
 	});

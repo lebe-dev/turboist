@@ -304,6 +304,8 @@ class SettingsPresenter(
 
     fun setTroikiEnabled(on: Boolean) = patch(PatchUserSettingsRequest(troikiEnabled = on))
 
+    fun setBugButtonEnabled(on: Boolean) = patch(PatchUserSettingsRequest(bugButtonEnabled = on))
+
     fun setCalendarEnabled(on: Boolean) = patch(PatchUserSettingsRequest(calendarEnabled = on))
 
     fun setCalendarHidePastEvents(on: Boolean) = patch(PatchUserSettingsRequest(calendarHidePastEvents = on))

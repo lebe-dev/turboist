@@ -11,6 +11,7 @@ export const MAX_MAX_PINNED = 50;
 const EMPTY: UserSettings = {
 	weeklyUnplannedExcludedLabelIds: [],
 	bugLabelIds: [],
+	bugButtonEnabled: false,
 	locale: '',
 	publicView: false,
 	bannerText: '',
@@ -36,6 +37,10 @@ class SettingsStore {
 
 	get bugLabelIds(): number[] {
 		return this.value.bugLabelIds ?? [];
+	}
+
+	get bugButtonEnabled(): boolean {
+		return this.value.bugButtonEnabled ?? false;
 	}
 
 	get locale(): string {
@@ -86,6 +91,11 @@ class SettingsStore {
 	async setBugLabelIds(ids: number[]): Promise<void> {
 		this.value = { ...this.value, bugLabelIds: ids };
 		await settingsApi.patch(getApiClient(), { bugLabelIds: ids });
+	}
+
+	async setBugButtonEnabled(v: boolean): Promise<void> {
+		this.value = { ...this.value, bugButtonEnabled: v };
+		await settingsApi.patch(getApiClient(), { bugButtonEnabled: v });
 	}
 
 	async setLocale(loc: SupportedLocale): Promise<void> {

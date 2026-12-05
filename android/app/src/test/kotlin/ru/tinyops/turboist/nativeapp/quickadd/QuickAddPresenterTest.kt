@@ -149,6 +149,29 @@ class QuickAddPresenterTest {
         }
 
     @Test
+    fun `opening for a bug starts with the labels and the highest priority`() =
+        runTest {
+            workspace.value =
+                workspace.value.copy(bugLabelNames = listOf("errand", "urgent"), bugButtonEnabled = true)
+            val presenter = presenter()
+            watch(presenter)
+
+            presenter.open(QuickAddRequest(bug = true))
+            runCurrent()
+
+            assertTrue(presenter.state.value.bugButtonEnabled)
+            assertTrue(presenter.state.value.bugActive)
+            assertEquals(Priority.HIGH, presenter.state.value.draft.priority)
+            assertEquals(listOf("errand", "urgent"), presenter.state.value.draft.labelNames)
+
+            presenter.toggleBug()
+            runCurrent()
+
+            assertEquals(Priority.NONE, presenter.state.value.draft.priority)
+            assertEquals(emptyList(), presenter.state.value.draft.labelNames)
+        }
+
+    @Test
     fun `a captured thought goes to the inbox by default`() =
         runTest {
             val presenter = presenter()

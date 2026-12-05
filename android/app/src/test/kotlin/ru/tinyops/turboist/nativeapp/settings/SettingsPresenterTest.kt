@@ -105,6 +105,18 @@ class SettingsPresenterTest {
         }
 
     @Test
+    fun `the bug button is a preference of its own and is written on its own`() =
+        runTest {
+            val presenter = presenter()
+            runCurrent()
+
+            presenter.setBugButtonEnabled(true)
+            runCurrent()
+
+            assertEquals("""{"bugButtonEnabled":true}""", encoded(actions.userPatches.single()))
+        }
+
+    @Test
     fun `letting the banner run all day is said out loud, because it is not the none phase`() =
         runTest {
             val presenter = presenter()

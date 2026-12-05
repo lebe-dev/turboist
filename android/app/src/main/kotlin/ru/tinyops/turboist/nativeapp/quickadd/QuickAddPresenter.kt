@@ -104,6 +104,8 @@ data class QuickAddUiState(
     val bugLabelNames: List<String> = emptyList(),
     /** True while every bug label is on the draft. */
     val bugActive: Boolean = false,
+    /** True when a dedicated bug button should sit beside the capture button. */
+    val bugButtonEnabled: Boolean = false,
     /** The labels this device applied lately, most recent first — what the label row leads with. */
     val recentLabelOrder: List<Long> = emptyList(),
     /**
@@ -249,9 +251,21 @@ class QuickAddPresenter(
      */
     fun open(request: QuickAddRequest = QuickAddRequest()) {
         val draft = QuickAddDraft.from(request)
+        val bugNames = state.value.bugLabelNames
+        val prefilled =
+            if (request.bug && bugNames.isNotEmpty()) {
+                draft.copy(labelNames = (draft.labelNames + bugNames).distinct(), priority = Priority.HIGH)
+            } else {
+                draft
+            }
         editing.value =
-            Editing(visible = true, draft = draft, opened = draft, offerTodayProjects = request.todayProjects)
-                .withDayPartGuess()
+            Editing(
+                visible = true,
+                draft = prefilled,
+                opened = prefilled,
+                offerTodayProjects = request.todayProjects,
+                priorityBeforeBug = if (request.bug && bugNames.isNotEmpty()) draft.priority else null,
+            ).withDayPartGuess()
     }
 
     /**
@@ -597,6 +611,7 @@ class QuickAddPresenter(
             knownLabels = space.labels,
             bugLabelNames = space.bugLabelNames,
             bugActive = bugActive,
+            bugButtonEnabled = space.bugButtonEnabled && space.bugLabelNames.isNotEmpty(),
             lastProject =
                 order.firstNotNullOfOrNull { id -> offerable.firstOrNull { it.localId == id } }
                     ?.takeIf { it.localId != chosen },

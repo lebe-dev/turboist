@@ -41,6 +41,7 @@ fun UserSettingsDto.toUserSettings(harpoon: List<HarpoonRef> = emptyList()): Use
     UserSettings(
         weeklyUnplannedExcludedLabelIds = weeklyUnplannedExcludedLabelIds,
         bugLabelIds = bugLabelIds,
+        bugButtonEnabled = bugButtonEnabled,
         locale = locale,
         publicView = publicView,
         bannerText = bannerText,

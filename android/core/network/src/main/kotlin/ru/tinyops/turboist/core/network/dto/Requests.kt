@@ -299,6 +299,7 @@ data class InstantiateTemplateResponse(
 data class PatchUserSettingsRequest(
     val weeklyUnplannedExcludedLabelIds: List<Long>? = null,
     val bugLabelIds: List<Long>? = null,
+    val bugButtonEnabled: Boolean? = null,
     val locale: String? = null,
     val publicView: Boolean? = null,
     val bannerText: String? = null,

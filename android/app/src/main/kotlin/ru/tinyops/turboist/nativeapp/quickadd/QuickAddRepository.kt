@@ -48,10 +48,16 @@ data class QuickAddWorkspace(
     val projectLabelNames: Map<Long, List<String>> = emptyMap(),
     /** The names of the labels the bug shortcut applies, from the replicated settings; empty hides the shortcut. */
     val bugLabelNames: List<String> = emptyList(),
+    /** Whether the settings ask for a dedicated bug button beside the capture button. */
+    val bugButtonEnabled: Boolean = false,
 )
 
-/** The two replicated user preferences capture reads. */
-private data class CapturePrefs(val todayLockUntil: Long?, val bugLabelIds: List<Long>)
+/** The replicated user preferences capture reads. */
+private data class CapturePrefs(
+    val todayLockUntil: Long?,
+    val bugLabelIds: List<Long>,
+    val bugButtonEnabled: Boolean,
+)
 
 /**
  * What the capture surface reads.
@@ -87,6 +93,7 @@ class QuickAddRepository
                     todayLockUntil = prefs.todayLockUntil,
                     bugLabelNames =
                         prefs.bugLabelIds.mapNotNull { id -> labelRows.firstOrNull { it.serverId == id }?.name },
+                    bugButtonEnabled = prefs.bugButtonEnabled,
                     projectLabelNames =
                         links
                             .groupBy({ it.projectLocalId }, { names[it.labelLocalId] })
@@ -108,11 +115,11 @@ class QuickAddRepository
         /** The replicated preferences capture reads; an unreadable document counts as none set. */
         private fun observeCapturePrefs(): Flow<CapturePrefs> =
             settings.observeUserSettings().map { row ->
-                val payload = row?.payload ?: return@map CapturePrefs(null, emptyList())
+                val payload = row?.payload ?: return@map CapturePrefs(null, emptyList(), false)
                 runCatching { TurboistJson.decodeFromString(UserSettingsDto.serializer(), payload) }
                     .map { it.toUserSettings() }
-                    .map { CapturePrefs(it.todayLockUntil, it.bugLabelIds) }
-                    .getOrElse { CapturePrefs(null, emptyList()) }
+                    .map { CapturePrefs(it.todayLockUntil, it.bugLabelIds, it.bugButtonEnabled) }
+                    .getOrElse { CapturePrefs(null, emptyList(), false) }
             }
 
         /**

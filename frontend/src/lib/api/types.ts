@@ -386,6 +386,8 @@ export interface UserState {
 export interface UserSettings {
 	weeklyUnplannedExcludedLabelIds: number[];
 	bugLabelIds: number[];
+	/** Shows a dedicated bug button beside the capture button. Off by default. */
+	bugButtonEnabled: boolean;
 	locale: string;
 	publicView: boolean;
 	bannerText: string;

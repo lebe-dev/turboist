@@ -174,6 +174,7 @@ data class TaskTemplateDto(
 data class UserSettingsDto(
     val weeklyUnplannedExcludedLabelIds: List<Long> = emptyList(),
     val bugLabelIds: List<Long> = emptyList(),
+    val bugButtonEnabled: Boolean = false,
     val locale: String = "",
     val publicView: Boolean = false,
     val bannerText: String = "",
