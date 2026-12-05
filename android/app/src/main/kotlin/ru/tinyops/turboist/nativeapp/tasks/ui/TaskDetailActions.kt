@@ -3,8 +3,11 @@ package ru.tinyops.turboist.nativeapp.tasks.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.CallSplit
@@ -30,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -287,13 +291,17 @@ fun TemplatePickerSheet(
     }
 }
 
+/** Tags the scrolling list of the move sheet. */
+const val TASK_MOVE_SHEET_TAG: String = "task-move-sheet"
+
 /**
  * Where a task can be moved to: the inbox, a project, or one of that project's
  * columns.
  *
  * The columns of a project are listed under it rather than behind a second step,
  * because picking a project and then picking a column is one decision, and the
- * board a task lands on is part of where it now lives.
+ * board a task lands on is part of where it now lives. The list scrolls, since a
+ * workspace can hold more projects than one sheet shows.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -304,31 +312,43 @@ fun TaskMoveSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-            Text(
-                text = stringResource(R.string.dialog_moveTask_title),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-            TodayLockMoveHint()
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.nav_inbox)) },
-                modifier = Modifier.clickable { onPick(TaskDestination.Inbox) },
-            )
-            if (projects.isEmpty()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().testTag(TASK_MOVE_SHEET_TAG),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            item {
                 Text(
-                    text = stringResource(R.string.dialog_moveTask_noProjects),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    text = stringResource(R.string.dialog_moveTask_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 )
             }
-            for (project in projects) {
+            item { TodayLockMoveHint() }
+            item {
                 ListItem(
-                    headlineContent = { Text(project.title) },
-                    modifier = Modifier.clickable { onPick(TaskDestination.InProject(project.projectLocalId)) },
+                    headlineContent = { Text(stringResource(R.string.nav_inbox)) },
+                    modifier = Modifier.clickable { onPick(TaskDestination.Inbox) },
                 )
-                for (section in project.sections) {
+            }
+            if (projects.isEmpty()) {
+                item {
+                    Text(
+                        text = stringResource(R.string.dialog_moveTask_noProjects),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            for (project in projects) {
+                item(key = "project-${project.projectLocalId}") {
+                    ListItem(
+                        headlineContent = { Text(project.title) },
+                        modifier =
+                            Modifier.clickable { onPick(TaskDestination.InProject(project.projectLocalId)) },
+                    )
+                }
+                items(project.sections, key = { "section-${it.sectionLocalId}" }) { section ->
                     ListItem(
                         headlineContent = { Text(section.title) },
                         supportingContent = { Text(project.title) },
