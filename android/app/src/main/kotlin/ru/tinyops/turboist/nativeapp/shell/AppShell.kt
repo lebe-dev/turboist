@@ -410,6 +410,18 @@ private fun ShellScaffold(
                     }
                 }
                 val actions: @Composable RowScope.() -> Unit = {
+                    // The sync indicator leads the actions because it is the one
+                    // thing here whose width changes on its own, several times a
+                    // minute. The row is laid out against its right edge, so a
+                    // change at its start grows into the empty space beside the
+                    // title and leaves every control after it exactly where it
+                    // was. Anywhere else, the spinner and the notice chip would
+                    // drag the buttons sideways while the user aimed at one.
+                    SyncIndicator(
+                        status = syncStatus,
+                        sessionUnverified = unverifiedSession,
+                        onRetry = onRetrySync,
+                    )
                     // Picking several tasks used to hide behind a swipe on a row;
                     // the bar is where it can be found without knowing the gesture.
                     val beginSelection = chrome.beginSelection
@@ -438,11 +450,6 @@ private fun ShellScaffold(
                     // How current the screen is sits with the screen's own
                     // controls: it is a fact about what is on screen, and
                     // drawing it in the bar means it never pushes the list.
-                    SyncIndicator(
-                        status = syncStatus,
-                        sessionUnverified = unverifiedSession,
-                        onRetry = onRetrySync,
-                    )
                     screens.harpoon(harpoonable, onJump)
                 }
                 val colors =
