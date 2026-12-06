@@ -95,7 +95,7 @@ func setupAPIEnv(t *testing.T) *apiEnv {
 
 func buildAPIEnvWithConfig(t *testing.T, cfg *config.Config) *apiEnv {
 	t.Helper()
-	return buildAPIEnv(t, cfg, nil)
+	return buildAPIEnv(t, cfg, nil, true)
 }
 
 // buildAPIEnvWithInboxProcessing wires an enabled Inbox processor answering from
@@ -103,10 +103,10 @@ func buildAPIEnvWithConfig(t *testing.T, cfg *config.Config) *apiEnv {
 // seed the Inbox before the start-up pass sees it.
 func buildAPIEnvWithInboxProcessing(t *testing.T, llm inboxproc.Classifier) *apiEnv {
 	t.Helper()
-	return buildAPIEnv(t, makeTestConfig(), llm)
+	return buildAPIEnv(t, makeTestConfig(), llm, true)
 }
 
-func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier) *apiEnv {
+func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier, mcpEnabled bool) *apiEnv {
 	t.Helper()
 	dir := t.TempDir()
 	d, err := db.Open(filepath.Join(dir, "test.db"))
@@ -188,7 +188,7 @@ func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier
 	handlers.NewTaskHandler(tasks, projs, taskSvc, testBaseURL).Register(api)
 	handlers.NewSearchHandler(searchRepo, testBaseURL).Register(api)
 	harpoonSvc := service.NewHarpoonService(users, tasks, projs)
-	handlers.NewMetaHandler(cfg, false, inboxLLM != nil, ctxs, projs, lbls, tasks, users, appSettings, templates, troikiSvc, harpoonSvc, testBaseURL).Register(api)
+	handlers.NewMetaHandler(cfg, false, inboxLLM != nil, mcpEnabled, ctxs, projs, lbls, tasks, users, appSettings, templates, troikiSvc, harpoonSvc, testBaseURL).Register(api)
 	handlers.NewSettingsHandler(users).Register(api)
 	handlers.NewHarpoonHandler(harpoonSvc).Register(api)
 	handlers.NewTodayLockHandler(todayLockSvc).Register(api)
@@ -230,11 +230,14 @@ func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier
 	calendarHandler.Register(api.Group("/calendars"))
 
 	catalog := testMCPCatalog(t)
-	var apiHandler fasthttp.RequestHandler
-	dispatcher := mcpserver.NewDispatcher(catalog, func() fasthttp.RequestHandler { return apiHandler })
-	mcpHandler := mcpserver.NewHandler(catalog, dispatcher)
-	handlers.MountMCP(app, deps, mcpHandler)
-	apiHandler = app.Handler()
+	var mcpHandler *mcpserver.Handler
+	if mcpEnabled {
+		var apiHandler fasthttp.RequestHandler
+		dispatcher := mcpserver.NewDispatcher(catalog, func() fasthttp.RequestHandler { return apiHandler })
+		mcpHandler = mcpserver.NewHandler(catalog, dispatcher)
+		handlers.MountMCP(app, deps, mcpHandler)
+		apiHandler = app.Handler()
+	}
 
 	return &apiEnv{
 		app:          app,
