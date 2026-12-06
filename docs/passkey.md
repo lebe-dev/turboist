@@ -82,7 +82,7 @@ that holds the credential).
 
 For iOS, unlike everything else on native, this is **build-time** configuration:
 iOS bakes the associated-domains entitlement in at sign time, so an iOS build
-targets one instance domain. The native Android client skips step 1. Skip this section entirely and the apps sign in with a password
+targets one instance domain. The Android client skips step 1. Skip this section entirely and the apps sign in with a password
 as before.
 
 ### 1. Point the build at your domain
@@ -114,7 +114,7 @@ just as well.
 `delegate_permission/common.handle_all_urls` (Google still requires both, even
 though only the first is about passkeys), plus the SHA-256 fingerprint of the
 certificate that signed the **installed** APK, under the package
-`ru.tinyops.turboist.native`. An app that is not named here gets the passkey
+`ru.tinyops.android.turboist`. An app that is not named here gets the passkey
 sheet and then a failure, however correct its fingerprint is.
 
 ```json
@@ -126,7 +126,7 @@ sheet and then a failure, however correct its fingerprint is.
     ],
     "target": {
       "namespace": "android_app",
-      "package_name": "ru.tinyops.turboist.native",
+      "package_name": "ru.tinyops.android.turboist",
       "sha256_cert_fingerprints": ["91:99:F3:…"]
     }
   }
@@ -136,7 +136,7 @@ sheet and then a failure, however correct its fingerprint is.
 Where the fingerprint comes from:
 
 ```sh
-# just android-native-deploy builds the debug APK -> the local debug keystore signs it
+# just deploy-android builds the debug APK -> the local debug keystore signs it
 keytool -list -v -alias androiddebugkey -keystore ~/.android/debug.keystore \
     -storepass android | grep SHA256
 ```
@@ -193,9 +193,9 @@ Without it the ceremony runs to completion on the device and then fails at
 `/auth/passkey/login/finish` with `401`. iOS 17.4+ reports the HTTPS origin
 configured in step 1 and needs nothing extra.
 
-### The native Android client
+### The Android client
 
-`android-native/` is the Android app - Compose rather than a WebView - and it
+`android/` is the Android app - Compose rather than a WebView - and it
 signs in with passkeys through Credential Manager. It needs steps 2 and 3, not
 step 1: there is no domain to bake in, because the server is typed in by the user
 at first launch and the relying party follows whatever instance the app is
@@ -206,7 +206,7 @@ installed APK.
 Everything on the server side of that can be checked without a phone:
 
 ```sh
-just android-native-passkey-preflight
+just passkey-preflight-android
 ```
 
 It builds the server, starts an instance configured as a relying party with its
@@ -293,7 +293,7 @@ keytool -list -v -alias androiddebugkey -keystore ~/.android/debug.keystore \
 curl -sG https://digitalassetlinks.googleapis.com/v1/assetlinks:check \
     --data-urlencode source.web.site=https://todo.example.com \
     --data-urlencode relation=delegate_permission/common.get_login_creds \
-    --data-urlencode target.android_app.package_name=ru.tinyops.turboist.native \
+    --data-urlencode target.android_app.package_name=ru.tinyops.android.turboist \
     --data-urlencode "target.android_app.certificate.sha256_fingerprint=91:99:F3:…"
 ```
 

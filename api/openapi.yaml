@@ -4704,6 +4704,10 @@ components:
       type: object
     DtoInstantiateTemplateRequest:
       properties:
+        parentId:
+          type:
+          - "null"
+          - integer
         projectId:
           format: int64
           type: integer
@@ -6297,6 +6301,10 @@ components:
           type:
           - "null"
           - string
+        bugButtonEnabled:
+          type:
+          - "null"
+          - boolean
         bugLabelIds:
           items:
             format: int64
@@ -6348,6 +6356,8 @@ components:
           type: boolean
         bannerText:
           type: string
+        bugButtonEnabled:
+          type: boolean
         bugLabelIds:
           items:
             format: int64

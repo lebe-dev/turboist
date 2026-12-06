@@ -36,10 +36,10 @@ Development identity and are not for distribution.
 
 Included in the MVP: the main window, global Quick Add, explicit one-shot
 clipboard paste, before-save link metadata, system Share, Inbox and offline
-capture, per-account offline databases and macOS Keychain session storage.
+capture, per-account offline databases, macOS Keychain session storage, a
+shortcut settings screen and error reporting tagged with the host OS.
 
 Not in this release: Intel or universal builds, Windows and Linux, desktop
-passkeys, a menu bar item, automatic updates, backup and restore, error
-reporting and a shortcut settings screen. Backup and error reporting stay
-available on web and iOS; the desktop settings page explains that backup is
+passkeys, a menu bar item, automatic updates and backup and restore. Backup
+stays available on web and iOS; the desktop settings page explains that it is
 unavailable.

@@ -6,6 +6,7 @@
 	import { getApiClient } from '$lib/api/client';
 	import { configStore } from '$lib/stores/config.svelte';
 	import { inboxStatsStore } from '$lib/stores/inboxStats.svelte';
+	import { recentItemsStore } from '$lib/stores/recentItems.svelte';
 	import type { Task, TaskInput } from '$lib/api/types';
 	import TaskTree from '$lib/components/task/TaskTree.svelte';
 	import ViewContent from '$lib/components/view/ViewContent.svelte';
@@ -71,6 +72,7 @@
 				dueHasTime: false
 			};
 			const created = await tasksApi.createInbox(getApiClient(), payload);
+			recentItemsStore.visitTask(created);
 			list.items = [...list.items, created];
 			applyCount(inboxStatsStore.count + 1);
 			toast.success($t('page.inbox.cleanupTaskCreated'));

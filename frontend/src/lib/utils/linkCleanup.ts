@@ -1,4 +1,4 @@
-// Mirrors LinkCleanup.kt in android-native — keep the two in step.
+// Mirrors LinkCleanup.kt in android — keep the two in step.
 
 const LINK_PATTERN = /https?:\/\/[^\s<>"]+/gi;
 // What may follow a link in prose or markdown without being part of it.

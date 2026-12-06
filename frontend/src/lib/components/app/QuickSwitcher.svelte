@@ -135,7 +135,10 @@
 	});
 
 	$effect(() => {
-		if (open) return;
+		if (open) {
+			recentItemsStore.reload();
+			return;
+		}
 		query = '';
 		tasks = [];
 		active = 0;
@@ -198,12 +201,7 @@
 	function announce(task: Task): void {
 		// A task written down here is one the user will come back to: it leads the
 		// recents the next time the panel opens, exactly as if it had been opened.
-		recentItemsStore.visit({
-			kind: 'task',
-			id: task.id,
-			title: task.title,
-			labels: task.labels.map((l) => l.name)
-		});
+		recentItemsStore.visitTask(task);
 		window.dispatchEvent(
 			new CustomEvent('turboist:task-created', {
 				detail: { task, projectId: task.projectId, contextId: task.contextId }

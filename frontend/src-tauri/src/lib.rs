@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use tauri::menu::{AboutMetadata, Menu, MenuItemKind, PredefinedMenuItem};
+use tauri::menu::{AboutMetadata, Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
 use tauri::{Emitter, Manager, State};
 use url::Url;
 
@@ -15,6 +15,7 @@ mod session;
 mod share;
 mod shortcuts;
 mod sse;
+mod updater;
 mod window_chrome;
 
 use events_owner::{EventOwner, OwnerStatus};
@@ -485,7 +486,17 @@ fn emit(
     );
 }
 
-pub(crate) fn emit_block(app: &tauri::AppHandle, stream_id: u64, block: &str) {
+/// One framed SSE block split into the fields the webview consumes.
+struct ParsedBlock {
+    kind: &'static str,
+    event: Option<String>,
+    id: Option<String>,
+    data: Option<String>,
+}
+
+/// A block is either a heartbeat comment or a named message. Field values follow
+/// the SSE framing rules; multiple `data:` lines join with a newline.
+fn parse_block(block: &str) -> ParsedBlock {
     let mut event = None;
     let mut id = None;
     let mut data: Vec<String> = Vec::new();
@@ -507,18 +518,27 @@ pub(crate) fn emit_block(app: &tauri::AppHandle, stream_id: u64, block: &str) {
             data.push(rest.trim_start().to_string());
         }
     }
-    let joined = if data.is_empty() {
-        None
-    } else {
-        Some(data.join("\n"))
-    };
+    ParsedBlock {
+        kind: if is_comment { "comment" } else { "message" },
+        event,
+        id,
+        data: if data.is_empty() {
+            None
+        } else {
+            Some(data.join("\n"))
+        },
+    }
+}
+
+pub(crate) fn emit_block(app: &tauri::AppHandle, stream_id: u64, block: &str) {
+    let parsed = parse_block(block);
     emit(
         app,
         stream_id,
-        if is_comment { "comment" } else { "message" },
-        event,
-        id,
-        joined,
+        parsed.kind,
+        parsed.event,
+        parsed.id,
+        parsed.data,
     );
 }
 
@@ -566,6 +586,14 @@ fn app_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<Menu<
     )?;
     application.remove_at(0)?;
     application.insert(&about, 0)?;
+    let check = MenuItem::with_id(
+        app,
+        updater::CHECK_FOR_UPDATES_ID,
+        "Check for Updates...",
+        true,
+        None::<&str>,
+    )?;
+    application.insert(&check, 1)?;
     Ok(menu)
 }
 
@@ -580,6 +608,8 @@ pub fn run() {
     tauri::Builder::default()
         .menu(app_menu)
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(transport)
         .manage(session)
         .manage(EventOwner::default())
@@ -590,6 +620,7 @@ pub fn run() {
                 session.set_app(app.handle().clone());
             }
             app.manage(shortcuts::Shortcuts::install(app.handle()));
+            app.manage(updater::Updater::install(app.handle()));
             quick_add::enable_overlay_behavior(app.handle());
             share::start_pickup(app.handle().clone());
             if let Some(window) = app.get_webview_window(quick_add::MAIN_LABEL) {
@@ -650,8 +681,18 @@ pub fn run() {
             quick_add::desktop_quick_add_take_paste,
             quick_add::desktop_clipboard_read_text,
             shortcuts::desktop_shortcuts_status,
-            shortcuts::desktop_shortcuts_set
+            shortcuts::desktop_shortcuts_set,
+            updater::desktop_updater_status,
+            updater::desktop_updater_set_preferences,
+            updater::desktop_updater_check,
+            updater::desktop_updater_install,
+            updater::desktop_updater_dismiss
         ])
+        .on_menu_event(|app, event| {
+            if event.id().as_ref() == updater::CHECK_FOR_UPDATES_ID {
+                updater::spawn_menu_check(app);
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
@@ -726,5 +767,48 @@ mod tests {
     fn requests_need_a_configured_origin() {
         let transport = Transport::new();
         assert!(resolve(&transport, "/api/config").is_err());
+    }
+
+    #[test]
+    fn an_sse_block_carries_its_event_id_and_data() {
+        let parsed = parse_block("event: tasks\nid: 42\ndata: {\"a\":1}");
+        assert_eq!(parsed.kind, "message");
+        assert_eq!(parsed.event.as_deref(), Some("tasks"));
+        assert_eq!(parsed.id.as_deref(), Some("42"));
+        assert_eq!(parsed.data.as_deref(), Some("{\"a\":1}"));
+    }
+
+    #[test]
+    fn several_data_lines_are_joined_with_newlines() {
+        let parsed = parse_block("data: first\ndata: second");
+        assert_eq!(parsed.kind, "message");
+        assert_eq!(parsed.event, None);
+        assert_eq!(parsed.data.as_deref(), Some("first\nsecond"));
+    }
+
+    #[test]
+    fn a_comment_only_block_is_a_heartbeat() {
+        let parsed = parse_block(": keepalive");
+        assert_eq!(parsed.kind, "comment");
+        assert_eq!(parsed.event, None);
+        assert_eq!(parsed.data.as_deref(), Some("keepalive"));
+    }
+
+    #[test]
+    fn a_block_without_data_has_no_payload() {
+        let parsed = parse_block("event: ping");
+        assert_eq!(parsed.kind, "message");
+        assert_eq!(parsed.event.as_deref(), Some("ping"));
+        assert_eq!(parsed.data, None);
+    }
+
+    #[test]
+    fn only_auth_entrypoints_skip_the_session_rotation() {
+        for path in AUTH_ENTRYPOINTS {
+            assert!(is_auth_entrypoint(path));
+            assert!(is_auth_entrypoint(&format!("{path}?retry=1")));
+        }
+        assert!(!is_auth_entrypoint("/api/v1/tasks"));
+        assert!(!is_auth_entrypoint("/auth/login/otp/extra"));
     }
 }

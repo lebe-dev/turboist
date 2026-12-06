@@ -6,6 +6,10 @@
 	import OfflineBanner from '$lib/components/app/OfflineBanner.svelte';
 	import TodayBanner from '$lib/components/app/TodayBanner.svelte';
 	import QuickAddDialog from '$lib/components/task/QuickAddDialog.svelte';
+	import ConfirmDestructiveDialog from '$lib/components/dialog/ConfirmDestructiveDialog.svelte';
+	import { Badge } from '$lib/components/ui/badge';
+	import { Button } from '$lib/components/ui/button';
+	import { Progress } from '$lib/components/ui/progress';
 	import QuickSwitcher from '$lib/components/app/QuickSwitcher.svelte';
 	import SelectionActionBar from '$lib/components/task/SelectionActionBar.svelte';
 	import { taskSelectionStore } from '$lib/stores/taskSelection.svelte';
@@ -35,6 +39,7 @@
 	import type { TaskMoveInput } from '$lib/api/types';
 	import { describeError } from '$lib/utils/taskActions';
 	import { shiftDayKey } from '$lib/utils/format';
+	import { findBugProjectId } from '$lib/utils/bugProject';
 	import { nowStore } from '$lib/stores/now.svelte';
 	import type { TaskInput } from '$lib/api/types';
 	import { t, setLocale, isSupportedLocale } from '$lib/i18n';
@@ -50,16 +55,37 @@
 		consumePendingQuickAddPrefill
 	} from '$lib/native/deepLink';
 	import { isCapacitorPlatform, isDesktopPlatform } from '$lib/native/platform';
+	import { openExternalLink } from '$lib/native/externalLinks';
+	import { updaterStore } from '$lib/desktop/updater.svelte';
 	import { getServerUrl, normalizeServerUrl } from '$lib/native/serverUrl';
 	import { recentItemsStore, recentItemsWorkspaceKey } from '$lib/stores/recentItems.svelte';
 	import PullToRefresh from '$lib/components/app/PullToRefresh.svelte';
 
 	import PlusIcon from 'phosphor-svelte/lib/Plus';
 	import CardsIcon from 'phosphor-svelte/lib/Cards';
+	import BugIcon from 'phosphor-svelte/lib/Bug';
 
 	let { children } = $props();
 
 	const capacitor = isCapacitorPlatform();
+	const desktop = isDesktopPlatform();
+
+	let updateWarningOpen = $state(false);
+
+	const pendingUpdate = $derived(updaterStore.available);
+
+	$effect(() => {
+		if (desktop) void updaterStore.load();
+	});
+
+	function requestUpdateInstall(): void {
+		const work = updaterStore.pendingWork();
+		if (work.draft || work.outbox > 0) {
+			updateWarningOpen = true;
+			return;
+		}
+		void updaterStore.install();
+	}
 
 	const TITLE_KEYS: Record<string, string> = {
 		'/today': 'nav.today',
@@ -94,10 +120,19 @@
 
 	const quickAddHidden = $derived(page.url.pathname === '/settings');
 
+	// Day and week screens are read by scanning; dragging the pointer across
+	// them must not start a text selection.
+	const noTextSelection = $derived(
+		page.url.pathname === '/today' ||
+			page.url.pathname === '/tomorrow' ||
+			page.url.pathname === '/week'
+	);
+
 	let dataReady = $state(false);
 	let loadStarted = $state(false);
 	let loadFailed = $state(false);
 	let quickOpen = $state(false);
+	let quickBug = $state(false);
 	let mobileSidebarOpen = $state(false);
 	let templateSheetOpen = $state(false);
 	let projectPickerOpen = $state(false);
@@ -108,6 +143,7 @@
 		priority: Priority;
 		dayPart: DayPart;
 		parentId: number | null;
+		parentTitle: string;
 		sectionId: number | null;
 	} | null>(null);
 	let quickAddPrefill = $state<{
@@ -348,8 +384,27 @@
 	function onQuickAdd(): void {
 		followUpOverride = null;
 		quickAddPrefill = null;
+		quickBug = false;
 		quickOpen = true;
 	}
+
+	function onBugAdd(): void {
+		if (settingsStore.bugLabelIds.length === 0) {
+			toast.error($t('project.bugLabelsNotConfigured'));
+			return;
+		}
+		followUpOverride = null;
+		quickAddPrefill = null;
+		quickBug = true;
+		quickOpen = true;
+	}
+
+	const bugButtonEnabled = $derived(
+		settingsStore.bugButtonEnabled && settingsStore.bugLabelIds.length > 0
+	);
+
+	/** The project a bug is filed into: bugs are about this product. */
+	const bugProjectId = $derived(findBugProjectId(projectsStore.items));
 
 	$effect(() => {
 		const handler = (e: Event) => {
@@ -361,9 +416,22 @@
 				dayPart: detail?.dayPart ?? 'none'
 			};
 			followUpOverride = null;
+			quickBug = false;
 			quickOpen = true;
 		};
 		window.addEventListener('turboist:quick-add', handler);
+
+		const onTaskCreated = (e: Event) => {
+			const task = (e as CustomEvent<{ task?: Task }>).detail?.task;
+			if (task) recentItemsStore.visitTask(task);
+		};
+		const onStorage = (e: StorageEvent) => {
+			if (e.key === null || e.key.startsWith('turboist:recentItems')) {
+				recentItemsStore.reload();
+			}
+		};
+		window.addEventListener('turboist:task-created', onTaskCreated);
+		window.addEventListener('storage', onStorage);
 
 		// A native deep link (lock-screen widget) that arrived before this layout
 		// was mounted stashes a pending flag instead of dispatching; drain it now
@@ -377,6 +445,8 @@
 		return () => {
 			markAppLayoutGone();
 			window.removeEventListener('turboist:quick-add', handler);
+			window.removeEventListener('turboist:task-created', onTaskCreated);
+			window.removeEventListener('storage', onStorage);
 		};
 	});
 
@@ -534,12 +604,14 @@
 	}
 
 	function onFollowUpNext(task: Task): void {
+		quickBug = false;
 		followUpOverride = {
 			projectId: task.projectId,
 			labelIds: task.labels.map((l) => l.id),
 			priority: task.priority,
 			dayPart: task.dayPart,
 			parentId: task.parentId,
+			parentTitle: task.parentTitle ?? '',
 			sectionId: task.sectionId
 		};
 		quickOpen = true;
@@ -563,6 +635,8 @@
 		let contextId: number | null = null;
 		let labelIds: number[] = [];
 		let dueDate = '';
+		let parentId: number | null = null;
+		let parentTitle = '';
 
 		if (path === '/today') {
 			dueDate = todayKey;
@@ -571,6 +645,12 @@
 		} else if (path.startsWith('/task/')) {
 			projectId = currentTaskStore.projectId;
 			labelIds = currentTaskStore.labelIds;
+			// Adding from a task page starts a subtask of that task; an inbox task
+			// has no project to place one in, so it stays a separate task.
+			if (currentTaskStore.canHostSubtasks) {
+				parentId = currentTaskStore.taskId;
+				parentTitle = currentTaskStore.title;
+			}
 		} else if (path.startsWith('/project/')) {
 			const id = Number(page.params.id);
 			if (Number.isFinite(id)) projectId = id;
@@ -582,7 +662,25 @@
 			if (Number.isFinite(id)) contextId = id;
 		}
 
-		return { projectId, contextId, labelIds, dueDate };
+		return { projectId, contextId, labelIds, dueDate, parentId, parentTitle };
+	});
+
+	// The bug shortcut is hardcoded to the product's own project; everything else
+	// follows the screen or the follow-up that opened the sheet.
+	const quickAddProjectId = $derived.by(() => {
+		if (quickBug) return bugProjectId;
+		if (followUpOverride) return followUpOverride.projectId;
+		return quickAddDefaults.projectId;
+	});
+
+	// Quick add opens as a subtask of the task being viewed. Follow-up keeps its
+	// own parent, and a shared prefill is never nested.
+	const quickAddParent = $derived.by(() => {
+		if (followUpOverride) {
+			return { id: followUpOverride.parentId, title: followUpOverride.parentTitle };
+		}
+		if (quickAddPrefill) return { id: null, title: '' };
+		return { id: quickAddDefaults.parentId, title: quickAddDefaults.parentTitle };
 	});
 
 	async function applySectionMove(
@@ -678,10 +776,13 @@
 		}
 	}
 
-	async function instantiateTemplate(templateId: number, projectId: number): Promise<void> {
+	async function instantiateTemplate(
+		templateId: number,
+		target: { projectId?: number | null; parentId?: number | null }
+	): Promise<void> {
 		try {
 			const client = getApiClient();
-			const result = await templatesApi.instantiate(client, templateId, projectId);
+			const result = await templatesApi.instantiate(client, templateId, target);
 			toast.success(
 				$t('template.toast.created', { values: { count: result.subtasks.length + 1 } })
 			);
@@ -700,18 +801,32 @@
 					})
 				);
 			}
+			// A task page owns its subtree rather than reading the lists the events
+			// above feed, so it is told to reload the tree it is showing.
+			if (target.parentId != null) {
+				window.dispatchEvent(
+					new CustomEvent('turboist:subtasks-created', {
+						detail: { parentId: target.parentId }
+					})
+				);
+			}
 		} catch (err) {
 			toast.error(describeError(err, $t('template.toast.failed')));
 		}
 	}
 
-	// Materialize a template into the current project. When the active route has
-	// no project context (e.g. /today, a context view), ask the user to pick one.
+	// Materialize a template into the current context. A task page nests the whole
+	// tree under the task being viewed; any other route adds it as a top-level task
+	// in the active project, asking for one when the route names none.
 	function onPickTemplate(templateId: number): void {
 		templateSheetOpen = false;
+		if (quickAddDefaults.parentId !== null) {
+			void instantiateTemplate(templateId, { parentId: quickAddDefaults.parentId });
+			return;
+		}
 		const projectId = quickAddDefaults.projectId;
 		if (projectId !== null) {
-			void instantiateTemplate(templateId, projectId);
+			void instantiateTemplate(templateId, { projectId });
 			return;
 		}
 		pendingTemplateId = templateId;
@@ -721,7 +836,7 @@
 	function onProjectPicked(projectId: number): void {
 		const templateId = pendingTemplateId;
 		pendingTemplateId = null;
-		if (templateId !== null) void instantiateTemplate(templateId, projectId);
+		if (templateId !== null) void instantiateTemplate(templateId, { projectId });
 	}
 
 	// Mobile FAB: a tap opens quick-add; a long-press opens the template sheet.
@@ -805,14 +920,54 @@
 			>
 				<Sidebar />
 			</div>
-		<div class="flex min-w-0 flex-1 flex-col">
+		<div class="flex min-w-0 flex-1 flex-col" class:select-none={noTextSelection}>
 			<Topbar
 				onQuickAdd={quickAddHidden ? undefined : onQuickAdd}
+				onBugAdd={quickAddHidden || !bugButtonEnabled ? undefined : onBugAdd}
 				onQuickSwitcher={() => (quickSwitcherOpen = true)}
 				onPickTemplate={quickAddHidden ? undefined : onPickTemplate}
 				onMenuClick={() => (mobileSidebarOpen = true)}
 			/>
 			<OfflineBanner />
+			{#if desktop && updaterStore.bannerVisible && page.url.pathname !== '/settings'}
+				<div
+					role="status"
+					class="flex flex-wrap items-center gap-3 border-b border-border bg-muted/40 py-2 pl-3 pr-4 text-sm sm:pl-4 sm:pr-6"
+				>
+					<span class="min-w-0 flex-1">
+						{$t('updates.banner.version', {
+							values: { version: pendingUpdate?.version ?? '' }
+						})}
+					</span>
+					{#if pendingUpdate?.isPrerelease}
+						<Badge variant="secondary">{$t('updates.banner.betaBadge')}</Badge>
+					{/if}
+					{#if pendingUpdate?.releaseUrl}
+						<Button
+							variant="ghost"
+							size="sm"
+							onclick={() => openExternalLink(pendingUpdate?.releaseUrl ?? '')}
+						>
+							{$t('updates.banner.releaseNotes')}
+						</Button>
+					{/if}
+					{#if updaterStore.state === 'downloading'}
+						<span class="flex w-32 items-center gap-2">
+							<Progress value={updaterStore.progressPercent ?? 0} />
+							<span class="text-xs tabular-nums text-muted-foreground">
+								{updaterStore.progressPercent ?? 0}%
+							</span>
+						</span>
+					{:else}
+						<Button size="sm" onclick={requestUpdateInstall} disabled={updaterStore.busy}>
+							{$t('updates.banner.install')}
+						</Button>
+					{/if}
+					<Button variant="ghost" size="sm" onclick={() => void updaterStore.dismiss()}>
+						{$t('updates.banner.dismiss')}
+					</Button>
+				</div>
+			{/if}
 			{#if !page.url.pathname.startsWith('/settings')}
 				<ContextFilterBanner />
 				<CalendarReauthBanner />
@@ -851,13 +1006,15 @@
 		bind:open={quickOpen}
 		defaultTitle={quickAddPrefill?.title ?? ''}
 		defaultDescription={followUpOverride ? '' : (quickAddPrefill?.description ?? '')}
-		defaultProjectId={followUpOverride ? followUpOverride.projectId : quickAddDefaults.projectId}
+		defaultProjectId={quickAddProjectId}
 		defaultLabelIds={followUpOverride ? followUpOverride.labelIds : quickAddDefaults.labelIds}
 		defaultDueDate={followUpOverride ? '' : quickAddPrefill?.dueDate ?? quickAddDefaults.dueDate}
 		defaultPriority={followUpOverride?.priority ?? 'no-priority'}
 		defaultDayPart={followUpOverride?.dayPart ?? quickAddPrefill?.dayPart ?? 'none'}
-		defaultParentId={followUpOverride?.parentId ?? null}
+		defaultParentId={quickAddParent.id}
+		defaultParentTitle={quickAddParent.title}
 		defaultSectionId={followUpOverride?.sectionId ?? null}
+		defaultBug={quickBug}
 		onSubmit={onQuickSubmit}
 	/>
 	{#if groupSnapshot}
@@ -874,6 +1031,14 @@
 		count={taskSelectionStore.count}
 		onMove={onBulkMoveSubmit}
 	/>
+	<ConfirmDestructiveDialog
+		bind:open={updateWarningOpen}
+		variant="default"
+		title={$t('updates.banner.install')}
+		description={$t('settings.updates.restartWarning')}
+		confirmLabel={$t('settings.updates.available.installAndRestart')}
+		onConfirm={() => updaterStore.install()}
+	/>
 	<SelectionActionBar
 		onGroup={onGroupRequest}
 		onMove={onBulkMoveRequest}
@@ -881,6 +1046,16 @@
 		busy={groupBusy || bulkBusy}
 	/>
 	{#if !quickAddHidden && !taskSelectionStore.mode}
+		{#if bugButtonEnabled}
+			<button
+				onclick={onBugAdd}
+				class="fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom))] right-6 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg active:scale-95 transition-transform md:hidden"
+				aria-label={$t('project.createBugAriaLabel')}
+				title={$t('project.createBugAriaLabel')}
+			>
+				<BugIcon class="h-7 w-7" />
+			</button>
+		{/if}
 		<button
 			onclick={fabClick}
 			onpointerdown={fabPointerDown}

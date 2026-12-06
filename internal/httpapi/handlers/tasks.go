@@ -276,6 +276,17 @@ func (h *TaskHandler) patch(c fiber.Ctx) error {
 		return httpapi.ErrInternal("update task").WithCause(err)
 	}
 
+	// A parent moved to another day takes the open work under it along, so the
+	// subtasks do not stay behind on the day the parent left. A request that
+	// repeats the date it already had is not a move, and a parked task has no day
+	// at all, so an explicit backlog in the same request wins.
+	movedDay := updated.DueAt != nil && (t.DueAt == nil || !updated.DueAt.Equal(*t.DueAt))
+	if u.DueAt != nil && movedDay && updated.PlanState != model.PlanStateBacklog {
+		if err := h.taskSvc.CascadeDueAt(c.Context(), id, *updated.DueAt, updated.DueHasTime); err != nil {
+			return httpapi.ErrInternal("cascade due date").WithCause(err)
+		}
+	}
+
 	if newDayPart != nil {
 		if err := h.taskSvc.CascadeDayPart(c.Context(), id, *newDayPart); err != nil {
 			return httpapi.ErrInternal("cascade day part").WithCause(err)
@@ -302,6 +313,13 @@ func (h *TaskHandler) patch(c fiber.Ctx) error {
 	if updated.PlanState == model.PlanStateWeek && t.PlanState != model.PlanStateWeek {
 		if err := h.taskSvc.CascadeWeek(c.Context(), id); err != nil {
 			return httpapi.ErrInternal("cascade week").WithCause(err)
+		}
+	}
+
+	// And out of the week, exactly as service.PlanService.SetPlanState does it.
+	if updated.PlanState == model.PlanStateNone && t.PlanState == model.PlanStateWeek {
+		if err := h.taskSvc.CascadeUnplanWeek(c.Context(), id); err != nil {
+			return httpapi.ErrInternal("cascade unplan week").WithCause(err)
 		}
 	}
 

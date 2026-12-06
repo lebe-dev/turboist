@@ -244,6 +244,42 @@ func TestTaskPatch_RemoveFromBacklog_CascadesToSubtasks(t *testing.T) {
 	assertSubtreeLeftBacklog(t, e, child.ID)
 }
 
+// Taking a parent out of the week through the plan endpoint takes its planned
+// subtasks out with it — they must not keep showing as week work.
+func TestTaskPlan_RemoveFromWeek_CascadesToSubtasks(t *testing.T) {
+	e := setupAPIEnv(t)
+	ctx := createTestContext(t, e, "Work")
+	parent := createTestTask(t, e, ctx.ID, "Parent")
+	child := createTestSubtask(t, e, parent.ID, "Child")
+	grandchild := createTestSubtask(t, e, child.ID, "Grandchild")
+	planTask(t, e, parent.ID, "week")
+
+	planTask(t, e, parent.ID, "none")
+
+	for _, id := range []int64{child.ID, grandchild.ID} {
+		got := fetchTask(t, e, id)
+		if got.PlanState != "none" {
+			t.Errorf("task %q planState: got %q, want %q", got.Title, got.PlanState, "none")
+		}
+	}
+}
+
+// A PATCH that takes a planned parent out of the week behaves like the plan endpoint.
+func TestTaskPatch_RemoveFromWeek_CascadesToSubtasks(t *testing.T) {
+	e := setupAPIEnv(t)
+	ctx := createTestContext(t, e, "Work")
+	parent := createTestTask(t, e, ctx.ID, "Parent")
+	child := createTestSubtask(t, e, parent.ID, "Child")
+	planTask(t, e, parent.ID, "week")
+
+	patchTask(t, e, parent.ID, map[string]any{"planState": "none"})
+
+	got := fetchTask(t, e, child.ID)
+	if got.PlanState != "none" {
+		t.Errorf("child planState: got %q, want %q", got.PlanState, "none")
+	}
+}
+
 // Giving a parked parent a day takes it out of the backlog, and its subtasks too.
 func TestTaskPatch_SetDueOnBacklogParent_CascadesToSubtasks(t *testing.T) {
 	e := setupAPIEnv(t)

@@ -3,12 +3,12 @@
 // answer, the offline answer built from the read cache and the instant answer
 // from the remembered recents all agree:
 //
-// 1. Recently opened tasks and projects that match come first, most recent
-//    first — the switcher is mostly used to get back to something.
-// 2. Everything else follows by where the words hit: title, then a label, then
-//    the description. Within one rank projects lead (there are few of them and
-//    they are places), and the incoming order is kept, so the server's own
-//    tie-breaks (open before finished, pinned, priority) survive.
+// 1. Where the words hit comes first: title, then a label, then the
+//    description.
+// 2. Within one rank, recently opened tasks and projects come first, most
+//    recent first. Everything else follows with projects leading (there are few
+//    of them and they are places), keeping the incoming order so the server's
+//    own tie-breaks (open before finished, pinned, priority) survive.
 
 import type { Project, Task } from '$lib/api/types';
 
@@ -115,26 +115,39 @@ export function switcherResults(
 		});
 	}
 
-	const head: SwitcherResult[] = [];
-	for (const r of recents) {
+	type RankedEntry = SwitcherResult & {
+		rank: MatchRank;
+		recentOrder: number;
+		order: number;
+	};
+
+	const ranked: RankedEntry[] = [];
+	recents.forEach((r, recentOrder) => {
 		const k = key(r.kind, r.id);
 		const hit = fresh.get(k);
 		if (hit) {
 			fresh.delete(k);
-			const { rank: _rank, order: _order, ...row } = hit;
-			head.push({ ...row, recent: true });
-			continue;
+			const { order: _order, ...row } = hit;
+			ranked.push({ ...row, recent: true, recentOrder, order: 0 });
+			return;
 		}
-		if (matchRank(q, r) === null) continue;
-		head.push({ kind: r.kind, id: r.id, title: r.title, recent: true });
+		const rank = matchRank(q, r);
+		if (rank === null) return;
+		ranked.push({ kind: r.kind, id: r.id, title: r.title, recent: true, rank, recentOrder, order: 0 });
+	});
+
+	for (const hit of fresh.values()) {
+		ranked.push({ ...hit, recentOrder: Number.MAX_SAFE_INTEGER });
 	}
 
-	const tail = [...fresh.values()].sort((a, b) => {
+	ranked.sort((a, b) => {
 		if (a.rank !== b.rank) return a.rank - b.rank;
+		if (a.recent !== b.recent) return a.recent ? -1 : 1;
+		if (a.recent) return a.recentOrder - b.recentOrder;
 		if (a.kind !== b.kind) return a.kind === 'project' ? -1 : 1;
 		return a.order - b.order;
 	});
-	return [...head, ...tail.map(({ rank: _rank, order: _order, ...row }) => row)];
+	return ranked.map(({ rank: _rank, recentOrder: _recentOrder, order: _order, ...row }) => row);
 }
 
 /** How many "add for today" rows the switcher offers. */

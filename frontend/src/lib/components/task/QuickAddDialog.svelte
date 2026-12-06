@@ -20,6 +20,7 @@
 	import DayPartPicker from './DayPartPicker.svelte';
 	import LabelPicker from '$lib/components/label/LabelPicker.svelte';
 	import { shiftDayKey, weekRangeKeys } from '$lib/utils/format';
+	import { findBugProjectId } from '$lib/utils/bugProject';
 	import { matchProjectSuggestions } from '$lib/utils/projectSuggestions';
 	import {
 		buildQuickAddSubmissions,
@@ -29,6 +30,7 @@
 	import { nowStore } from '$lib/stores/now.svelte';
 	import XIcon from 'phosphor-svelte/lib/X';
 	import ArrowsDownUpIcon from 'phosphor-svelte/lib/ArrowsDownUp';
+	import ArrowElbowUpLeftIcon from 'phosphor-svelte/lib/ArrowElbowUpLeft';
 	import DotsThreeIcon from 'phosphor-svelte/lib/DotsThree';
 	import SparkleIcon from 'phosphor-svelte/lib/Sparkle';
 	import MagnifyingGlassIcon from 'phosphor-svelte/lib/MagnifyingGlass';
@@ -49,7 +51,9 @@
 		defaultPriority = 'no-priority',
 		defaultDayPart = 'none',
 		defaultParentId = null,
+		defaultParentTitle = '',
 		defaultSectionId = null,
+		defaultBug = false,
 		emptyProjectLabel: emptyProjectLabelProp = null,
 		wrap = null,
 		onSubmit
@@ -63,7 +67,10 @@
 		defaultPriority?: Priority;
 		defaultDayPart?: DayPart;
 		defaultParentId?: number | null;
+		defaultParentTitle?: string;
 		defaultSectionId?: number | null;
+		/** Opens with the bug labels and highest priority already applied. */
+		defaultBug?: boolean;
 		emptyProjectLabel?: string | null;
 		wrap?: { tasks: Array<{ id: number; title: string }>; warning?: string | null } | null;
 		onSubmit?: (
@@ -79,10 +86,22 @@
 
 	const isWrap = $derived(wrap !== null);
 
+	function initialProjectId(): number | null {
+		if (defaultProjectId) return defaultProjectId;
+		if (!defaultBug) return null;
+		return findBugProjectId(projectsStore.items);
+	}
+
 	function initialLabelIds(): number[] {
 		const base = defaultLabelIds.map(Number);
-		if (!defaultProjectId || defaultParentId !== null) return base;
-		const project = projectsStore.items.find((p) => p.id === defaultProjectId);
+		if (defaultBug) {
+			for (const id of settingsStore.bugLabelIds) {
+				if (!base.includes(id)) base.push(id);
+			}
+		}
+		const projectForLabels = initialProjectId();
+		if (!projectForLabels || defaultParentId !== null) return base;
+		const project = projectsStore.items.find((p) => p.id === projectForLabels);
 		if (!project || project.labels.length === 0) return base;
 		const result = [...base];
 		for (const l of project.labels) {
@@ -96,13 +115,12 @@
 	// svelte-ignore state_referenced_locally
 	let description = $state(defaultDescription);
 	// svelte-ignore state_referenced_locally
-	let priority = $state<Priority>(defaultPriority);
+	let priority = $state<Priority>(defaultBug ? 'high' : defaultPriority);
 	// svelte-ignore state_referenced_locally
 	let dayPart = $state<DayPart>(defaultDayPart);
 	// svelte-ignore state_referenced_locally
 	let dueDate = $state<string>(defaultDueDate ?? '');
-	// svelte-ignore state_referenced_locally
-	let projectId = $state<string>(defaultProjectId ? String(defaultProjectId) : '');
+	let projectId = $state<string>(initialProjectId()?.toString() ?? '');
 	let labelIds = $state<number[]>(initialLabelIds());
 	let labelsChanged = $state(false);
 	// svelte-ignore state_referenced_locally
@@ -352,17 +370,17 @@
 	function reset() {
 		titles = defaultTitle;
 		description = '';
-		priority = defaultPriority;
+		priority = defaultBug ? 'high' : defaultPriority;
 		dayPart = defaultDayPart;
 		dueDate = defaultDueDate ?? '';
 		recurrenceRule = null;
-		projectId = defaultProjectId ? String(defaultProjectId) : '';
+		projectId = initialProjectId()?.toString() ?? '';
 		labelIds = initialLabelIds();
 		labelsChanged = false;
 		parentId = defaultParentId;
 		sectionId = defaultSectionId;
 		dismissedAutoLabels = [];
-		priorityBeforeBug = null;
+		priorityBeforeBug = defaultBug ? defaultPriority : null;
 	}
 
 	let prevOpen = false;
@@ -371,13 +389,14 @@
 			titles = defaultTitle;
 			description = defaultDescription;
 			dueDate = defaultDueDate ?? '';
-			projectId = defaultProjectId ? String(defaultProjectId) : '';
+			projectId = initialProjectId()?.toString() ?? '';
 			labelIds = initialLabelIds();
 			labelsChanged = false;
-			priority = defaultPriority;
+			priority = defaultBug ? 'high' : defaultPriority;
 			dayPart = defaultDayPart;
 			parentId = defaultParentId;
 			sectionId = defaultSectionId;
+			priorityBeforeBug = defaultBug ? defaultPriority : null;
 		}
 		prevOpen = open;
 	});
@@ -407,9 +426,9 @@
 		if (titleLines.length === 0 || submitting || todayLockConflict) return;
 		submitting = true;
 		try {
-			// The dialog always starts on Inbox and never applies a rule on its own:
-			// only a clicked project chip changes the destination, so passing null
-			// here keeps the rules advisory in this UI.
+			// The dialog applies no project rules on its own: the destination comes
+			// from the caller (a project page, or the bug shortcut) or from a clicked
+			// project chip, and nothing moves on the strength of a rule alone.
 			const draft: QuickAddDraft = {
 				title: titles,
 				description,
@@ -455,6 +474,13 @@
 		/>
 		<DialogPrimitive.Content
 			class="fixed top-[15%] left-1/2 z-50 flex max-h-[80vh] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+			onOpenAutoFocus={(e) => {
+				// The parent banner's clear button comes first in the DOM, so the
+				// dialog's default first-tabbable focus would land there instead of
+				// on the title.
+				e.preventDefault();
+				titlesEl?.focus();
+			}}
 		>
 			<DialogPrimitive.Title class="sr-only">{$t('dialog.quickAdd.title')}</DialogPrimitive.Title>
 			<DialogPrimitive.Description class="sr-only">
@@ -487,10 +513,32 @@
 						{/if}
 					</div>
 				{/if}
+				{#if parentId !== null}
+					<div
+						class="flex shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-5 py-2.5 text-xs text-muted-foreground"
+						data-testid="quick-add-parent"
+					>
+						<ArrowElbowUpLeftIcon class="size-3.5 shrink-0 text-primary" weight="bold" />
+						<span class="min-w-0 flex-1 truncate">
+							{$t('dialog.quickAdd.parentTask', {
+								values: { title: defaultParentTitle }
+							})}
+						</span>
+						<button
+							type="button"
+							onclick={() => (parentId = null)}
+							title={$t('dialog.quickAdd.parentTaskClear')}
+							aria-label={$t('dialog.quickAdd.parentTaskClear')}
+							data-testid="quick-add-parent-clear"
+							class="inline-flex size-6 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+						>
+							<XIcon class="size-3.5" />
+						</button>
+					</div>
+				{/if}
 				<div class="min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-3">
 					<div class="flex items-start gap-1">
 						<div class="min-w-0 flex-1">
-							<!-- svelte-ignore a11y_autofocus -->
 							<textarea
 								bind:this={titlesEl}
 								bind:value={titles}
@@ -500,7 +548,6 @@
 								rows="1"
 								oninput={(e) => autoGrow(e.currentTarget as HTMLTextAreaElement)}
 								class="block w-full resize-none overflow-hidden bg-transparent text-lg leading-tight font-medium break-words outline-none placeholder:text-muted-foreground/70"
-								autofocus
 							></textarea>
 							<textarea
 								bind:this={descriptionEl}
@@ -675,7 +722,16 @@
 					{/if}
 
 					<div class="mt-2 flex flex-wrap items-center gap-2">
-						{@render projectPicker()}
+						{#if parentId !== null}
+							<span
+								class="inline-flex h-8 max-w-[14rem] items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2.5 text-xs font-medium text-muted-foreground"
+								title={$t('dialog.quickAdd.parentTaskFixedProject')}
+							>
+								<span class="truncate">{projectName}</span>
+							</span>
+						{:else}
+							{@render projectPicker()}
+						{/if}
 
 						<LabelPicker bind:value={labelIds} onValueChange={() => (labelsChanged = true)} />
 
@@ -865,6 +921,8 @@
 						>
 							{#if isWrap}
 								{$t('dialog.quickAdd.wrap.submit')}
+							{:else if parentId !== null}
+								{$t('dialog.quickAdd.submitSubtask')}
 							{:else if isMultiTask}
 								{$t('dialog.quickAdd.submitMulti', { values: { count: titleLines.length } })}
 							{:else}

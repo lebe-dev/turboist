@@ -22,8 +22,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORT="${1:-18099}"
-OUT="$ROOT/android-native/build/passkey-preflight"
-FIXTURES="$ROOT/android-native/app/src/testDebug/resources/passkey"
+OUT="$ROOT/android/build/passkey-preflight"
+FIXTURES="$ROOT/android/app/src/testDebug/resources/passkey"
 
 # The host the credentials would be bound to. Any name works here — nothing
 # resolves it — but it has to match the recordings, which were taken against it.
@@ -126,7 +126,7 @@ check("content-type: application/json" in headers,
       "/.well-known/assetlinks.json is not served as application/json")
 assetlinks = load(f"{out}/assetlinks.json")
 packages = {t.get("target", {}).get("package_name") for t in assetlinks}
-name = "ru.tinyops.turboist.native"
+name = "ru.tinyops.android.turboist"
 check(name in packages, f"the association file does not name {name}")
 for target in assetlinks:
     check(bool(target.get("target", {}).get("sha256_cert_fingerprints")),

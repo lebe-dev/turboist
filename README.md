@@ -26,7 +26,7 @@ Turboist is a task management app for the rest of us.
 - Localized UI (English / Russian) - [docs/architecture/locales.md](docs/architecture/locales.md)
 - Public View - [docs/public-mode.md](docs/public-mode.md)
 - Google Calendar integration (read-only) - [docs/google-calendar.md](docs/google-calendar.md)
-- [iOS app](docs/web/ios.md) and [native Android client](docs/android/README.md)
+- [iOS app](docs/web/ios.md) and [Android client](docs/android/README.md)
 - Offline support - read cached screens plus queued task complete/uncomplete/inbox-add - [docs/architecture/offline.md](docs/architecture/offline.md)
 - [Public API](API.md)
 
@@ -47,7 +47,7 @@ See the [documentation index](docs/README.md) for all guides.
 - [Installation](docs/install.md) - nginx config
 - [Upgrading](docs/upgrade.md) - how to update to a new version
 - [Configuration](docs/configuration.md) - env vars, log levels, config.yml
-- [Architecture](docs/architecture/README.md) - backend, frontend, native Android, offline
+- [Architecture](docs/architecture/README.md) - backend, frontend, Android, offline
 - [Backend architecture](docs/architecture/backend.md) - endpoints, auth, storage, dev commands
 - [API reference](API.md)
 - [Passkeys](docs/passkey.md) - WebAuthn sign-in, and the native app setup it needs

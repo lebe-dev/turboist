@@ -1,6 +1,6 @@
 # Android architecture
 
-The native Android app is a separate Kotlin and Compose application in `android-native/`. It connects to the same backend as the web client and stores a local workspace replica. Screens read the local database; synchronization exchanges changes with the server.
+The Android app is a separate Kotlin and Compose application in `android/`. It connects to the same backend as the web client and stores a local workspace replica. Screens read the local database; synchronization exchanges changes with the server.
 
 ## Modules
 
@@ -27,4 +27,4 @@ Sentry reporting is optional and disabled until the user enables it on the devic
 
 ## Development
 
-Build, run, check, and release commands are in the [Android guide](../android/README.md). Versions come from the root `VERSION` file; the application ID is `ru.tinyops.turboist.native`.
+Build, run, check, and release commands are in the [Android guide](../android/README.md). Versions come from the root `VERSION` file; the application ID is `ru.tinyops.android.turboist`.

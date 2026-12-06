@@ -27,6 +27,10 @@ func newCompressApp(t *testing.T) *fiber.App {
 		c.Set(fiber.HeaderContentType, "text/event-stream")
 		return c.SendString(compressibleBody)
 	})
+	app.Post("/mcp", func(c fiber.Ctx) error {
+		c.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+		return c.SendString(compressibleBody)
+	})
 	return app
 }
 
@@ -89,5 +93,25 @@ func TestNewApp_DoesNotCompressEventStream(t *testing.T) {
 	}
 	if string(body) != compressibleBody {
 		t.Fatal("event stream body changed")
+	}
+}
+
+// MCP responses bypass the compressor too: Streamable HTTP may stream a JSON-RPC
+// response, and a compressor would hold it in its buffer. The exclusion is by
+// path, so it applies whatever content type the handler sets.
+func TestNewApp_DoesNotCompressMCP(t *testing.T) {
+	app := newCompressApp(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	req.Header.Set("Accept-Encoding", "gzip, br")
+	req.Header.Set("Content-Type", fiber.MIMEApplicationJSON)
+	resp := doRequest(t, app, req)
+	body := readBody(t, resp)
+
+	if got := resp.Header.Get("Content-Encoding"); got != "" {
+		t.Fatalf("Content-Encoding on an MCP response: got %q, want none", got)
+	}
+	if string(body) != compressibleBody {
+		t.Fatal("MCP response body changed")
 	}
 }

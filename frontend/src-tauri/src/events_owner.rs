@@ -211,10 +211,7 @@ async fn connect_once(
     gap_since: &Arc<Mutex<Option<u64>>>,
 ) -> Result<(), StopReason> {
     if let Err(failure) = session.ensure_access().await {
-        return match failure {
-            RefreshFailure::Rejected => Err(StopReason::NoSession),
-            RefreshFailure::Transient(message) => Err(StopReason::Transient(message)),
-        };
+        return Err(stop_reason(failure));
     }
     let origin = origin
         .lock()
@@ -222,7 +219,7 @@ async fn connect_once(
         .clone()
         .ok_or_else(|| StopReason::Transient("server URL is not configured".into()))?;
 
-    let ticket = issue_ticket(client, &origin, session, false).await?;
+    let ticket = issue_ticket(client, &origin, session).await?;
     match open_stream(client, &origin, &ticket).await {
         Ok(response) => {
             after_open(app, connected, gap_since);
@@ -230,18 +227,34 @@ async fn connect_once(
             Ok(())
         }
         Err(StopReason::NoSession) => {
-            // A 401 on the stream means the access token aged out between the
-            // ticket and the GET; rotate once and retry the whole handshake.
-            if session.refresh(session.generation()).await.is_err() {
-                return Err(StopReason::NoSession);
-            }
-            let ticket = issue_ticket(client, &origin, session, true).await?;
-            let response = open_stream(client, &origin, &ticket).await?;
+            // The stream endpoint authenticates with the single-use ticket only:
+            // a 401 means the ticket expired or was consumed elsewhere, never
+            // that the session token is bad. One fresh ticket is the whole
+            // recovery, and a second 401 is a server-side hiccup to retry with
+            // backoff rather than a reason to stop the owner.
+            let ticket = issue_ticket(client, &origin, session).await?;
+            let response = open_stream(client, &origin, &ticket)
+                .await
+                .map_err(|reason| match reason {
+                    StopReason::NoSession => {
+                        StopReason::Transient("the events ticket was rejected".into())
+                    }
+                    other => other,
+                })?;
             after_open(app, connected, gap_since);
             read_blocks(app, response).await;
             Ok(())
         }
         Err(other) => Err(other),
+    }
+}
+
+/// A failed token rotation is fatal only when the server rejected the refresh
+/// token; an unreachable server keeps the owner retrying with its backoff.
+fn stop_reason(failure: RefreshFailure) -> StopReason {
+    match failure {
+        RefreshFailure::Rejected => StopReason::NoSession,
+        RefreshFailure::Transient(message) => StopReason::Transient(message),
     }
 }
 
@@ -278,17 +291,41 @@ async fn open_stream(
     Ok(response)
 }
 
+/// POST `/api/v1/events/ticket` with the current access token, rotating the
+/// token at most once when the endpoint rejects it. The stream URL itself
+/// carries only the ticket, so this is the only place the event owner uses the
+/// access token.
 async fn issue_ticket(
     client: &reqwest::Client,
     origin: &Url,
     session: &Session,
-    force_refresh: bool,
 ) -> Result<String, StopReason> {
-    if (force_refresh || session.access_for(origin).is_none())
-        && session.refresh(session.generation()).await.is_err()
-    {
-        return Err(StopReason::NoSession);
+    if session.access_for(origin).is_none() {
+        session
+            .refresh(session.generation())
+            .await
+            .map_err(stop_reason)?;
     }
+    if let Some(ticket) = post_ticket(client, origin, session).await? {
+        return Ok(ticket);
+    }
+    // 401: the access token aged out between requests. Rotate once and retry.
+    session
+        .refresh(session.generation())
+        .await
+        .map_err(stop_reason)?;
+    post_ticket(client, origin, session)
+        .await?
+        .ok_or(StopReason::NoSession)
+}
+
+/// `Ok(None)` is a 401 from the ticket endpoint, which the caller recovers from
+/// with one rotation.
+async fn post_ticket(
+    client: &reqwest::Client,
+    origin: &Url,
+    session: &Session,
+) -> Result<Option<String>, StopReason> {
     let Some(access) = session.access_for(origin) else {
         return Err(StopReason::NoSession);
     };
@@ -304,7 +341,7 @@ async fn issue_ticket(
         .await
         .map_err(|err| StopReason::Transient(format!("network error: {err}")))?;
     if response.status().as_u16() == 401 {
-        return Err(StopReason::NoSession);
+        return Ok(None);
     }
     if !response.status().is_success() {
         return Err(StopReason::Transient(format!(
@@ -315,7 +352,7 @@ async fn issue_ticket(
     response
         .json::<TicketResponse>()
         .await
-        .map(|ticket| ticket.ticket)
+        .map(|ticket| Some(ticket.ticket))
         .map_err(|err| StopReason::Transient(format!("invalid ticket response: {err}")))
 }
 

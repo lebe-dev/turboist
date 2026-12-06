@@ -21,19 +21,19 @@ answers `linked: true` for the same file, which is what makes the failure look
 like a fingerprint problem. `handle_all_urls` changes nothing about link
 handling here: this app claims no verified web links.
 
-The Android package is `ru.tinyops.turboist.native`. The entry is keyed by package
+The Android package is `ru.tinyops.android.turboist`. The entry is keyed by package
 name, so an app missing from this file gets the passkey sheet and then a failure,
 however correct its fingerprint is. A deployment that predates the native client
 may still name `ru.tinyops.turboist` — the Capacitor app that no longer exists —
 and a file naming only that one vouches for nothing: the device refuses every
 attempt with a `DataError` ("RP ID cannot be validated") before the sheet is
 drawn, which the client reports as *"This device could not verify the server for
-passkeys"*. `just android-native-passkey-preflight` checks the name in this
+passkeys"*. `just passkey-preflight-android` checks the name in this
 directory, but only in this directory; an installed instance serves its own copy.
 
 `sha256_cert_fingerprints` must list every signing certificate in use:
 
-- `just android-native-deploy` builds the debug APK, so the fingerprint is your local
+- `just deploy-android` builds the debug APK, so the fingerprint is your local
   debug keystore's:
 
   ```sh
@@ -67,7 +67,7 @@ the team id from the Apple Developer account.
 
 ## Checking this directory
 
-`just android-native-passkey-preflight` starts a server with this directory
+`just passkey-preflight-android` starts a server with this directory
 published under `/.well-known/` and asserts that `assetlinks.json` comes back as
 `application/json`, names the Android package, and gives it a fingerprint.
 Worth running after every edit here: a web app answers any unknown path with

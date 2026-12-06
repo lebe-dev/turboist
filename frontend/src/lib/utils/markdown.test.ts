@@ -3,8 +3,9 @@ import {
 	hasMarkdownContent,
 	parseInlineMarkdown,
 	parseMarkdownBlocks,
-	parseSoleLink,
+	parseWebLinks,
 	stripMarkdownSyntax,
+	stripWebLinks,
 	type InlineSegment
 } from './markdown';
 
@@ -180,45 +181,62 @@ describe('hasMarkdownContent', () => {
 	});
 });
 
-describe('parseSoleLink', () => {
-	it('returns null for empty input', () => {
-		expect(parseSoleLink('   ')).toBeNull();
+describe('parseWebLinks', () => {
+	it('returns nothing for empty input', () => {
+		expect(parseWebLinks('   ')).toEqual([]);
 	});
 
 	it('recognises a bare web link and labels it with its host', () => {
-		expect(parseSoleLink('  https://www.example.com/posts/1  ')).toEqual({
-			href: 'https://www.example.com/posts/1',
-			text: 'https://www.example.com/posts/1',
-			label: 'example.com'
-		});
+		expect(parseWebLinks('  https://www.example.com/posts/1  ')).toEqual([
+			{ href: 'https://www.example.com/posts/1', text: 'https://www.example.com/posts/1', label: 'example.com' }
+		]);
 	});
 
 	it('recognises an http link', () => {
-		expect(parseSoleLink('http://example.com')?.href).toBe('http://example.com');
+		expect(parseWebLinks('http://example.com')[0].href).toBe('http://example.com');
 	});
 
 	it('recognises a markdown link and keeps its text as the label', () => {
-		expect(parseSoleLink('[Docs](https://example.com/docs)')).toEqual({
-			href: 'https://example.com/docs',
-			text: 'Docs',
-			label: 'Docs'
-		});
+		expect(parseWebLinks('[Docs](https://example.com/docs)')).toEqual([
+			{ href: 'https://example.com/docs', text: 'Docs', label: 'Docs' }
+		]);
 	});
 
-	it('returns null when a link is only part of the description', () => {
-		expect(parseSoleLink('read https://example.com later')).toBeNull();
+	it('finds a link that is part of a longer description', () => {
+		expect(parseWebLinks('Read https://example.com/docs first.')).toEqual([
+			{ href: 'https://example.com/docs', text: 'https://example.com/docs', label: 'example.com' }
+		]);
 	});
 
-	it('returns null for several links', () => {
-		expect(parseSoleLink('https://a.example\nhttps://b.example')).toBeNull();
+	it('finds several links in the order written and drops repeats', () => {
+		expect(
+			parseWebLinks(
+				'https://a.example/x, [b](https://b.example/y) and https://a.example/x again'
+			)
+		).toEqual([
+			{ href: 'https://a.example/x', text: 'https://a.example/x', label: 'a.example' },
+			{ href: 'https://b.example/y', text: 'b', label: 'b' }
+		]);
 	});
 
-	it('returns null for unsafe schemes', () => {
-		expect(parseSoleLink('[x](javascript:alert(1))')).toBeNull();
+	it('ignores unsafe schemes and links that stay inside the product', () => {
+		expect(parseWebLinks('[x](javascript:alert(1)) [here](/task/1)')).toEqual([]);
 	});
 
-	it('returns null for a mail link', () => {
-		expect(parseSoleLink('[mail](mailto:me@example.com)')).toBeNull();
+	it('ignores a mail link', () => {
+		expect(parseWebLinks('[mail](mailto:me@example.com)')).toEqual([]);
+	});
+});
+
+describe('stripWebLinks', () => {
+	it('removes bare and markdown links, keeping the text around them', () => {
+		expect(stripWebLinks('Read [docs](https://example.com/docs) and https://example.com now')).toBe(
+			'Read   and   now'
+		);
+	});
+
+	it('returns empty string for empty input', () => {
+		expect(stripWebLinks('')).toBe('');
 	});
 });
 

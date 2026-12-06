@@ -12,7 +12,12 @@
 	import { config as configApi } from '$lib/api/endpoints/config';
 	import type { ConfigResponse, Project, Task } from '$lib/api/types';
 	import DestinationPicker from '$lib/components/task/DestinationPicker.svelte';
-	import { readRecentItems, recentItemsWorkspaceKey } from '$lib/stores/recentItems.svelte';
+	import {
+		readRecentItems,
+		recentItemsWorkspaceKey,
+		taskToRecentEntry,
+		visitRecentItemInStorage
+	} from '$lib/stores/recentItems.svelte';
 	import type { RecentEntry } from '$lib/utils/quickSwitcher';
 	import { isProjectVisible } from '$lib/utils/visibility';
 	import { isSupportedLocale, setLocale, t } from '$lib/i18n';
@@ -61,7 +66,15 @@
 		getSubmitOptions: () => ({
 			labels: workspace?.labels ?? [],
 			projects,
-			projectRules
+			projectRules,
+			onCreated: (task) => {
+				if (connection) {
+					visitRecentItemInStorage(
+						recentItemsWorkspaceKey(connection.baseUrl, connection.userId),
+						taskToRecentEntry(task)
+					);
+				}
+			}
 		}),
 		// One lease-gated drain through the shared replay engine, never a loop.
 		onQueued: () => kickReplay()
@@ -317,6 +330,18 @@
 		element.style.height = 'auto';
 		element.style.height = `${element.scrollHeight}px`;
 	}
+
+	// Link metadata, a Share or a paste can replace the draft after the fields
+	// were measured, so their height follows the text and not only the typing.
+	$effect(() => {
+		void panel.draft.title;
+		autoGrow(titleEl);
+	});
+
+	$effect(() => {
+		void panel.draft.description;
+		autoGrow(descriptionEl);
+	});
 
 	function onKeydown(event: KeyboardEvent): void {
 		if (event.key === 'Escape') {

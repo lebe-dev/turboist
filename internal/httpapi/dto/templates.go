@@ -106,8 +106,11 @@ type TaskTemplateRequest struct {
 }
 
 // InstantiateTemplateRequest is the body for POST /task-templates/:id/instantiate.
+// ProjectID places the root as a top-level task in that project; ParentID places
+// it as a subtask of that task instead. Exactly one of them is required.
 type InstantiateTemplateRequest struct {
-	ProjectID int64 `json:"projectId"`
+	ProjectID int64  `json:"projectId"`
+	ParentID  *int64 `json:"parentId,omitempty"`
 }
 
 // InstantiateTemplateResponse returns the created root task and its subtasks.

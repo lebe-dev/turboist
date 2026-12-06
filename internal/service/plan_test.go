@@ -434,6 +434,75 @@ func TestPlanService_SetWeekCascadesToSubtasks(t *testing.T) {
 	}
 }
 
+// A parent taken out of the week takes its whole planned subtree out with it: a
+// subtask left planned would keep showing as week work after the plan was dropped.
+// Due dates are kept, as they are on the parent.
+func TestPlanService_SetNoneFromWeekCascadesToSubtasks(t *testing.T) {
+	d := setupTestDB(t)
+	tlabels := repo.NewTaskLabelsRepo(d)
+	tasks := repo.NewTaskRepo(d, tlabels, repo.NewTaskRelationsRepo(d))
+	ctxs := repo.NewContextRepo(d)
+	svc := service.NewPlanService(tasks, ctxs, 5, 10)
+	ctx := context.Background()
+
+	c, _ := ctxs.Create(ctx, "Work", "blue", false)
+	cid := c.ID
+	parent, _ := tasks.Create(ctx, repo.CreateTask{
+		Placement: repo.Placement{ContextID: &cid},
+		Title:     "Parent",
+	})
+	due := time.Now().Add(24 * time.Hour)
+	child, _ := tasks.Create(ctx, repo.CreateTask{
+		Placement:  repo.Placement{ContextID: &cid, ParentID: &parent.ID},
+		Title:      "Child",
+		DueAt:      &due,
+		DueHasTime: true,
+	})
+	grandchild, _ := tasks.Create(ctx, repo.CreateTask{
+		Placement: repo.Placement{ContextID: &cid, ParentID: &child.ID},
+		Title:     "Grandchild",
+	})
+	completedChild, _ := tasks.Create(ctx, repo.CreateTask{
+		Placement: repo.Placement{ContextID: &cid, ParentID: &parent.ID},
+		Title:     "Done child",
+		PlanState: model.PlanStateWeek,
+	})
+	completed := model.TaskStatusCompleted
+	if _, err := tasks.Update(ctx, completedChild.ID, repo.TaskUpdate{Status: &completed}); err != nil {
+		t.Fatalf("complete child: %v", err)
+	}
+
+	if _, err := svc.SetPlanState(ctx, parent.ID, model.PlanStateWeek); err != nil {
+		t.Fatalf("set week: %v", err)
+	}
+	if _, err := svc.SetPlanState(ctx, parent.ID, model.PlanStateNone); err != nil {
+		t.Fatalf("set none: %v", err)
+	}
+
+	for _, id := range []int64{child.ID, grandchild.ID} {
+		got, err := tasks.Get(ctx, id)
+		if err != nil {
+			t.Fatalf("get %d: %v", id, err)
+		}
+		if got.PlanState != model.PlanStateNone {
+			t.Errorf("task %q planState: got %q, want %q", got.Title, got.PlanState, model.PlanStateNone)
+		}
+	}
+	childAfter, _ := tasks.Get(ctx, child.ID)
+	if childAfter.DueAt == nil {
+		t.Error("child dueAt: got nil, want the scheduled day kept")
+	}
+
+	// A finished subtask is history, so unplanning the parent must not rewrite it.
+	doneAfter, err := tasks.Get(ctx, completedChild.ID)
+	if err != nil {
+		t.Fatalf("get completed child: %v", err)
+	}
+	if doneAfter.PlanState != model.PlanStateWeek {
+		t.Errorf("completed child planState: got %q, want %q", doneAfter.PlanState, model.PlanStateWeek)
+	}
+}
+
 // Cascaded subtasks ride along with their parent, so they must not eat slots of the
 // weekly limit — otherwise one decomposed task would fill the whole week.
 func TestPlanService_WeekCascadeDoesNotConsumeWeeklyLimit(t *testing.T) {

@@ -8,7 +8,8 @@ import Panel from './+page.svelte';
 const native = vi.hoisted(() => ({
 	connect: vi.fn(),
 	listenOpen: vi.fn(),
-	hidePanel: vi.fn()
+	hidePanel: vi.fn(),
+	readClipboard: vi.fn()
 }));
 vi.mock('$lib/desktop/panelConnection', () => ({ connectPanel: native.connect }));
 vi.mock('$lib/api/publicConfig', () => ({ loadPublicConfig: async () => null }));
@@ -24,6 +25,7 @@ vi.mock('$lib/native/quickAddIpc', () => ({
 		listenOpen: native.listenOpen,
 		panelStatus: async () => ({ visible: true }),
 		takePaste: async () => false,
+		readClipboard: native.readClipboard,
 		hidePanel: native.hidePanel
 	}
 }));
@@ -67,6 +69,7 @@ afterEach(() => {
 	recentItemsStore.clear();
 	recentItemsStore.useStorageKey('turboist:recentItems');
 	vi.clearAllMocks();
+	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
 
@@ -185,4 +188,37 @@ it('searches destinations, keeps recent and Today groups, and creates a subtask'
 		`${instance}/api/v1/tasks/13/subtasks`,
 		expect.objectContaining({ method: 'POST' })
 	);
+});
+
+it('grows the fields when a paste replaces the draft', async () => {
+	// jsdom has no layout; the scroll height stands in for the rendered text and
+	// only changes when the field is measured again.
+	vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(
+		function (this: HTMLTextAreaElement) {
+			return this.value.length * 2;
+		}
+	);
+	const headline =
+		'Article about reviewing code: a long headline that wraps over several lines';
+	native.readClipboard.mockResolvedValue({ kind: 'text', text: headline });
+	const client = new ApiClient({
+		baseUrl: instance,
+		fetchImpl: async (input: RequestInfo | URL) => {
+			const { pathname } = new URL(String(input));
+			if (pathname === '/api/v1/config') return Response.json({ projects: [], labels: [] });
+			return Response.json({ today: page([]), overdue: page([]), completedToday: page([]) });
+		},
+		getAccessToken: () => null,
+		setAccessToken: () => {},
+		onRefreshFailure: () => {}
+	});
+	native.connect.mockResolvedValue({ client, baseUrl: instance, userId: 7 });
+	render(Panel);
+
+	const title = screen.getByTestId('quick-add-panel-title') as HTMLTextAreaElement;
+	await vi.waitFor(() => expect(title).toHaveFocus());
+	await fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+
+	await vi.waitFor(() => expect(title.value).toBe(headline));
+	await vi.waitFor(() => expect(title.style.height).toBe(`${headline.length * 2}px`));
 });

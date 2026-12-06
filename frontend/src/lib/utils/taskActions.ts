@@ -21,7 +21,12 @@ import { nowStore } from '$lib/stores/now.svelte';
 import { toast } from 'svelte-sonner';
 import { get } from 'svelte/store';
 import { t } from '$lib/i18n';
-import { buildTree, descendantsToRepart, type TaskNode } from '$lib/utils/taskTree';
+import {
+	buildTree,
+	descendantsToRepart,
+	descendantsToReschedule,
+	type TaskNode
+} from '$lib/utils/taskTree';
 
 function tr(key: string, values?: Record<string, string | number | Date>): string {
 	return get(t)(key, values ? { values } : undefined);
@@ -212,6 +217,10 @@ export async function updateTaskFields(
 ): Promise<void> {
 	const client = getApiClient();
 	const tz = configStore.value?.timezone ?? null;
+	// Only a date the caller named is a move: the overdue reschedule below changes
+	// the parent's day on its own, and its subtasks follow the day-part cascade
+	// instead.
+	const shiftsDay = patch.dueAt !== undefined;
 	// Changing the day-part of an overdue task implies the user wants to act on
 	// it today, so reschedule its due_at to the current day instead of leaving
 	// it stuck in the past.
@@ -225,10 +234,39 @@ export async function updateTaskFields(
 	}
 	try {
 		const updated = await tasksApi.update(client, task.id, patch);
+		// A parent moved to another day takes its open subtasks with it. The server
+		// applies the same cascade; mirroring it here keeps the rows on screen in
+		// step until the next load.
+		if (
+			shiftsDay &&
+			typeof patch.dueAt === 'string' &&
+			updated.dueAt !== null &&
+			updated.dueAt !== task.dueAt &&
+			updated.planState !== 'backlog'
+		) {
+			rescheduleSubtasks(updated, mutator, options.belongs);
+		}
 		applyUpdate(updated, mutator, options.belongs);
 		if (patch.dayPart !== undefined) await repartSubtasks(task, patch.dayPart, mutator, tz);
 	} catch (err) {
 		toast.error(describeError(err, tr('task.toast.failedUpdate')));
+	}
+}
+
+// A task moved to another day takes its open subtasks with it, at any depth.
+// The parent's resulting date and time flag are copied onto each of them.
+function rescheduleSubtasks(
+	parent: Task,
+	mutator: ListMutator,
+	belongs?: (task: Task) => boolean
+): void {
+	if (!mutator.all || parent.dueAt === null) return;
+	const dueAt = parent.dueAt;
+	const dueHasTime = parent.dueHasTime;
+	for (const sub of descendantsToReschedule(mutator.all(), parent.id)) {
+		const next = { ...sub, dueAt, dueHasTime };
+		if (belongs && !belongs(next)) mutator.remove(sub.id);
+		else mutator.replace(next);
 	}
 }
 

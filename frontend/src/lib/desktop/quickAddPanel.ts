@@ -64,6 +64,7 @@ export interface PanelSubmitOptions {
 	labels: Label[];
 	projects: Project[];
 	projectRules: ProjectSuggestionRule[];
+	onCreated?: (task: Task) => void;
 }
 
 export interface PanelSubmitOutcome {
@@ -133,6 +134,7 @@ export async function submitPanelDraft(
 			created = await projectsApi.createTask(client, projectId, payload);
 		}
 		if (created.id < 0) queued = true;
+		options.onCreated?.(created);
 	}
 	return { count: submissions.length, queued };
 }

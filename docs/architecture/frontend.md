@@ -1,6 +1,6 @@
 # Frontend Architecture
 
-The web client is a SvelteKit 2 / Svelte 5 single-page application written in TypeScript, styled with Tailwind CSS 4 and bits-ui/shadcn-svelte primitives. It builds to static files with `adapter-static` (`fallback: index.html`), is embedded into the Go binary by `//go:embed all:frontend/build`, and is served by the same process as the API. The same bundle also runs inside the Capacitor iOS shell and the Tauri macOS shell; the native Android client is a separate Kotlin application and is described in [android.md](android.md).
+The web client is a SvelteKit 2 / Svelte 5 single-page application written in TypeScript, styled with Tailwind CSS 4 and bits-ui/shadcn-svelte primitives. It builds to static files with `adapter-static` (`fallback: index.html`), is embedded into the Go binary by `//go:embed all:frontend/build`, and is served by the same process as the API. The same bundle also runs inside the Capacitor iOS shell and the Tauri macOS shell; the Android client is a separate Kotlin application and is described in [android.md](android.md).
 
 ## Boot and routing
 
@@ -74,10 +74,10 @@ Sentry is enabled for the desktop shell like for the web client. The same runtim
 | Bundle | `ru.tinyops.turboist.desktop`, product `Turboist`, thin arm64 |
 | Share extension | `Contents/PlugIns/TurboistShare.appex`, `ru.tinyops.turboist.desktop.share` |
 | Windows | `main`, plus a hidden `quick-add` panel (640x248, borderless, transparent, always on top) |
-| Capabilities | `capabilities/default.json` grants `core:default` plus `core:window:allow-set-decorations` and `core:window:allow-start-dragging` to both windows; clipboard and shortcuts are Rust commands |
+| Capabilities | `capabilities/default.json` grants `core:default` and `core:window:allow-start-dragging` to both windows; the title bar, clipboard and shortcuts are Rust commands |
 | Declared floor | `LSMinimumSystemVersion` 11.0; only macOS 27.2 on arm64 has been tested |
 
-The webview has no IPC permissions beyond `core:default` and the two window permissions above; the commands in `src-tauri/src/` are app commands, not plugin permissions. The content security policy in `tauri.conf.json` is:
+The webview has no IPC permissions beyond `core:default` and the window drag permission above; the commands in `src-tauri/src/` are app commands, not plugin permissions. The content security policy in `tauri.conf.json` is:
 
 ```text
 default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'

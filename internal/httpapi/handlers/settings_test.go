@@ -357,6 +357,52 @@ func TestSettingsHandler_GetDefaultBugLabelIds(t *testing.T) {
 	}
 }
 
+func TestSettingsHandler_GetDefaultBugButtonDisabled(t *testing.T) {
+	env := setupAPIEnv(t)
+	resp, err := env.app.Test(env.authedReq(t, http.MethodGet, "/api/v1/settings", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	enabled, ok := body["bugButtonEnabled"]
+	if !ok {
+		t.Fatal("missing bugButtonEnabled")
+	}
+	if on, _ := enabled.(bool); on {
+		t.Errorf("bugButtonEnabled: got %v, want false", enabled)
+	}
+}
+
+func TestSettingsHandler_PatchBugButtonEnabled(t *testing.T) {
+	env := setupAPIEnv(t)
+
+	resp, err := env.app.Test(env.authedReq(t, http.MethodPatch, "/api/v1/settings", map[string]any{
+		"bugButtonEnabled": true,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("patch status: got %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	resp2, err := env.app.Test(env.authedReq(t, http.MethodGet, "/api/v1/settings", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	if err := json.NewDecoder(resp2.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	enabled, _ := body["bugButtonEnabled"].(bool)
+	if !enabled {
+		t.Fatalf("bugButtonEnabled: got %v, want true", body["bugButtonEnabled"])
+	}
+}
+
 func TestSettingsHandler_PatchBugLabelIds(t *testing.T) {
 	env := setupAPIEnv(t)
 

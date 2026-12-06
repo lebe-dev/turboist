@@ -12,6 +12,7 @@
 	import TrashIcon from 'phosphor-svelte/lib/Trash';
 	import CardsIcon from 'phosphor-svelte/lib/Cards';
 	import CommandIcon from 'phosphor-svelte/lib/Command';
+	import BugIcon from 'phosphor-svelte/lib/Bug';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -48,11 +49,13 @@
 
 	let {
 		onQuickAdd,
+		onBugAdd,
 		onQuickSwitcher,
 		onPickTemplate,
 		onMenuClick
 	}: {
 		onQuickAdd?: () => void;
+		onBugAdd?: () => void;
 		onQuickSwitcher?: () => void;
 		onPickTemplate?: (templateId: number) => void;
 		onMenuClick?: () => void;
@@ -295,6 +298,18 @@
 				title={$t('topbar.search')}
 			>
 				<MagnifyingGlassIcon class="size-4" />
+			</Button>
+		{/if}
+		{#if onBugAdd}
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				onclick={() => onBugAdd?.()}
+				class="hidden text-muted-foreground hover:text-foreground md:inline-flex"
+				aria-label={$t('project.createBugAriaLabel')}
+				title={$t('project.createBugAriaLabel')}
+			>
+				<BugIcon class="size-4" />
 			</Button>
 		{/if}
 		{#if onQuickAdd}

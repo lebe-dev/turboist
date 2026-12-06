@@ -57,8 +57,14 @@
 	import MarkdownRich from '$lib/components/MarkdownRich.svelte';
 	import ExternalLinkButton from '$lib/components/ExternalLinkButton.svelte';
 	import TroikiTriggerIcon from '$lib/components/app/TroikiTriggerIcon.svelte';
-	import { hasMarkdownContent, hasMarkdownLink, parseSoleLink } from '$lib/utils/markdown';
+	import {
+		hasMarkdownContent,
+		hasMarkdownLink,
+		parseWebLinks,
+		stripWebLinks
+	} from '$lib/utils/markdown';
 	import TaskDetachDropZone from '$lib/components/task/TaskDetachDropZone.svelte';
+	import TaskDragScrollZone from '$lib/components/task/TaskDragScrollZone.svelte';
 	import DependencyDragTooltip from '$lib/components/task/DependencyDragTooltip.svelte';
 	import { useDependencyDrag, refusalsFromCheck } from '$lib/hooks/useDependencyDrag.svelte';
 	import { DEPENDENCY_DRAG_KEY } from '$lib/context/dependencyDrag';
@@ -214,10 +220,11 @@
 
 	const titleHasLink = $derived(hasMarkdownLink(title));
 	const descriptionHasMarkdown = $derived(hasMarkdownContent(description));
-	const descriptionLink = $derived(parseSoleLink(description));
+	const descriptionLinks = $derived(parseWebLinks(description));
+	const descriptionHasText = $derived(stripWebLinks(description).trim() !== '');
 	const showTitleRendered = $derived(titleHasLink && !titleFocused);
 	const showDescriptionRendered = $derived(
-		(descriptionHasMarkdown || descriptionLink !== null) && !descriptionFocused
+		(descriptionHasMarkdown || descriptionLinks.length > 0) && !descriptionFocused
 	);
 
 	async function focusTitle(): Promise<void> {
@@ -444,7 +451,15 @@
 	});
 
 	$effect(() => {
-		if (task) currentTaskStore.set(task.projectId, task.labels.map((l) => l.id));
+		if (task) {
+			currentTaskStore.set({
+				id: task.id,
+				projectId: task.projectId,
+				labelIds: task.labels.map((l) => l.id),
+				title: task.title,
+				canHostSubtasks: !inInbox
+			});
+		}
 		return () => currentTaskStore.clear();
 	});
 
@@ -486,6 +501,17 @@
 			}
 		}
 	);
+
+	// A template dropped onto this task from the shell adds a whole subtree the
+	// page never saw; reload it so the new work appears without leaving the task.
+	$effect(() => {
+		const handler = (e: Event) => {
+			const detail = (e as CustomEvent<{ parentId: number }>).detail;
+			if (detail?.parentId === taskId) void loader.revalidate();
+		};
+		window.addEventListener('turboist:subtasks-created', handler);
+		return () => window.removeEventListener('turboist:subtasks-created', handler);
+	});
 
 	const pageMutator: ListMutator = {
 		replace(updated: Task) {
@@ -612,6 +638,14 @@ async function save(): Promise<void> {
 				removedAutoLabels: removedAuto
 			};
 			const updated = await tasksApi.update(getApiClient(), task.id, payload);
+			// The server moves the open subtasks with their parent; mirror it in
+			// the list on this page instead of waiting for a reload.
+			if (updated.dueAt !== null && updated.dueAt !== task.dueAt && updated.planState !== 'backlog') {
+				for (const sub of subtasks.items) {
+					if (sub.status !== 'open') continue;
+					subtasks.mutator.replace({ ...sub, dueAt: updated.dueAt, dueHasTime: updated.dueHasTime });
+				}
+			}
 			hydrate(updated);
 		} catch (err) {
 			toast.error(describeError(err, $t('page.task.failedSave')));
@@ -791,10 +825,15 @@ async function save(): Promise<void> {
 						}}
 						class="block w-full cursor-text [overflow-wrap:anywhere] text-sm leading-relaxed text-foreground/70 outline-none"
 					>
-						{#if descriptionLink}
-							<ExternalLinkButton link={descriptionLink} />
-						{:else}
+						{#if descriptionHasText}
 							<MarkdownRich text={description} />
+						{/if}
+						{#if descriptionLinks.length > 0}
+							<div class="mt-1 flex flex-wrap items-center gap-1.5">
+								{#each descriptionLinks as link, i (i)}
+									<ExternalLinkButton {link} />
+								{/each}
+							</div>
 						{/if}
 					</div>
 				{:else}
@@ -843,6 +882,8 @@ async function save(): Promise<void> {
 					</div>
 				{:else}
 					{#if dependencyDrag.draggedId !== null}
+						<TaskDragScrollZone direction="up" />
+						<TaskDragScrollZone />
 						<TaskDetachDropZone onDetach={(id) => void detachSubtask(id)} />
 					{/if}
 					{#if subtasks.items.length > 0}

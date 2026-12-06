@@ -591,6 +591,30 @@ func (r *TaskRepo) CascadeDayPartToDescendants(ctx context.Context, parentID int
 	return nil
 }
 
+// CascadeDueAtToDescendants sets the due date and its time flag on every open
+// descendant of parentID, at any depth. Moving a parent to another day moves the
+// work underneath it too, so the subtree does not keep showing up on the day the
+// parent left. Completed and cancelled descendants are history and keep their
+// dates; inbox descendants are skipped for the same reason as in the planning
+// cascades.
+func (r *TaskRepo) CascadeDueAtToDescendants(ctx context.Context, parentID int64, dueAt time.Time, dueHasTime bool) error {
+	const op = "repo.tasks.CascadeDueAtToDescendants"
+	now := model.FormatUTC(time.Now())
+	_, err := r.db.ExecContext(ctx,
+		`WITH RECURSIVE descendants(id) AS (
+			SELECT id FROM tasks WHERE parent_id = ?
+			UNION ALL
+			SELECT t.id FROM tasks t JOIN descendants d ON t.parent_id = d.id
+		 )
+		 UPDATE tasks SET due_at = ?, due_has_time = ?, updated_at = ?
+		 WHERE id IN (SELECT id FROM descendants) AND status = 'open' AND inbox_id IS NULL`,
+		parentID, model.FormatUTC(dueAt), boolInt(dueHasTime), now)
+	if err != nil {
+		return logErr(ctx, op, fmt.Errorf("cascade due date: %w", err))
+	}
+	return nil
+}
+
 // CascadeBacklogToDescendants parks every open descendant of parentID in the
 // backlog, at any depth, clearing the due date the same way PlanService does for
 // the parent — a subtask left scheduled would keep surfacing in the day views for
@@ -669,6 +693,35 @@ func (r *TaskRepo) CascadeUnparkToDescendants(ctx context.Context, parentID int6
 		parentID, now)
 	if err != nil {
 		return logErr(ctx, op, fmt.Errorf("cascade unpark: %w", err))
+	}
+	return nil
+}
+
+// CascadeUnplanWeekToDescendants takes every open descendant of parentID, at any
+// depth, out of the week when the parent leaves it for the unplanned state. A
+// subtask left planned would keep showing as week work after the user dropped the
+// plan for the whole piece.
+//
+// Only week descendants are touched - one already parked in the backlog stays
+// there - and due dates are kept: the parent keeps its own, and a day the user
+// picked is not undone by removing the week commitment. Completed/cancelled and
+// inbox descendants are skipped for the same reasons as in
+// CascadeBacklogToDescendants.
+func (r *TaskRepo) CascadeUnplanWeekToDescendants(ctx context.Context, parentID int64) error {
+	const op = "repo.tasks.CascadeUnplanWeekToDescendants"
+	now := model.FormatUTC(time.Now())
+	_, err := r.db.ExecContext(ctx,
+		`WITH RECURSIVE descendants(id) AS (
+			SELECT id FROM tasks WHERE parent_id = ?
+			UNION ALL
+			SELECT t.id FROM tasks t JOIN descendants d ON t.parent_id = d.id
+		 )
+		 UPDATE tasks SET plan_state = 'none', updated_at = ?
+		 WHERE id IN (SELECT id FROM descendants) AND status = 'open' AND inbox_id IS NULL
+		   AND plan_state = 'week'`,
+		parentID, now)
+	if err != nil {
+		return logErr(ctx, op, fmt.Errorf("cascade unplan week: %w", err))
 	}
 	return nil
 }

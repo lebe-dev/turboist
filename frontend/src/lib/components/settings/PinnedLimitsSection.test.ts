@@ -15,6 +15,7 @@ function userSettings(over: Partial<UserSettings> = {}): UserSettings {
 	return {
 		weeklyUnplannedExcludedLabelIds: [],
 		bugLabelIds: [],
+		bugButtonEnabled: false,
 		locale: 'en',
 		publicView: false,
 		bannerText: '',

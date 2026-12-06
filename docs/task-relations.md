@@ -37,7 +37,7 @@ A task is **blocked** when at least one task blocking it is still `open`.
 
 When a drop is not allowed, the row turns red and the tooltip says why. For a dependency: the target is the subtask's own parent or its own subtask (blockers are inherited down the tree, so such a dependency makes no sense), the dependency already exists, or it would close a loop. For nesting: the target is inside the dragged task's own subtree (nesting it there would close a cycle no tree can resolve), or the target is already done. Nesting under one of the dragged task's own ancestors is allowed - that is just moving it up a level - and dropping it back onto the row that is already its parent does nothing, since there is nothing to change. Releasing over a refused row does nothing either way. After a successful drop a notification offers **Undo**, which removes the dependency or moves the subtask back, respectively.
 
-**On a project page** the same gesture works across the whole board: drag an open task onto another task in any column - the edge makes it depend on that task, the middle nests it there (in the target's column). While a subtask is being dragged, on the task page and on the project page alike, a **detach zone** appears; dropping the subtask there makes it a top-level task in the same project and section. In the native Android client a long press on a project task that is released without moving still asks which column to move the task to, as before.
+**On a project page** the same gesture works across the whole board: drag an open task onto another task in any column - the edge makes it depend on that task, the middle nests it there (in the target's column). While a subtask is being dragged, on the task page and on the project page alike, a **detach zone** appears; dropping the subtask there makes it a top-level task in the same project and section. In the Android client a long press on a project task that is released without moving still asks which column to move the task to, as before.
 
 The task's own ID is shown under the title with a copy button, and the task actions menu (`···`) has a **Copy ID** item - handy for grabbing an ID to paste into the picker.
 
@@ -61,7 +61,7 @@ Only `blocks` relations are considered when checking for loops, so a `related` l
 
 Completing a blocked task is refused offline too: the check runs against the cached task before the operation is queued, so you get an immediate "unavailable offline" rather than a task that looks done and then bounces back. One consequence to be aware of: completing a *blocker* while offline does not release its dependents until you reconnect, because the offline cache has no way to know which tasks that blocker was holding back. See [docs/architecture/offline.md](architecture/offline.md).
 
-**In the native Android client** the whole relation graph is on the device, so relations behave the same with or without a connection: links are added and removed offline and queued like any other write, and completing or cancelling a blocker releases its dependents immediately - the padlocks clear on the spot rather than on reconnect. The three refusals above are made on the device as well, before anything is queued, so a link the app turns down never becomes a request that fails later. See [Android architecture](architecture/android.md).
+**In the Android client** the whole relation graph is on the device, so relations behave the same with or without a connection: links are added and removed offline and queued like any other write, and completing or cancelling a blocker releases its dependents immediately - the padlocks clear on the spot rather than on reconnect. The three refusals above are made on the device as well, before anything is queued, so a link the app turns down never becomes a request that fails later. See [Android architecture](architecture/android.md).
 
 ## Interaction with other features
 
@@ -81,7 +81,7 @@ DELETE /api/v1/tasks/:id/relations/:relationId
 GET    /api/v1/tasks/:id/relations/blocker-check?candidates=1,2,3
 ```
 
-`blocker-check` writes nothing: it says which candidates could not be made blockers of the task (already blocking it, or it would close a loop). The web app asks it once when a subtask drag starts; the native Android client answers the same question from its own copy of the relation graph, with no network.
+`blocker-check` writes nothing: it says which candidates could not be made blockers of the task (already blocking it, or it would close a loop). The web app asks it once when a subtask drag starts; the Android client answers the same question from its own copy of the relation graph, with no network.
 
 There is no separate endpoint for listing relations. Every task carries `blockedByCount` and `relationCount` on all endpoints that return tasks, and the full list arrives inline via `GET /api/v1/tasks/:id?relations=true`. Completing a blocked task answers `409` with the code `task_blocked` and the blocker ids in `details.blockerIds`.
 

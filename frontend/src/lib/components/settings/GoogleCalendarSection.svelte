@@ -18,6 +18,7 @@
 	import { calendarReauthStore } from '$lib/stores/calendarReauth.svelte';
 	import { isCalendarReauthError } from '$lib/api/errors';
 	import { describeError } from '$lib/utils/taskActions';
+	import { openAuthUrl } from '$lib/native/externalLinks';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Switch } from '$lib/components/ui/switch';
@@ -136,7 +137,7 @@
 		busy = true;
 		try {
 			const res = await calendarsApi.googleStart(getApiClient());
-			window.location.href = res.url;
+			if (openAuthUrl(res.url)) busy = false;
 		} catch (err) {
 			toast.error(describeError(err, $t('settings.calendars.connectFailed')));
 			busy = false;

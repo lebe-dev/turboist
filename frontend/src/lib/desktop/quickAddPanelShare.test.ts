@@ -165,6 +165,50 @@ describe('quick add Share handoff', () => {
 		expect(panel.draft.title).toBe(LINK);
 	});
 
+	it('settles the replaced share when a queued one is chosen', () => {
+		const first = record();
+		const second = record({
+			id: '223e4567-e89b-42d3-a456-426614174002',
+			title: 'Queued note',
+			description: '',
+			url: null
+		});
+		const { panel, shares } = panelWith();
+		panel.receiveShared(first);
+		panel.setTitle('Typed draft');
+		panel.receiveShared(second);
+		expect(panel.pendingShare?.id).toBe(second.id);
+
+		panel.replaceWithShared();
+		expect(panel.activeShareId).toBe(second.id);
+		expect(panel.draft.title).toBe('Queued note');
+		expect(shares.dismissed).toHaveBeenCalledExactlyOnceWith(first.id);
+	});
+
+	it('settles a share whose emptied draft is replaced by the next one', () => {
+		const first = record({
+			id: '223e4567-e89b-42d3-a456-426614174003',
+			title: 'First note',
+			description: '',
+			url: null
+		});
+		const second = record({
+			id: '223e4567-e89b-42d3-a456-426614174004',
+			title: 'Second note',
+			description: '',
+			url: null
+		});
+		const { panel, shares } = panelWith();
+		panel.receiveShared(first);
+		panel.setTitle('');
+		expect(panel.hasContent).toBe(false);
+
+		panel.receiveShared(second);
+		expect(panel.draft.title).toBe('Second note');
+		expect(panel.activeShareId).toBe(second.id);
+		expect(shares.dismissed).toHaveBeenCalledExactlyOnceWith(first.id);
+	});
+
 	it('saves a shared draft once and consumes the record', async () => {
 		const next = record({
 			id: '223e4567-e89b-42d3-a456-426614174001',

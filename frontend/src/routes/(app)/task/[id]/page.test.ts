@@ -91,6 +91,19 @@ describe('task detail description link', () => {
 
 		await waitFor(() => expect(screen.getByRole('link', { name: 'Docs' })).toBeTruthy());
 	});
+
+	it('shows a button for a link that sits inside a longer description', async () => {
+		api.get.mockResolvedValue(
+			task({ description: 'A talk worth hearing: https://example.com/talks/1' })
+		);
+		render(TaskPage);
+
+		await waitFor(() => {
+			const link = screen.getByRole('link', { name: 'example.com' });
+			expect(link).toHaveAttribute('href', 'https://example.com/talks/1');
+		});
+		expect(screen.getByText(/A talk worth hearing/)).toBeTruthy();
+	});
 });
 
 describe('task detail dependencies', () => {

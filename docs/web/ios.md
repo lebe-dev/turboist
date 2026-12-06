@@ -1,6 +1,6 @@
 # iOS app
 
-The iOS app is built with [Capacitor](https://capacitorjs.com/). The native Android client is described in [Android architecture](../architecture/android.md). The same SvelteKit bundle serves two targets:
+The iOS app is built with [Capacitor](https://capacitorjs.com/). The Android client is described in [Android architecture](../architecture/android.md). The same SvelteKit bundle serves two targets:
 
 - the **web** app (embedded in the Go binary),
 - the **iOS** app (WebView shell + native bridge).
@@ -22,7 +22,7 @@ Networking specifics:
 
 ## Auth on native
 
-- `clientKind` is `ios` (web is `web`; the native Android client sends `android`).
+- `clientKind` is `ios` (web is `web`; the Android client sends `android`).
 - The rotating **refresh token** is stored in the iOS Keychain (`@aparajita/capacitor-secure-storage`) and sent in the `POST /auth/refresh` **body** (the backend reads body-first). There is no HttpOnly cookie on native - the backend sets that only for `web`.
 - Logout clears the stored refresh token; the server URL is kept (it is configuration, not a credential).
 
@@ -54,14 +54,14 @@ targets one instance domain:
    JSON with no file extension. iOS 17.4+ reports the configured HTTPS origin,
    so `WEBAUTHN_ORIGINS` needs nothing extra.
 
-The native Android client needs no build-time domain, but its instance must serve
+The Android client needs no build-time domain, but its instance must serve
 `assetlinks.json` and allow its `android:apk-key-hash:` origin; see
 [passkey.md](../passkey.md#native-app-setup-ios--android).
 
 Skip all of this and the apps simply sign in with a password as before;
 web passkeys are unaffected.
 
-**Symptom → cause.** On the native Android client, the platform sheet opening and
+**Symptom → cause.** On the Android client, the platform sheet opening and
 then failing with *"RP ID not found"* means Credential Manager could not verify the
 domain against the app: either the served `assetlinks.json` is missing/wrong (a SPA
 install answers `200` with `index.html`, which looks fine to `curl -o /dev/null`  -

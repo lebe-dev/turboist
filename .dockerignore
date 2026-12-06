@@ -1,21 +1,59 @@
+# Build context for the server image (see Dockerfile). Only Go sources and the
+# frontend web app are needed; everything else is filtered out to keep the
+# context small.
+
+# VCS and local tooling
 .git
+.dockerignore
 .env
+.env.*
+.claude
+.agents
+.gemini
+.opencode
+.empryo
+.project-infra
+.uniharness.lock
+plans
+tasks
+
+# Directories used only by local tooling, docs and deployments
+/docs
+/data
+/testdata
+/scripts
+/deploy
+/helm-chart
+/dist
+/api
+/config.yml
+/coverage.*
+/*.json
+
+# Go build output
 /vendor
-/frontend/.svelte-kit
+/turboist
+
+# Frontend build outputs and native shells; the image builds only the web bundle
 /frontend/node_modules
+/frontend/.svelte-kit
 /frontend/build
 /frontend/coverage
-.claude
-/helm-chart
+/frontend/src-tauri
+/frontend/ios
+**/node_modules
+
+# Android client
+/android
+
+# Archives, logs and OS metadata
+*.tar.gz
+*.zip
+*.log
+.DS_Store
+**/.DS_Store
+
+# Documentation, except the files baked into the image
 *.md
 !ToS.md
 !privacy-policy.md
-*.tar.gz
-*.zip
-coverage.*
-turboist
-/plans/
-/coverage.*
-/docs/
-/*.json
-frontend/coverage

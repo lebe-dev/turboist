@@ -14,6 +14,7 @@
 	import { contextsStore } from '$lib/stores/contexts.svelte';
 	import { projectsStore } from '$lib/stores/projects.svelte';
 	import { settingsStore } from '$lib/stores/settings.svelte';
+	import { recentItemsStore } from '$lib/stores/recentItems.svelte';
 	import type { Context, Project, Task, TaskInput } from '$lib/api/types';
 	import ContextHeader from '$lib/components/context/ContextHeader.svelte';
 	import TaskTree from '$lib/components/task/TaskTree.svelte';
@@ -125,12 +126,14 @@
 			const client = getApiClient();
 			if (target.projectId === null) {
 				const created = await contextsApi.createTask(client, context.id, payload);
+				recentItemsStore.visitTask(created);
 				taskList.items = [...taskList.items, created];
 				toast.success($t('page.context.taskAdded'));
 				return;
 			}
 			const targetInContext = projects.some((p) => p.id === target.projectId);
 			const created = await projectsApi.createTask(client, target.projectId, payload);
+			recentItemsStore.visitTask(created);
 			if (targetInContext) {
 				taskList.items = [...taskList.items, created];
 			}

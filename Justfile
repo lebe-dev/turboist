@@ -53,7 +53,7 @@ frontend-lint:
 lint: format
     just lint-backend
     just lint-frontend
-    just android-lint
+    just lint-android
 
 # --- Tests ---
 # `static.go` embeds frontend/build, which is gitignored: without a real build the
@@ -61,7 +61,7 @@ lint: format
 ensure-frontend-build:
     @[ -d frontend/build ] || { mkdir -p frontend/build && touch frontend/build/.placeholder; }
 
-# Every automated test suite: the web client (backend + frontend) and the native Android client.
+# Every automated test suite: the web client (backend + frontend) and the Android client.
 test: test-web test-android
 
 # Web client: Go tests and Vitest.
@@ -285,8 +285,8 @@ build-ipa: cap-sync-versioned
     (cd "$STAGE" && zip -qry "$IPA" Payload)
     echo "==> done: $IPA ($(du -h "$IPA" | cut -f1))"
 
-# --- Native Android client ---
-# `android-native/` is a Gradle build of its own, with nothing from the web bundle
+# --- Android client ---
+# `android/` is a Gradle build of its own, with nothing from the web bundle
 # in it. It shares the repo-root VERSION file.
 #
 # The Android recipes find the SDK via ANDROID_SDK_ROOT/ANDROID_HOME, else common
@@ -295,50 +295,56 @@ build-ipa: cap-sync-versioned
 # the picker.
 androidDeviceId := env_var_or_default("ANDROID_DEVICE_ID", "")
 
+# Signing credentials for release builds. The keystore path and alias may be
+# overridden from the environment; the two passwords live only in the macOS
+# Keychain under this service and are never read from the repository.
+androidKeystore := env_var_or_default("TURBOIST_ANDROID_KEYSTORE", env_var("HOME") + "/.android-signing/turboist-release.jks")
+androidKeyAlias := env_var_or_default("TURBOIST_ANDROID_KEY_ALIAS", "turboist")
+androidKeychainService := "ru.tinyops.android.turboist.signing"
+
 #
-# `test-android` and `android-lint` are part of `test` and `lint`, so an Android SDK (found via ANDROID_SDK_ROOT/ANDROID_HOME, or a
+# `test-android` and `lint-android` are part of `test` and `lint`, so an Android SDK (found via ANDROID_SDK_ROOT/ANDROID_HOME, or a
 # standard install path) and a JDK are needed to run either of those aggregates
 # — and therefore to run `build-image`, which is gated on them.
 
-# Build the native Android client's debug APK.
-android-native-build:
-    cd android-native && ./gradlew --console=plain :app:assembleDebug
+# Build the Android client's debug APK for direct distribution.
+build-android:
+    cd android && ./gradlew --console=plain :app:assembleDirectDebug
 
 # The build-logic tests run first: they pin the rules that turn the repo-root
 # VERSION into the app's versionName and versionCode.
-# Run the native Android client's JVM unit tests.
+# Run the Android client's JVM unit tests.
 test-android:
-    cd android-native && ./gradlew --console=plain -p buildSrc test
-    cd android-native && ./gradlew --console=plain test
+    cd android && ./gradlew --console=plain -p buildSrc test
+    cd android && ./gradlew --console=plain test
 
-# Check the native Android client: ktlint (Kotlin style), detekt with the Compose
+# Check the Android client: ktlint (Kotlin style), detekt with the Compose
 # rules (code smells, likely bugs, Compose misuse) and Android Lint.
-android-lint:
-    cd android-native && ./gradlew --console=plain ktlintCheck detekt lint
+lint-android:
+    cd android && ./gradlew --console=plain ktlintCheck detekt lint
 
-alias android-native-lint := android-lint
 
 # Rewrite the per-module detekt baselines after clearing old findings. New findings
 # are meant to be fixed rather than added here.
-android-detekt-baseline:
-    cd android-native && ./gradlew --console=plain detektBaseline
+detekt-baseline-android:
+    cd android && ./gradlew --console=plain detektBaseline
 
-# Rewrite the native Android client's Kotlin sources to the ktlint style.
-android-native-format:
-    cd android-native && ./gradlew --console=plain ktlintFormat
+# Rewrite the Android client's Kotlin sources to the ktlint style.
+format-android:
+    cd android && ./gradlew --console=plain ktlintFormat
 
 # Needs an attached device or emulator on API 33+, a Go toolchain and python3. It
 # drives a suffixed build against a throwaway local server, so the app already on
 # the device is left alone. The result is committed.
-# Regenerate the native Android client's baseline and startup profiles.
-android-native-baseline-profile:
-    scripts/android-native-macro.sh profile
+# Regenerate the Android client's baseline and startup profiles.
+baseline-profile-android:
+    scripts/android-macro.sh profile
 
 # Only a physical device gives numbers worth comparing; ANDROID_DEVICE_ID picks one
 # when several are attached.
-# Measure the native Android client's cold start, memory and scrolling.
-android-native-benchmark:
-    scripts/android-native-macro.sh benchmark
+# Measure the Android client's cold start, memory and scrolling.
+benchmark-android:
+    scripts/android-macro.sh benchmark
 
 # The bundle carries the repository VERSION as its version name plus the commit
 # it was built from, so a report from a tester names the exact code that produced
@@ -346,74 +352,126 @@ android-native-benchmark:
 # matter: a class the runtime looks up by name and no rule protects is gone from
 # this artifact and from no other.
 #
-# Signing credentials are read from the environment, never from the repository —
-# put them in .env (gitignored) or export them:
-#
-#   TURBOIST_ANDROID_KEYSTORE           path to the upload keystore
-#   TURBOIST_ANDROID_KEYSTORE_PASSWORD  its password
-#   TURBOIST_ANDROID_KEY_ALIAS          the key inside it
-#   TURBOIST_ANDROID_KEY_PASSWORD       that key's password
+# Signing credentials are read from the macOS Keychain, never from the
+# repository. On this machine the passwords are stored once with
+# `just signing-store-android`; every recipe that signs reads the same
+# two items afterwards. The keystore path and alias default to the upload key
+# above and can be overridden from the environment.
 #
 # Gradle would happily produce an unsigned bundle without them and the store
-# would reject it at the upload form, so the recipe stops here instead and says
-# which value is missing.
+# would reject it at the upload form, so the recipes stop here instead.
 #
-# Build a signed release bundle of the native Android client for the store.
-android-native-release:
+# Save the upload-key passwords into the macOS Keychain (run once).
+signing-store-android:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    KEYSTORE="{{ androidKeystore }}"
+    ALIAS="{{ androidKeyAlias }}"
+    SERVICE="{{ androidKeychainService }}"
+
+    [ -f "$KEYSTORE" ] || {
+        echo "error: keystore not found: $KEYSTORE" >&2
+        exit 1
+    }
+
+    read -rsp "Keystore password: " store_pass
+    echo ""
+    read -rsp "Key password: " key_pass
+    echo ""
+
+    # Refuse to store a password that does not open the keystore, so a typo is
+    # caught here rather than by a signing failure during a release.
+    export store_pass
+    if ! keytool -list -keystore "$KEYSTORE" -storepass:env store_pass -alias "$ALIAS" >/dev/null 2>&1; then
+        unset store_pass key_pass
+        echo "error: that keystore password does not open $KEYSTORE" >&2
+        exit 1
+    fi
+
+    security add-generic-password -U -a "${USER}-store" -s "$SERVICE" -w "$store_pass"
+    security add-generic-password -U -a "${USER}-key" -s "$SERVICE" -w "$key_pass"
+    unset store_pass key_pass
+
+    echo "Saved the Android signing passwords to the macOS Keychain ($SERVICE)."
+
+# Build a signed release bundle of the Android client for the store.
+release-android:
     #!/usr/bin/env bash
     set -euo pipefail
     ROOT="{{ justfile_directory() }}"
 
-    missing=""
-    for name in TURBOIST_ANDROID_KEYSTORE TURBOIST_ANDROID_KEYSTORE_PASSWORD \
-                TURBOIST_ANDROID_KEY_ALIAS TURBOIST_ANDROID_KEY_PASSWORD; do
-        eval "value=\${$name:-}"
-        [ -n "$value" ] || missing="$missing $name"
-    done
-    if [ -n "$missing" ]; then
-        echo "error: the release signing credentials are not set:$missing" >&2
-        echo "  Put them in .env (gitignored) or export them, then re-run." >&2
-        exit 1
-    fi
-    [ -f "$TURBOIST_ANDROID_KEYSTORE" ] || {
-        echo "error: keystore not found: $TURBOIST_ANDROID_KEYSTORE" >&2
-        exit 1
-    }
+    source "$ROOT/scripts/android-release-signing.sh" \
+        "{{ androidKeystore }}" "{{ androidKeyAlias }}" "{{ androidKeychainService }}"
+
+    osascript -e 'display dialog "Sign the Turboist bundle for {{ version }} ({{ gitShortHash }})?" with title "Android Release Signing" buttons {"Cancel", "Sign"} default button "Sign"' >/dev/null
 
     # What the artifact is called is what the bundle declares inside it: the
-    # release version with any working suffix dropped, plus the commit. Naming
-    # the file anything else means the answer to "which build is this" depends on
-    # where you read it.
+    # release version with its build suffix dropped, plus the commit. A beta
+    # suffix stays, because it names the release the bundle belongs to.
     STAMPED="{{ version }}"
-    STAMPED="${STAMPED%%-*}"
     STAMPED="${STAMPED%%+*}+{{ gitShortHash }}"
 
     echo "==> building the signed bundle ($STAMPED)"
-    cd "$ROOT/android-native"
-    ./gradlew --console=plain :app:bundleRelease -Pturboist.buildStamp={{ gitShortHash }}
+    cd "$ROOT/android"
+    ./gradlew --console=plain :app:bundlePlayRelease -Pturboist.buildStamp={{ gitShortHash }}
 
-    OUT="$ROOT/android-native/build/release"
+    OUT="$ROOT/android/build/release"
     mkdir -p "$OUT"
-    cp app/build/outputs/bundle/release/app-release.aab "$OUT/turboist-$STAMPED.aab"
+    cp app/build/outputs/bundle/playRelease/app-play-release.aab "$OUT/turboist-$STAMPED.aab"
     # The names in a release build are single letters, so a stack trace from the
     # store is unreadable without this file. Keep the one that goes with this
     # exact bundle — a later build produces different names.
-    cp app/build/outputs/mapping/release/mapping.txt "$OUT/turboist-$STAMPED-mapping.txt"
+    cp app/build/outputs/mapping/playRelease/mapping.txt "$OUT/turboist-$STAMPED-mapping.txt"
 
     echo "==> done"
     echo "    bundle:  $OUT/turboist-$STAMPED.aab"
     echo "    mapping: $OUT/turboist-$STAMPED-mapping.txt"
     echo "    upload both to the internal testing track (see docs/android/README.md)"
 
+# The store build cannot install a downloaded APK, so the GitHub Releases
+# artifact is built from the direct flavor. The file name is the release tag,
+# which is how the updater finds the APK and its checksum in the release.
+# Build a signed direct-distribution APK for GitHub Releases.
+release-android-apk:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ROOT="{{ justfile_directory() }}"
+
+    source "$ROOT/scripts/android-release-signing.sh" \
+        "{{ androidKeystore }}" "{{ androidKeyAlias }}" "{{ androidKeychainService }}"
+
+    osascript -e 'display dialog "Sign the Turboist APK for {{ version }} ({{ gitShortHash }})?" with title "Android Release Signing" buttons {"Cancel", "Sign"} default button "Sign"' >/dev/null
+
+    VERSION="{{ version }}"
+
+    echo "==> building the signed direct APK ($VERSION)"
+    cd "$ROOT/android"
+    ./gradlew --console=plain :app:assembleDirectRelease -Pturboist.buildStamp={{ gitShortHash }}
+
+    OUT="$ROOT/dist/android"
+    mkdir -p "$OUT"
+    cp app/build/outputs/apk/direct/release/app-direct-release.apk "$OUT/turboist-$VERSION.apk"
+    # The names in a release build are single letters, so a stack trace from a
+    # phone is unreadable without this file. Keep the one that goes with this
+    # exact APK.
+    cp app/build/outputs/mapping/directRelease/mapping.txt "$OUT/turboist-$VERSION-mapping.txt"
+    (cd "$OUT" && shasum -a 256 "turboist-$VERSION.apk" > "turboist-$VERSION.apk.sha256")
+
+    echo "==> done"
+    echo "    apk:      $OUT/turboist-$VERSION.apk"
+    echo "    checksum: $OUT/turboist-$VERSION.apk.sha256"
+    echo "    mapping:  $OUT/turboist-$VERSION-mapping.txt"
+    echo "    upload all three to the GitHub release tagged $VERSION"
+
 # It starts an instance configured as a relying party, serves the association
 # file from deploy/well-known, and compares both ceremonies with the recordings
 # the client's tests are pinned to. Pass a port to use one other than 18099.
 # Check what a server must get right before a phone can sign in with a passkey.
-android-native-passkey-preflight port="18099":
+passkey-preflight-android port="18099":
     ./scripts/passkey-preflight.sh {{ port }}
 
-# Build, install and launch the native Android client on a device or emulator.
-android-native-run:
+# Build, install and launch the Android client on a device or emulator.
+run-android:
     #!/usr/bin/env bash
     set -euo pipefail
     # Locate the Android SDK.
@@ -464,9 +522,9 @@ android-native-run:
         fi
     fi
     echo "==> building the native client (sdk $SDK)"
-    cd android-native
-    ./gradlew --console=plain :app:assembleDebug
-    APK="app/build/outputs/apk/debug/app-debug.apk"
+    cd android
+    ./gradlew --console=plain :app:assembleDirectDebug
+    APK="app/build/outputs/apk/direct/debug/app-direct-debug.apk"
     echo "==> installing $APK on $DEVICE"
     "$ADB" -s "$DEVICE" install -r "$APK"
     # adb installs the APK alone, without the profile Gradle or a store would hand
@@ -474,27 +532,27 @@ android-native-run:
     # every launch run through the interpreter. Compile all of it now instead: a
     # few seconds here buys a build that is smooth from its first frame.
     echo "==> compiling the app ahead of time"
-    "$ADB" -s "$DEVICE" shell cmd package compile -m speed -f ru.tinyops.turboist.native >/dev/null \
+    "$ADB" -s "$DEVICE" shell cmd package compile -m speed -f ru.tinyops.android.turboist >/dev/null \
         || echo "note: ahead-of-time compilation failed; the first scrolls may stutter" >&2
     echo "==> launching"
-    "$ADB" -s "$DEVICE" shell am start -n ru.tinyops.turboist.native/ru.tinyops.turboist.nativeapp.MainActivity
+    "$ADB" -s "$DEVICE" shell am start -n ru.tinyops.android.turboist/ru.tinyops.turboist.nativeapp.MainActivity
 
-# `android-native-run` builds, installs and starts the app in one go, which is
+# `run-android` builds, installs and starts the app in one go, which is
 # what you want while writing code. This one only puts a build on a phone: it
 # does not launch it, and it can install the **minified release** build, which
-# is the shape a tester should be given and the one `android-native-release`
+# is the shape a tester should be given and the one `release-android`
 # cannot hand to a device — a store bundle is not installable.
 #
-# Pass `release` to install that build. It needs the same TURBOIST_ANDROID_KEYSTORE*
-# values as `android-native-release`, and the recipe insists on them: without
-# them Gradle produces an *unsigned* APK, which the phone refuses at install time
+# Pass `release` to install that build. It reads the same Keychain credentials
+# as `release-android`, and the recipe insists on them: without them
+# Gradle produces an *unsigned* APK, which the phone refuses at install time
 # rather than at build time.
 #
-# The SDK is located exactly like `android-native-run` does; the target device is
+# The SDK is located exactly like `run-android` does; the target device is
 # picked with fzf, or set ANDROID_DEVICE_ID=<serial> to skip the picker.
 #
-# Install the native Android client's APK on a connected device.
-android-native-deploy variant="debug":
+# Install the Android client's APK on a connected device.
+deploy-android variant="debug":
     #!/usr/bin/env bash
     set -euo pipefail
     VARIANT="{{ variant }}"
@@ -503,25 +561,13 @@ android-native-deploy variant="debug":
         *) echo "error: variant must be 'debug' or 'release', not '$VARIANT'" >&2; exit 1 ;;
     esac
 
-    # A release APK that nothing signed cannot be installed, so ask for the
-    # credentials here rather than letting the phone deliver the verdict.
+    # A release APK that nothing signed cannot be installed, so load the
+    # credentials from the Keychain here rather than letting the phone deliver
+    # the verdict.
     if [ "$VARIANT" = "release" ]; then
-        missing=""
-        for name in TURBOIST_ANDROID_KEYSTORE TURBOIST_ANDROID_KEYSTORE_PASSWORD \
-                    TURBOIST_ANDROID_KEY_ALIAS TURBOIST_ANDROID_KEY_PASSWORD; do
-            eval "value=\${$name:-}"
-            [ -n "$value" ] || missing="$missing $name"
-        done
-        if [ -n "$missing" ]; then
-            echo "error: a release build needs the signing credentials:$missing" >&2
-            echo "  Put them in .env (gitignored) or export them, then re-run." >&2
-            echo "  Or install the debug build instead: just android-native-deploy" >&2
-            exit 1
-        fi
-        [ -f "$TURBOIST_ANDROID_KEYSTORE" ] || {
-            echo "error: keystore not found: $TURBOIST_ANDROID_KEYSTORE" >&2
-            exit 1
-        }
+        source "{{ justfile_directory() }}/scripts/android-release-signing.sh" \
+            "{{ androidKeystore }}" "{{ androidKeyAlias }}" "{{ androidKeychainService }}"
+        osascript -e 'display dialog "Install a signed Turboist release on the connected device?" with title "Android Release Signing" buttons {"Cancel", "Install"} default button "Install"' >/dev/null
     fi
 
     # Locate the Android SDK.
@@ -584,15 +630,15 @@ android-native-deploy variant="debug":
     fi
 
     echo "==> building the $VARIANT APK (sdk $SDK)"
-    cd android-native
+    cd android
     if [ "$VARIANT" = "release" ]; then
-        # Stamped the same way the store bundle is, so a report from a phone names
-        # the exact code that produced what is running on it.
-        ./gradlew --console=plain :app:assembleRelease -Pturboist.buildStamp={{ gitShortHash }}
-        APK="app/build/outputs/apk/release/app-release.apk"
+        # Stamped the same way the GitHub release APK is, so a report from a
+        # phone names the exact code that produced what is running on it.
+        ./gradlew --console=plain :app:assembleDirectRelease -Pturboist.buildStamp={{ gitShortHash }}
+        APK="app/build/outputs/apk/direct/release/app-direct-release.apk"
     else
-        ./gradlew --console=plain :app:assembleDebug
-        APK="app/build/outputs/apk/debug/app-debug.apk"
+        ./gradlew --console=plain :app:assembleDirectDebug
+        APK="app/build/outputs/apk/direct/debug/app-direct-debug.apk"
     fi
     [ -f "$APK" ] || { echo "error: the build produced no APK at $APK" >&2; exit 1; }
 
@@ -610,7 +656,7 @@ android-native-deploy variant="debug":
                 echo "The app already on this device was signed with a different key, so it cannot" >&2
                 echo "be replaced in place. Uninstalling first WIPES its local copy of the workspace," >&2
                 echo "anything queued but not yet sent, and the sign-in:" >&2
-                echo "  adb -s $DEVICE uninstall ru.tinyops.turboist.native" >&2
+                echo "  adb -s $DEVICE uninstall ru.tinyops.android.turboist" >&2
                 ;;
         esac
         exit 1
@@ -621,12 +667,12 @@ android-native-deploy variant="debug":
     # every launch run through the interpreter. Compile all of it now instead: a
     # few seconds here buys a build that is smooth from its first frame.
     echo "==> compiling the app ahead of time"
-    "$ADB" -s "$DEVICE" shell cmd package compile -m speed -f ru.tinyops.turboist.native >/dev/null \
+    "$ADB" -s "$DEVICE" shell cmd package compile -m speed -f ru.tinyops.android.turboist >/dev/null \
         || echo "note: ahead-of-time compilation failed; the first scrolls may stutter" >&2
 
     echo "==> done"
     echo "    installed the $VARIANT build on $DEVICE"
-    echo "    start it from the launcher, or: just android-native-run"
+    echo "    start it from the launcher, or: just run-android"
 
 e2eUser := env_var_or_default("TURBOIST_E2E_USER", "harness")
 e2ePassword := env_var_or_default("TURBOIST_E2E_PASSWORD", "harness-password")
@@ -648,12 +694,12 @@ e2eAppHost := env_var_or_default("TURBOIST_E2E_APP_HOST", "")
 # Everything started here is stopped again on the way out, including after a
 # failure, and a failure leaves the server log and a logcat capture behind.
 #
-# Drive the native Android client on an emulator against a freshly built server.
-android-native-e2e:
+# Drive the Android client on an emulator against a freshly built server.
+e2e-android:
     #!/usr/bin/env bash
     set -euo pipefail
     ROOT="{{ justfile_directory() }}"
-    OUT="$ROOT/android-native/build/e2e"
+    OUT="$ROOT/android/build/e2e"
     rm -rf "$OUT"
     mkdir -p "$OUT"
 
@@ -757,14 +803,14 @@ android-native-e2e:
     "$ADB" -s "$DEVICE" reverse "tcp:$PORT" "tcp:$PORT" >/dev/null
 
     echo "==> reinstalling the app so the run starts from a fresh install"
-    "$ADB" -s "$DEVICE" uninstall ru.tinyops.turboist.native >/dev/null 2>&1 || true
-    "$ADB" -s "$DEVICE" uninstall ru.tinyops.turboist.native.test >/dev/null 2>&1 || true
+    "$ADB" -s "$DEVICE" uninstall ru.tinyops.android.turboist >/dev/null 2>&1 || true
+    "$ADB" -s "$DEVICE" uninstall ru.tinyops.android.turboist.test >/dev/null 2>&1 || true
     "$ADB" -s "$DEVICE" logcat -c >/dev/null 2>&1 || true
 
     echo "==> running the on-device suite"
-    cd "$ROOT/android-native"
+    cd "$ROOT/android"
     set +e
-    ANDROID_SERIAL="$DEVICE" ./gradlew --console=plain :app:connectedDebugAndroidTest -Pturboist.debuggable=true \
+    ANDROID_SERIAL="$DEVICE" ./gradlew --console=plain :app:connectedDirectDebugAndroidTest -Pturboist.debuggable=true \
         "-Pandroid.testInstrumentationRunnerArguments.turboistAppBaseUrl=http://$APP_HOST:$PORT" \
         "-Pandroid.testInstrumentationRunnerArguments.turboistControlBaseUrl=http://127.0.0.1:$PORT" \
         "-Pandroid.testInstrumentationRunnerArguments.turboistUsername={{ e2eUser }}" \
@@ -777,7 +823,7 @@ android-native-e2e:
         echo "==> the on-device run failed" >&2
         echo "    server log:  $OUT/server.log" >&2
         echo "    device log:  $OUT/logcat.txt" >&2
-        echo "    report:      $ROOT/android-native/app/build/reports/androidTests/connected/debug/index.html" >&2
+        echo "    report:      $ROOT/android/app/build/reports/androidTests/connected/debug/index.html" >&2
         exit "$STATUS"
     fi
     echo "==> done"
@@ -942,19 +988,44 @@ sonar-scan:
         -Dsonar.projectVersion="{{ version }}"
 
 # --- Image ---
-build-image: test-all && lint
-    docker build --progress=plain --platform linux/amd64 -t {{ imageName }}:{{ version }} .
+# Release images carry the bare VERSION. Dev images append the short commit hash
+# so a build is distinguishable from the next one on the same version.
+devTag := version + "-" + gitShortHash
 
-push-image:
-    docker push {{ imageName }}:{{ version }}
+# The native clients have their own release recipes.
+# Release gate for the image: the Go backend and the web frontend only.
+check-web: test-web lint-backend lint-frontend
 
-release-image: build-image && push-image
+build-image tag=version: check-web
+    docker build --progress=plain --platform linux/amd64 -t {{ imageName }}:{{ tag }} .
 
-release: release-image
+push-image tag=version:
+    docker push {{ imageName }}:{{ tag }}
+
+release-image tag=version: (build-image tag) (push-image tag)
+
+# Same checks and push as `release-image`, tagged VERSION-shorthash.
+release-image-dev: (release-image devTag)
 
 ssh:
     ssh kaiman
 
 # --- Deploy ---
-deploy:
-    ssh kaiman "cd /opt/turboist && sed -i 's|{{ imageName }}:[^\"]*|{{ imageName }}:{{ version }}|' docker-compose.yml && docker compose pull && docker compose down && docker compose up -d"
+# Deploy the tag, building and publishing the image first when it is missing.
+deploy-image tag=version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    image="{{ imageName }}:{{ tag }}"
+    if ! docker manifest inspect "$image" >/dev/null 2>&1; then
+        echo "==> $image is not published yet, building and pushing it"
+        just release-image "{{ tag }}"
+    fi
+    ssh kaiman "cd /opt/turboist && sed -i 's|{{ imageName }}:[^\"]*|{{ imageName }}:{{ tag }}|' docker-compose.yml && docker compose pull && docker compose down && docker compose up -d"
+
+# Deploy the image produced by `release-image-dev`.
+deploy-image-dev: (deploy-image devTag)
+
+alias release := release-image
+alias release-dev := release-image-dev
+alias deploy := deploy-image
+alias deploy-dev := deploy-image-dev

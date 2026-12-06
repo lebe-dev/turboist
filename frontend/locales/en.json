@@ -145,7 +145,12 @@
 		"project": {
 			"bugLabelsHeading": "Bug labels",
 			"bugLabelsDescription": "Labels applied automatically when filing a bug from a Software project.",
-			"bugLabelsEmpty": "No labels yet. Create labels first to configure bug filing."
+			"bugLabelsEmpty": "No labels yet. Create labels first to configure bug filing.",
+			"bugButtonHeading": "Bug button",
+			"bugButtonDescription": "Show a dedicated bug button. It applies the bug labels, the highest priority and the Turboist project.",
+			"bugButtonToggle": "Show the bug button",
+			"bugButtonEmpty": "Configure at least one bug label to use the bug button.",
+			"bugButtonUpdateFailed": "Failed to update the bug button setting."
 		},
 		"projectSuggestions": {
 			"heading": "Project suggestions",
@@ -333,6 +338,37 @@
 		"version": {
 			"heading": "App version",
 			"description": "The currently running version of Turboist."
+		},
+		"updates": {
+			"heading": "Updates",
+			"description": "Check for new releases and install them without leaving the app.",
+			"currentVersion": "Current version {version}",
+			"autoCheckLabel": "Check for updates automatically",
+			"autoCheckDescription": "Look for new releases in the background. Off by default; nothing is sent to GitHub until you turn it on.",
+			"betaLabel": "Include beta releases",
+			"betaDescription": "Beta builds arrive before stable releases and may be unstable.",
+			"checkNow": "Check for updates",
+			"checking": "Checking for updates…",
+			"upToDate": "You're on the latest version.",
+			"lastChecked": "Last checked {date}",
+			"neverChecked": "Never checked",
+			"available": {
+				"version": "Version {version} is available",
+				"betaBadge": "Beta",
+				"releaseNotes": "Release notes",
+				"install": "Install",
+				"installAndRestart": "Install and restart",
+				"later": "Later"
+			},
+			"downloading": "Downloading update… {percent}%",
+			"installing": "Installing update…",
+			"restartWarning": "Save your work before restarting. An unsaved Quick Add draft or unsent offline changes will be lost.",
+			"checkFailed": "Could not check for updates.",
+			"rateLimited": "GitHub is limiting update checks. Try again later.",
+			"downloadFailed": "Could not download the update.",
+			"verifyFailed": "The update could not be verified and was not installed.",
+			"unknownSources": "Android needs permission to install apps from this source. Allow it in system settings, then try again.",
+			"openSystemSettings": "Open system settings"
 		},
 		"twofa": {
 			"heading": "Two-factor authentication",
@@ -706,6 +742,8 @@
 			"createTemplate": "Create template",
 			"createTemplateSuccess": "Template created",
 			"createTemplateFailed": "Failed to create template",
+			"useTemplate": "Add from template",
+			"useTemplateFailed": "Failed to add tasks from template",
 			"applyLabelsToSubtasks": "Overwrite subtask labels with parent's"
 		},
 		"dayPart": {
@@ -893,6 +931,10 @@
 			"noMatches": "No matches",
 			"submitMulti": "Add {count} tasks",
 			"submitSingle": "Add task",
+			"submitSubtask": "Add subtask",
+			"parentTask": "Parent task: {title}",
+			"parentTaskClear": "Add as a separate task instead",
+			"parentTaskFixedProject": "Subtasks are created in their parent's project",
 			"wrap": {
 				"title": "Grouping {count} tasks",
 				"warningMixed": "Selected tasks span different projects, sections, or contexts — they will all move into the new task's location, and their labels and priority will be replaced.",
@@ -1234,6 +1276,8 @@
 			"emptyTitle": "No tasks yet",
 			"emptyDescription": "Add a task or section to start organising this project.",
 			"dropZoneHint": "Drop a task here to move it out of any section",
+			"dragScrollDownHint": "Hold here to scroll to more tasks",
+			"dragScrollUpHint": "Hold here to scroll to the tasks above",
 			"cannotNestUnderDescendant": "Cannot nest a task under one of its own subtasks",
 			"confirmCompleteTitle": "Complete project?",
 			"confirmCompleteDesc": "The project will be marked as completed and all its tasks will be marked as done.",
@@ -1456,5 +1500,15 @@
 		"searchDestinations": "Search projects and tasks...",
 		"noMatches": "No matches",
 		"clearSearch": "Clear search"
+	},
+	"updates": {
+		"banner": {
+			"title": "Update available",
+			"version": "Turboist {version} is ready to install",
+			"betaBadge": "Beta",
+			"releaseNotes": "Release notes",
+			"install": "Install",
+			"dismiss": "Dismiss"
+		}
 	}
 }

@@ -77,6 +77,67 @@ describe('QuickAddDialog subtask labels', () => {
 	});
 });
 
+describe('QuickAddDialog parent task', () => {
+	it('focuses the title field on open', async () => {
+		render(QuickAddDialog, {
+			props: {
+				open: true,
+				defaultParentId: 7,
+				defaultParentTitle: 'Parent task'
+			}
+		});
+
+		await screen.findByTestId('quick-add-parent');
+		await waitFor(() =>
+			expect(screen.getByRole('textbox', { name: 'Task names' })).toHaveFocus()
+		);
+	});
+
+	it('shows the parent and submits as a subtask', async () => {
+		const onSubmit = vi.fn();
+		render(QuickAddDialog, {
+			props: {
+				open: true,
+				defaultTitle: 'Child',
+				defaultParentId: 7,
+				defaultParentTitle: 'Parent task',
+				onSubmit
+			}
+		});
+
+		const parent = await screen.findByTestId('quick-add-parent');
+		expect(parent.textContent).toContain('Parent task: Parent task');
+		expect(screen.getByRole('button', { name: 'Add subtask' })).toBeTruthy();
+
+		const dialog = await screen.findByRole('dialog');
+		await fireEvent.submit(dialog.querySelector('form')!);
+		await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+		expect(onSubmit.mock.calls[0][1].parentId).toBe(7);
+	});
+
+	it('lets the user add a separate task instead', async () => {
+		const onSubmit = vi.fn();
+		render(QuickAddDialog, {
+			props: {
+				open: true,
+				defaultTitle: 'Standalone',
+				defaultParentId: 7,
+				defaultParentTitle: 'Parent task',
+				onSubmit
+			}
+		});
+
+		await fireEvent.click(await screen.findByTestId('quick-add-parent-clear'));
+		expect(screen.queryByTestId('quick-add-parent')).toBeNull();
+		expect(screen.getByRole('button', { name: 'Add task' })).toBeTruthy();
+
+		const dialog = await screen.findByRole('dialog');
+		await fireEvent.submit(dialog.querySelector('form')!);
+		await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+		expect(onSubmit.mock.calls[0][1].parentId).toBeNull();
+	});
+});
+
 describe('QuickAddDialog today projects', () => {
 	const project = (id: number, title: string) =>
 		({
@@ -368,6 +429,22 @@ describe('QuickAddDialog bug shortcut', () => {
 		expect(onSubmit.mock.calls[0][0].labels).toEqual(['bug', 'urgent']);
 	});
 
+	it('opens already tagged as a bug when asked for it', async () => {
+		labelsStore.setItems([label(3, 'bug'), label(4, 'urgent')]);
+		settingsStore.value = { ...settingsStore.value, bugLabelIds: [3, 4] };
+		const onSubmit = vi.fn();
+		render(QuickAddDialog, {
+			props: { open: true, defaultTitle: 'Crash', defaultBug: true, onSubmit }
+		});
+		const dialog = await screen.findByRole('dialog');
+
+		expect(screen.getByTestId('quick-add-bug').getAttribute('aria-pressed')).toBe('true');
+		await fireEvent.submit(dialog.querySelector('form')!);
+		await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+		expect(onSubmit.mock.calls[0][0].priority).toBe('high');
+		expect(onSubmit.mock.calls[0][0].labels).toEqual(['bug', 'urgent']);
+	});
+
 	it('restores the previous priority when switched off', async () => {
 		labelsStore.setItems([label(3, 'bug')]);
 		settingsStore.value = { ...settingsStore.value, bugLabelIds: [3] };
@@ -519,6 +596,23 @@ describe('QuickAddDialog bug projects', () => {
 	async function toggleBug(): Promise<void> {
 		await fireEvent.click(screen.getByTestId('quick-add-bug'));
 	}
+
+	it('files a bug into the Turboist project when no place is named', async () => {
+		projectsStore.setItems([
+			project(1, 'Toolbox', 'software'),
+			project(7, 'Turboist', 'software'),
+			project(2, 'Garden', 'generic')
+		]);
+		const onSubmit = vi.fn();
+		render(QuickAddDialog, {
+			props: { open: true, defaultTitle: 'Crash', defaultBug: true, onSubmit }
+		});
+		const dialog = await screen.findByRole('dialog');
+
+		await fireEvent.submit(dialog.querySelector('form')!);
+		await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+		expect(onSubmit.mock.calls[0][1].projectId).toBe(7);
+	});
 
 	it('narrows the projects offered on the Today row to software ones', async () => {
 		todayProjectsStore.set([1, 2]);

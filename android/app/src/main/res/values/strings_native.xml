@@ -1,0 +1,466 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Strings owned by the native client, and the only string resources written by
+  hand. Product wording the web client also shows is not repeated here: it is
+  generated from the shared locale files into strings.xml on every build, and a
+  name declared in both files fails the build. Every name below is therefore
+  prefixed `native_`, which no generated name can take.
+-->
+<resources>
+    <string name="native_app_name" translatable="false">Turboist</string>
+
+    <!-- Shell chrome -->
+    <string name="native_connecting">Connecting…</string>
+    <string name="native_drawer_open">Open navigation</string>
+    <string name="native_nav_group_more">More</string>
+    <!-- Planned against a cap, for example 5 of 12 tasks planned for the week. -->
+    <string name="native_count_ratio" translatable="false">%1$d/%2$d</string>
+
+    <!-- Destination names the shared locale files have no wording for -->
+    <string name="native_dest_project">Project</string>
+    <string name="native_dest_label">Label</string>
+    <string name="native_dest_context">Context</string>
+    <string name="native_dest_task">Task</string>
+    <string name="native_dest_connect">Connect to a server</string>
+    <string name="native_dest_setup">Create an account</string>
+    <string name="native_dest_login">Sign in</string>
+
+    <!-- Sign-in wording the web client has no screen for -->
+    <string name="native_connect_address">Server address</string>
+    <string name="native_connect_requires_https">Enter an https:// address. This app does not send credentials over plain HTTP.</string>
+    <string name="native_connect_change_server">Use a different server</string>
+    <string name="native_auth_too_many_attempts">Too many attempts. Wait a moment, then try again.</string>
+    <string name="native_auth_already_set_up">This server already has an account. Sign in instead.</string>
+    <string name="native_auth_invalid_details">The server did not accept those details.</string>
+    <string name="native_auth_server_error">The server could not answer. Try again.</string>
+
+    <!-- Passkey wording the web client has no equivalent for: the ways a device,
+         rather than a browser, can refuse a ceremony. Each one names the password,
+         because a passkey is an additional way in and the password always works. -->
+    <string name="native_passkey_cancelled">Passkey sign-in was cancelled. You can sign in with your password instead.</string>
+    <string name="native_passkey_not_enrolled">This device has no passkey for this account. Sign in with your password, then add one from settings.</string>
+    <string name="native_passkey_untrusted">This device could not verify the server for passkeys. Sign in with your password.</string>
+    <string name="native_passkey_unsupported">This device cannot use passkeys. Sign in with your password.</string>
+    <string name="native_passkey_refused">The server did not accept that passkey. Sign in with your password.</string>
+    <string name="native_passkeys_retry">Try again</string>
+
+    <!-- The external calendar, which this client can only read. The first line is
+         shown when the appointments on a day view could not be refreshed and the
+         copy already on the device is what is on screen; %1$s is when that copy
+         was read. -->
+    <string name="native_calendar_as_of">Calendar as of %1$s</string>
+    <string name="native_calendar_managed_on_web">Events are shown here read-only. Connect a Google account and choose which calendars appear in the Turboist web app.</string>
+
+    <!-- Placeholder screens -->
+    <string name="native_stub_body">This screen is not built yet.</string>
+    <string name="native_stub_argument">Id %1$d</string>
+
+    <!-- Task detail wording the shared locale files have no entry for. The
+         priority names are the same short codes the web client shows and are not
+         translated: they are a scale, not a sentence. -->
+    <string name="native_priority_p1" translatable="false">P1</string>
+    <string name="native_priority_p2" translatable="false">P2</string>
+    <string name="native_priority_p3" translatable="false">P3</string>
+    <string name="native_priority_p4" translatable="false">P4</string>
+    <string name="native_task_deadline">Deadline</string>
+    <string name="native_task_time">Time</string>
+    <string name="native_task_clearTime">Clear time</string>
+    <string name="native_task_location">Location</string>
+    <string name="native_task_plan">Plan</string>
+    <string name="native_task_planNone">Not planned</string>
+    <string name="native_task_cancelTask">Cancel task</string>
+    <string name="native_task_status">Status</string>
+    <string name="native_task_statusOpen">Open</string>
+    <string name="native_task_statusCompleted">Completed</string>
+    <string name="native_task_statusCancelled">Cancelled</string>
+    <string name="native_task_postponed">Postponed</string>
+    <string name="native_task_created">Created</string>
+    <string name="native_task_updated">Updated</string>
+    <string name="native_task_completedAt">Completed</string>
+    <string name="native_task_editTitle">Edit title</string>
+    <string name="native_task_completedSubtasks">Completed subtasks</string>
+
+    <!-- The detail screen's own furniture: the three headings its fields are
+         grouped under, the controls that open a sheet, and the block that keeps
+         the record of the task out of the way until it is asked for. The web
+         client needs none of it — a page with room for everything at once has
+         nothing to fold away and nothing to open a sheet for. -->
+    <string name="native_task_sectionWhen">When</string>
+    <string name="native_task_sectionPlanning">Planning</string>
+    <string name="native_task_sectionProperties">Properties</string>
+    <string name="native_task_details">Details</string>
+    <!-- The one line the folded record shows: where the task stands, and when it
+         was last touched, for example "Open · updated 5 Sep 2026, 10:39". -->
+    <string name="native_task_detailsSummary">%1$s · updated %2$s</string>
+    <string name="native_task_addDescription">Add description</string>
+    <string name="native_task_more">More</string>
+    <string name="native_task_change">Change</string>
+    <string name="native_task_dateAndTime">Date and time</string>
+    <string name="native_task_pickDate">Pick a date…</string>
+    <string name="native_task_inAWeek">In a week</string>
+    <string name="native_task_done">Done</string>
+    <string name="native_task_findLabel">Find a label</string>
+    <string name="native_task_labelsSelected">Selected: %1$d</string>
+    <!-- How much of the work under a task is finished, for example "1 of 3". -->
+    <string name="native_task_subtaskProgress">%1$d of %2$d</string>
+    <!-- A date with what it is to the user today in front of it, for example
+         "Today, 5 Sep 2026". -->
+    <string name="native_task_dayNamed">%1$s, %2$s</string>
+    <!-- Stands in for a field the task has no value for. -->
+    <string name="native_task_unset" translatable="false">\u2014</string>
+    <!-- Why a link between two tasks was turned down. Both refusals are the
+         server's rules, answered on the device so the user hears them while the
+         picker is still open rather than a day later. -->
+    <string name="native_task_relationExists">Those two tasks are already linked that way.</string>
+    <string name="native_task_relationCycle">That would leave the two tasks waiting on each other, so neither could ever be finished.</string>
+
+    <!-- The repeat editor. The presets and the plain wording for a rule are the
+         web client's, and come from the shared locale files; what is here is the
+         wording the web client's picker has no equivalent for, because it offers
+         no way to write a rule out by hand. -->
+    <string name="native_recurrence_weekdays">Every weekday</string>
+    <string name="native_recurrence_monthly">Monthly</string>
+    <string name="native_recurrence_yearly">Yearly</string>
+    <string name="native_recurrence_custom">Write the rule</string>
+    <string name="native_recurrence_ruleLabel">Repeat rule</string>
+    <string name="native_recurrence_ruleHelp">Calendar notation, for example FREQ=WEEKLY;BYDAY=TU,TH</string>
+    <string name="native_recurrence_ruleUnreadable">That is not a repeat rule.</string>
+    <!-- The date the task would move to next, shown while the rule is being
+         chosen, for example "Next: 13 Mar 2024". -->
+    <string name="native_recurrence_next">Next: %1$s</string>
+    <string name="native_recurrence_noNext">This rule has no occurrence after the current one.</string>
+
+    <!-- Search wording the shared locale files have no entry for: the device
+         searches two kinds the web client's search does not reach, and it can
+         offer a narrowing and a history that only a local index makes cheap. -->
+    <string name="native_search_contextsTab">Contexts</string>
+    <string name="native_search_openOnly">Open only</string>
+    <string name="native_search_emptyDescription">Type at least 2 characters to search the tasks, projects, labels and contexts stored on this device.</string>
+    <string name="native_task_relationRecent">Recently opened</string>
+    <string name="native_search_noMatches">Nothing matches</string>
+    <string name="native_search_clearQuery">Clear the search</string>
+    <string name="native_search_recent">Recent searches</string>
+    <string name="native_search_clearRecent">Clear recent searches</string>
+    <string name="native_search_taskFinished">Finished</string>
+
+    <!-- Capture. The recent row leads every project picker; the wording is the
+         native client's own because the web client leads its pickers with an
+         unlabelled group. -->
+    <string name="native_quickAdd_recentProjects">Recent projects</string>
+    <string name="native_quickAdd_discardTitle">Discard this task?</string>
+    <string name="native_quickAdd_discardBody">What you have filled in will be lost.</string>
+    <string name="native_quickAdd_discardConfirm">Discard</string>
+    <string name="native_quickAdd_discardKeep">Keep editing</string>
+    <string name="native_quickAdd_project">Project</string>
+    <string name="native_quickAdd_changeProject">Project: %1$s. Change</string>
+    <string name="native_quickAdd_due">Due</string>
+    <string name="native_quickAdd_noDue">No date</string>
+    <string name="native_quickAdd_pickDate">Date</string>
+    <string name="native_quickAdd_inboxNoDue">Inbox tasks have no date — pick a project first.</string>
+    <string name="native_quickAdd_todayPlan">In today\'s plan</string>
+    <string name="native_quickAdd_focusTitle">Focus until midnight</string>
+    <string name="native_quickAdd_focusBody">today only takes projects from the plan</string>
+    <string name="native_quickAdd_conflictTitle">“%1$s” is not in today\'s plan</string>
+    <string name="native_quickAdd_conflictBody">Until midnight, today only takes projects from the plan.</string>
+    <string name="native_quickAdd_conflictTomorrow">Tomorrow instead</string>
+    <string name="native_quickAdd_conflictPickProject">Project from the plan</string>
+    <string name="native_quickAdd_dueShifted">Moved to tomorrow: “%1$s” is not in today\'s plan.</string>
+    <string name="native_quickAdd_pickerFocus">Focus until midnight. Today takes projects from the plan; any other moves the date to tomorrow.</string>
+    <string name="native_quickAdd_otherProjects">Other projects</string>
+    <string name="native_quickAdd_notToday">→ tomorrow</string>
+    <string name="native_quickAdd_backToTask">Back to the task</string>
+    <string name="native_quickAdd_noDayPart">Time</string>
+    <string name="native_quickAdd_noLabels">Labels</string>
+    <string name="native_quickAdd_bug">File as a bug: bug labels and the highest priority</string>
+    <string name="native_quickAdd_bugButton">File a bug</string>
+
+    <!-- Projects and their boards. The web client rearranges a board by dragging,
+         which a touch screen cannot offer unambiguously, so the wording here is
+         about the two gestures this client offers instead. -->
+    <string name="native_todayLock_moveHint">Focus lock is on until midnight: a task dated today can only go to a project that already has work on Today or is always allowed there. Others will refuse it.</string>
+    <string name="native_today_completed">Completed today</string>
+    <string name="native_project_finished">Completed</string>
+    <string name="native_project_dragScrollDown">Hold here to scroll to more tasks</string>
+    <string name="native_project_todayLockExemptOn">Always allow on Today</string>
+    <string name="native_project_todayLockExemptOff">Stop allowing on Today</string>
+    <string name="native_project_statusUnknown">Unknown status</string>
+    <string name="native_project_pinLimit">You can pin only %1$d projects. Unpin one first.</string>
+    <string name="native_project_troikiFull">That part of the daily plan already holds %1$d projects.</string>
+    <string name="native_section_moveEarlier">Move section up</string>
+    <string name="native_section_moveLater">Move section down</string>
+    <string name="native_section_currentColumn">Where it is now</string>
+    <string name="native_context_tasks">Tasks</string>
+    <!-- A narrowing and how much it would show, for example "Archived 3". -->
+    <string name="native_count_suffix" translatable="false">%1$s %2$d</string>
+
+    <!-- The completion history. The device keeps a recent stretch of finished
+         work and the server keeps the rest, so this screen has an edge to it that
+         the web client, which is always online, never has to name. -->
+    <string name="native_completed_showOlder">Show older</string>
+    <string name="native_completed_olderNeedsConnection">Older history is kept on the server. Connect to see it.</string>
+    <string name="native_completed_olderUnavailable">Older history could not be loaded.</string>
+    <string name="native_completed_allShown">That is the whole history.</string>
+    <string name="native_completed_loadingOlder">Loading older history</string>
+    <!-- The sync status strip and the unsent-changes screen. The web client's
+         offline wording covers a queue of three kinds of change; this client
+         queues every write the API offers, so each one needs a name a person can
+         read. The names are phrases rather than sentences: they head a row that
+         carries the title of the thing the change was for. -->
+    <string name="native_sync_inProgress">Syncing</string>
+    <string name="native_sync_failed">Could not sync with the server</string>
+    <string name="native_sync_offlineChip">Offline</string>
+    <string name="native_sync_failedChip">Not synced</string>
+    <string name="native_unsent_openSetAside">Unsent changes</string>
+    <string name="native_unsent_settingsDescription">Changes this device made that the server would not take.</string>
+    <string name="native_unsent_setAsideHeading">Refused by the server</string>
+    <string name="native_unsent_setAsideDescription">These changes were made on this device and the server would not take them. They will never be sent. The work itself is already back to what the server holds, so discarding one closes the note and undoes nothing.</string>
+    <string name="native_unsent_waitingHeading">Waiting to send</string>
+    <string name="native_unsent_waitingDescription">These changes go out as soon as the server can be reached.</string>
+    <string name="native_unsent_discard">Discard</string>
+    <string name="native_unsent_discardAll">Discard all</string>
+    <string name="native_unsent_discardAllConfirm">Discard them</string>
+    <string name="native_unsent_discardAllTitle">Discard every refused change?</string>
+    <string name="native_unsent_discardAllBody">%1$d refused changes will be removed from this list. None of them ever reached the server, so nothing is undone.</string>
+    <string name="native_unsent_blockedBy">Still open: %1$s</string>
+
+    <!-- Why the server refused a change. -->
+    <string name="native_unsent_reason_blocked">Work that blocks this task was still open.</string>
+    <string name="native_unsent_reason_targetGone">The item this change was for is no longer on the server.</string>
+    <string name="native_unsent_reason_limitReached">A limit was already full.</string>
+    <string name="native_unsent_reason_placementRefused">The server would not put it there.</string>
+    <string name="native_unsent_reason_troikiSlotFull">That part of the daily plan was already full.</string>
+    <string name="native_unsent_reason_invalid">The server did not accept the details of this change.</string>
+    <string name="native_unsent_reason_conflict">Something else had already changed it.</string>
+    <string name="native_unsent_reason_notAllowed">This session was not allowed to make this change.</string>
+    <string name="native_unsent_reason_unsendable">This change could not be turned into a request, so it was never sent.</string>
+    <string name="native_unsent_reason_serverError">The server failed on it repeatedly.</string>
+    <string name="native_unsent_reason_unknown">The server refused it.</string>
+
+    <!-- What each queued change is. -->
+    <string name="native_unsent_op_unknown">A change this version of the app does not recognise</string>
+    <string name="native_unsent_op_taskCreate">New task</string>
+    <string name="native_unsent_op_taskPatch">Task edit</string>
+    <string name="native_unsent_op_taskDelete">Delete task</string>
+    <string name="native_unsent_op_taskCancel">Cancel task</string>
+    <string name="native_unsent_op_taskMove">Move task</string>
+    <string name="native_unsent_op_taskPlan">Plan task</string>
+    <string name="native_unsent_op_taskPin">Pin task</string>
+    <string name="native_unsent_op_taskUnpin">Unpin task</string>
+    <string name="native_unsent_op_taskDuplicate">Duplicate task</string>
+    <string name="native_unsent_op_taskDecompose">Split task into subtasks</string>
+    <string name="native_unsent_op_taskRelationAdd">Link tasks</string>
+    <string name="native_unsent_op_taskRelationRemove">Unlink tasks</string>
+    <string name="native_unsent_op_taskBulkComplete">Complete several tasks</string>
+    <string name="native_unsent_op_taskBulkMove">Move several tasks</string>
+    <string name="native_unsent_op_taskBulkPriority">Change the priority of several tasks</string>
+    <string name="native_unsent_op_taskGroup">Group tasks under a new task</string>
+    <string name="native_unsent_op_projectCreate">New project</string>
+    <string name="native_unsent_op_projectPatch">Project edit</string>
+    <string name="native_unsent_op_projectDelete">Delete project</string>
+    <string name="native_unsent_op_projectStatus">Change project status</string>
+    <string name="native_unsent_op_projectPin">Pin project</string>
+    <string name="native_unsent_op_projectUnpin">Unpin project</string>
+    <string name="native_unsent_op_projectTroiki">Move project in the daily plan</string>
+    <string name="native_unsent_op_sectionCreate">New board column</string>
+    <string name="native_unsent_op_sectionPatch">Board column edit</string>
+    <string name="native_unsent_op_sectionDelete">Delete board column</string>
+    <string name="native_unsent_op_sectionReorder">Reorder board columns</string>
+    <string name="native_unsent_op_contextCreate">New context</string>
+    <string name="native_unsent_op_contextPatch">Context edit</string>
+    <string name="native_unsent_op_contextDelete">Delete context</string>
+    <string name="native_unsent_op_labelCreate">New label</string>
+    <string name="native_unsent_op_labelPatch">Label edit</string>
+    <string name="native_unsent_op_labelDelete">Delete label</string>
+    <string name="native_unsent_op_templateCreate">New template</string>
+    <string name="native_unsent_op_templateReplace">Template edit</string>
+    <string name="native_unsent_op_templateDelete">Delete template</string>
+    <string name="native_unsent_op_templateInstantiate">Use template</string>
+    <string name="native_unsent_op_settingsPatch">Settings change</string>
+    <string name="native_unsent_op_autoLabelRules">Automatic label rules</string>
+    <string name="native_unsent_op_projectSuggestionRules">Project suggestion rules</string>
+    <string name="native_unsent_op_linkTitles">Link title settings</string>
+    <string name="native_unsent_op_statePatch">Interface state change</string>
+    <string name="native_unsent_op_troikiStart">Start the daily plan</string>
+    <string name="native_unsent_op_todayLock">Lock today to its projects</string>
+    <string name="native_task_bulkMovedTodayLocked">%1$s moved; %2$s kept out of today by the focus lock</string>
+    <string name="native_task_bulkCompletedTodayLocked">%1$s completed; %2$s left open — until midnight only today\'s projects can be finished</string>
+    <!-- A planning budget the installation sets. Saying what to do about it is
+         more use than the number itself, which is the server owner's choice. -->
+    <string name="native_task_weekFull">The week is full. Take something out of it first.</string>
+    <string name="native_task_backlogFull">The backlog is full. Take something out of it first.</string>
+    <string name="native_task_bulkParkedCapped">%1$s moved to the backlog; %2$s left out — the backlog is full</string>
+    <string name="native_task_bulkPlannedCapped">%1$s planned for the week; %2$s left out — the week is full</string>
+    <!-- The drag panel: the one floating card that says what a drop can mean. -->
+    <string name="native_task_dragPanel_hint">Drop on a task, then release on an action</string>
+    <string name="native_task_dragPanel_tapHint">Tap a task, then choose an action</string>
+    <string name="native_task_dragAction_nest">Subtask</string>
+    <string name="native_task_dragAction_depend">Depends on</string>
+    <string name="native_task_dragAction_detach">Lift out</string>
+    <string name="native_unsent_op_troikiReset">Reset the daily plan</string>
+    <string name="native_unsent_op_harpoonAttach">Add to the jump pair</string>
+    <string name="native_unsent_op_harpoonDetach">Remove from the jump pair</string>
+
+    <!-- The settings screen. Wording the shared locale files have no entry for
+         because it is about this phone rather than about the workspace: the
+         choices kept on the device, and the two ways of letting go of a server. -->
+    <string name="native_settings_deviceHeading">This device</string>
+    <string name="native_settings_deviceDescription">Kept on this phone only. These choices are never sent to the server and never follow you to another device.</string>
+    <string name="native_settings_languageDeviceNote">This app follows your phone\'s language. On Android 13 and later you can pick a language for the app alone in the system settings. The choice above is what the web app uses.</string>
+    <string name="native_settings_syncOnMetered">Sync on mobile data</string>
+    <string name="native_settings_syncOnMeteredDescription">When this is off, background catch-ups wait for Wi-Fi. A refresh you ask for still runs on any connection.</string>
+    <string name="native_settings_diagnosticsHeading">Diagnostics</string>
+    <string name="native_settings_sendErrorReports">Send error reports to the developer</string>
+    <string name="native_settings_sendErrorReportsDescription">Crashes and failures are sent to the developer through Sentry, with the device model, the Android and app versions, and where in the code it happened. Task names, descriptions and your server address are never included.</string>
+    <string name="native_settings_serverHeading">Server</string>
+    <string name="native_settings_serverUnset">No server yet</string>
+    <string name="native_settings_changeServer">Use a different server</string>
+    <string name="native_settings_changeServerDescription">Sign out and go back to the address screen.</string>
+    <string name="native_settings_confirmChangeServerTitle">Use a different server?</string>
+    <string name="native_settings_confirmChangeServerBody">This device will be signed out and its copy of the workspace deleted. The other server holds different data, so nothing can be carried across.</string>
+    <string name="native_settings_confirmChangeServerAction">Disconnect</string>
+    <string name="native_settings_clearLocalData">Clear the copy on this device</string>
+    <string name="native_settings_clearLocalDataDescription">Delete the on-device copy and download it again. Use this when what is on screen looks wrong.</string>
+    <string name="native_settings_confirmClearLocalDataTitle">Clear the copy on this device?</string>
+    <string name="native_settings_confirmClearLocalDataBody">Everything the server already has comes back on the next sync. You stay signed in.</string>
+    <string name="native_settings_confirmClearLocalDataAction">Clear</string>
+    <!-- Shown inside both confirmations when the device is still holding changes
+         the server has not taken; %1$d is how many. -->
+    <plurals name="native_settings_confirmUnsent">
+        <item quantity="one">%1$d change has not reached the server yet and will be lost.</item>
+        <item quantity="other">%1$d changes have not reached the server yet and will be lost.</item>
+    </plurals>
+    <string name="native_settings_localDataCleared">The copy on this device was cleared and is being downloaded again.</string>
+    <string name="native_settings_aboutHeading">About</string>
+    <string name="native_settings_versionUnknown">Unknown</string>
+    <!-- The two rule lists are edited in one dialog, so the dialog says which one
+         it is about and what that list does. -->
+    <string name="native_settings_ruleMaskEmpty">Enter a mask and pick at least one item.</string>
+    <string name="native_settings_ruleAppliedAutomatically">Applied automatically when a task is created.</string>
+    <string name="native_settings_ruleOnlySuggested">Only offered as a suggestion. Nothing is applied for you.</string>
+    <string name="native_settings_noLabelsYet">No labels have reached this device yet.</string>
+    <string name="native_settings_noProjectsYet">No projects have reached this device yet.</string>
+    <string name="native_settings_saved">Saved</string>
+    <string name="native_settings_saveFailed">That change could not be saved.</string>
+
+    <!-- The settings sections. The top level is a map of them, each one a
+         screen of its own; the summary under a section's name says what is in it. -->
+    <string name="native_settings_group_work">Work</string>
+    <string name="native_settings_group_account">Account</string>
+    <string name="native_settings_group_system">System</string>
+    <string name="native_settings_section_general">General</string>
+    <string name="native_settings_section_workspace">Workspace</string>
+    <string name="native_settings_section_rules">Rules and labels</string>
+    <string name="native_settings_section_security">Security and sign-in</string>
+    <!-- %1$s is the language, %2$s the theme. -->
+    <string name="native_settings_section_generalSummary">%1$s · Theme: %2$s</string>
+    <string name="native_settings_section_workspaceSummary">Today banner, menu, Troiki, calendar</string>
+    <string name="native_settings_section_rulesSummary">Auto-labels, project suggestions, exclusions</string>
+    <string name="native_settings_section_securitySummary">Passkey, 2FA, sessions, API tokens</string>
+    <string name="native_settings_section_deviceSummary">Sync, server, the copy on this device</string>
+    <!-- %1$s is the version of this build. -->
+    <string name="native_settings_section_aboutSummary">Version %1$s · Terms and privacy</string>
+    <string name="native_settings_templatesSummary">Tasks with subtasks, ready to reuse</string>
+    <string name="native_settings_searchHint">Search settings</string>
+    <string name="native_settings_searchClear">Clear search</string>
+    <string name="native_settings_searchEmpty">Nothing found.</string>
+    <!-- Announces the pile of changes the server refused, at the top of settings; %1$d is how many. -->
+    <plurals name="native_settings_refusedBanner">
+        <item quantity="one">%1$d change was not sent</item>
+        <item quantity="other">%1$d changes were not sent</item>
+    </plurals>
+    <string name="native_settings_refusedBannerBody">The server refused them. Review them and send again.</string>
+    <!-- Marks a setting that is kept on this phone rather than in the account. -->
+    <string name="native_settings_scopeDevice">Only on this device</string>
+    <string name="native_settings_privacyGroup">Privacy</string>
+    <string name="native_settings_syncHeading">Sync</string>
+    <string name="native_settings_resetHeading">Reset</string>
+    <string name="native_settings_copyServer">Copy the server address</string>
+    <string name="native_settings_serverCopied">Address copied</string>
+    <string name="native_settings_signInHeading">Ways to sign in</string>
+    <string name="native_settings_accessHeading">Access</string>
+    <string name="native_settings_securityOnlineNote">These screens work only while connected to the server.</string>
+    <string name="native_settings_bannerPreview">Preview</string>
+    <string name="native_settings_bannerEmpty">The banner is empty</string>
+    <string name="native_settings_pinnedTasksLess">Fewer pinned tasks</string>
+    <string name="native_settings_pinnedTasksMore">More pinned tasks</string>
+    <string name="native_settings_pinnedProjectsLess">Fewer pinned projects</string>
+    <string name="native_settings_pinnedProjectsMore">More pinned projects</string>
+    <!-- After a rule is deleted; %1$s is its mask. -->
+    <string name="native_settings_ruleDeleted">Rule “%1$s” deleted</string>
+    <string name="native_settings_ruleUndo">Undo</string>
+    <!-- Beside a rule that ignores case; the same in every language. -->
+    <string name="native_settings_ruleIgnoreCaseMark" translatable="false">Aa</string>
+    <string name="native_settings_ruleNew">New rule</string>
+    <string name="native_settings_ruleEdit">Edit rule</string>
+    <string name="native_settings_ruleProbe">Try it on a task title</string>
+    <string name="native_settings_ruleProbeMatch">Matches</string>
+    <string name="native_settings_ruleProbeNoMatch">Does not match</string>
+
+    <!-- The account's administrative screens: sessions, API tokens and the
+         second factor. They are read from the server as the user looks at them
+         and nothing about them is kept on the device, so they need a sentence
+         for the state the web client never has to describe — no connection, and
+         therefore nothing to show. -->
+    <string name="native_account_needsConnection">This is read from the server as you look at it and is not kept on this device, so it needs a connection.</string>
+    <string name="native_account_clientUnknown">Other</string>
+
+    <!-- The selection toolbar: short labels under each action's icon. -->
+    <string name="native_selection_plan">Plan</string>
+    <string name="native_selection_more">More</string>
+
+    <!-- The actions a row uncovers when it is swiped towards the start: short labels under each icon. -->
+    <string name="native_swipe_backlog">Backlog</string>
+    <string name="native_swipe_duplicateTomorrow">Copy to tomorrow</string>
+
+    <!-- The top bar button that starts picking several tasks at once. -->
+    <string name="native_selection_begin">Select tasks</string>
+
+    <!-- The label picker, folded down to the labels most likely to be wanted. -->
+    <string name="native_labels_showAll">%1$d more</string>
+    <string name="native_labels_showFewer">Fewer</string>
+    <string name="native_labels_create">Create label “%1$s”</string>
+
+    <!-- The When card on the task screen: one summary line that opens into its four rows. -->
+    <string name="native_task_whenEmpty">Not scheduled</string>
+    <string name="native_task_whenExpand">Show all date fields</string>
+    <string name="native_task_whenCollapse">Hide date fields</string>
+    <!-- What a long press on the jump pair control offers: the list of things to jump to. -->
+    <string name="native_harpoon_jumps">Show jumps</string>
+    <!-- Over the list while a task is carried between the parts of a day. -->
+    <string name="native_dayPartDrag_hint">Drop on a part of the day</string>
+    <!-- Over the list while a task that has slipped its date is carried onto the day. -->
+    <string name="native_dayPartDrag_hintOverdue">Drop on a part of today</string>
+    <!-- Beside the finger while a carried task is over another part of the day; the value is that part's name. -->
+    <string name="native_dayPartDrag_willMove">Move to %1$s</string>
+    <!-- On-device suggestions (labels and projects): the group in device settings. -->
+    <string name="native_labelSuggest_heading">Suggestions</string>
+    <string name="native_labelSuggest_toggle">Suggest labels</string>
+    <!-- The value is the model's download size, such as "165 MB". -->
+    <string name="native_labelSuggest_toggleDescription">Suggests labels for a task from your earlier tasks and the labels\' descriptions, on this phone. Downloads a %1$s model once.</string>
+    <!-- Words a settings search should find the switch by. -->
+    <string name="native_labelSuggest_searchKeywords">labels tags suggestions model AI</string>
+    <!-- The values are sizes, such as "40 MB" and "165 MB". -->
+    <string name="native_labelSuggest_downloading">Downloading the model: %1$s of %2$s</string>
+    <string name="native_labelSuggest_waiting">The download is paused</string>
+    <string name="native_labelSuggest_failedNetwork">The download was interrupted. It will carry on from where it stopped.</string>
+    <!-- The value is the model's size. -->
+    <string name="native_labelSuggest_failedStorage">Not enough free space for the model (%1$s)</string>
+    <string name="native_labelSuggest_failedCorrupt">The downloaded file was damaged and has been removed</string>
+    <string name="native_labelSuggest_retry">Try again</string>
+    <string name="native_labelSuggest_ready">Ready</string>
+    <!-- How much of the device's history suggestions have taken in so far. -->
+    <string name="native_labelSuggest_learned">Tasks learned from: %1$d of %2$d</string>
+    <string name="native_labelSuggest_delete">Delete the model</string>
+    <!-- The value is the model's size. -->
+    <string name="native_labelSuggest_deleteDescription">Frees %1$s and turns both kinds of suggestion off</string>
+    <!-- Over the suggested labels in the capture sheet and in the label picker. -->
+    <string name="native_labelSuggest_suggested">Suggested</string>
+    <!-- Spoken for a suggested label chip; the value is the label's name. -->
+    <string name="native_labelSuggest_add">Add label %1$s</string>
+    <!-- Project suggestions: the second switch of the suggestions group in device settings. -->
+    <string name="native_projectSuggest_toggle">Suggest projects</string>
+    <!-- The value is the model's download size, such as "165 MB". -->
+    <string name="native_projectSuggest_toggleDescription">Suggests a project for a task headed for the inbox, from where your earlier tasks went, on this phone. Uses the same %1$s model as label suggestions.</string>
+    <!-- Words a settings search should find the switch by. -->
+    <string name="native_projectSuggest_searchKeywords">projects suggestions inbox model AI</string>
+</resources>

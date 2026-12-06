@@ -144,6 +144,169 @@ Some endpoints reject API tokens with `401` regardless of scopes, including `*`:
 
 ---
 
+## Model Context Protocol (MCP)
+
+The same operations are exposed to MCP clients at `POST {BASE_URL}/mcp` when the
+server runs with `MCP_ENABLED=true`; otherwise `/mcp` is not routed. The
+transport is Streamable HTTP, stateless and JSON-only: every request is one
+JSON-RPC 2.0 message, there is no `Mcp-Session-Id`, and every call stands
+alone, so a client that only sends direct requests does not need the
+initialize handshake. Responses are always `application/json`;
+`text/event-stream` is accepted because the transport requires it, but no
+stream is opened. Only `POST` is served; `GET` and `DELETE` answer `405` once
+authenticated.
+
+Required headers:
+
+- `Authorization: Bearer <personal API token or JWT access token>`
+- `Content-Type: application/json`
+- `Accept: application/json, text/event-stream`
+
+```sh
+BASE="http://localhost:8080"
+TOKEN="your-api-token-or-jwt"
+
+curl -sS "$BASE/mcp" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+      "protocolVersion": "2025-06-18",
+      "capabilities": {},
+      "clientInfo": {"name": "curl", "version": "1"}
+    }
+  }'
+```
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "protocolVersion": "2025-06-18",
+    "capabilities": {"logging": {}, "tools": {"listChanged": true}},
+    "serverInfo": {"name": "turboist", "version": "1.2.3"}
+  }
+}
+```
+
+`tools/list` returns the tools the credential may use:
+
+```sh
+curl -sS "$BASE/mcp" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}'
+```
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "tools": [
+      {
+        "name": "get_tasks_today",
+        "description": "Today\n\nGET /api/v1/tasks/today",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "contextId": {"type": "integer"},
+            "labelId": {"type": "integer"},
+            "limit": {"description": "Page size; defaults to 50, capped at 200.", "type": "integer"},
+            "offset": {"description": "Number of items to skip.", "type": "integer"},
+            "priority": {"type": "string", "enum": ["high", "medium", "low", "no-priority"]},
+            "projectId": {"type": "integer"}
+          }
+        }
+      }
+    ]
+  }
+}
+```
+
+`tools/call` takes the tool name and one flat arguments object. Path
+parameters, query parameters and body fields all sit at the same level:
+
+```sh
+curl -sS "$BASE/mcp" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": 3,
+    "method": "tools/call",
+    "params": {
+      "name": "post_tasks_id_complete",
+      "arguments": {"id": 42}
+    }
+  }'
+```
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"id\":42,\"title\":\"Buy milk\",\"status\":\"completed\", ...}"
+      }
+    ]
+  }
+}
+```
+
+The `text` field carries the API response body; the task JSON above is
+shortened.
+
+Each tool mirrors one API operation and is named after its method and path in
+snake_case (`GET /api/v1/tasks/:id` becomes `get_tasks_id`). JWT-only
+operations - API tokens, sessions, passkeys, TOTP, backup and restore, event
+tickets, calendar OAuth mutations - are not exposed.
+`tools/list` is filtered by the token scopes: a tool appears only when the
+token holds every scope its operation requires, while a JWT session or a `*`
+token sees the whole catalog. Calling a tool that exists but whose scope the
+token lacks still reaches the API and returns `403 forbidden` with
+`insufficient scope`. `get_token_permissions` is always listed and callable;
+it returns `authMethod`, `tokenName`, `fullAccess`, `grantedScopes`,
+`effectiveScopes` and `availableToolsCount`, the number of tools `tools/list`
+returns for the caller including itself.
+
+Before first-run setup every request answers `503 setup_required`. Missing,
+malformed, unknown or revoked credentials answer `401 auth_invalid`; an expired
+JWT answers `401 auth_expired`. These are HTTP-level errors with the usual
+`{"error": {...}}` body, not JSON-RPC errors.
+
+A tool result follows the API status: a `2xx` body becomes the text content,
+`204 No Content` becomes `{"ok":true}`, and a `4xx` or `5xx` sets
+`"isError": true` while keeping the API error envelope:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"error\":{\"code\":\"task_blocked\",\"message\":\"task is blocked by an incomplete task\",\"details\":{\"blockerIds\":[7]}}}"
+      }
+    ],
+    "isError": true
+  }
+}
+```
+
+---
+
 ## Conventions
 
 ### Timestamps
@@ -247,8 +410,9 @@ without the `W/` prefix matches too.
 ### Compression
 
 Responses are compressed (`br`, `zstd`, `gzip` or `deflate`, by the request's
-`Accept-Encoding`). The SSE stream `GET /api/v1/events` is never compressed, so
-events are not held in a compressor's buffer.
+`Accept-Encoding`). The SSE stream `GET /api/v1/events` and the MCP endpoint
+`POST /mcp` are never compressed, so their responses are not held in a
+compressor's buffer.
 
 ---
 
@@ -304,6 +468,12 @@ materialized into any project. Each row captures title, description, priority,
 day part and labels. A template can be seeded from an existing task with
 `GET /api/v1/tasks/:id/template-draft`, which returns an unsaved draft to
 prefill the editor.
+
+`POST /api/v1/task-templates/:id/instantiate` takes either `projectId`, to create
+the root as a top-level task in that project, or `parentId`, to create it as a
+subtask of that task. With `parentId` the root inherits the parent's project,
+context and section, so `projectId` may be omitted; a parent in the inbox is
+refused.
 
 ### Inbox processing
 

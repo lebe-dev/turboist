@@ -32,6 +32,7 @@ func (h *SettingsHandler) Register(r fiber.Router) {
 type settingsResp struct {
 	WeeklyUnplannedExcludedLabelIDs []int64 `json:"weeklyUnplannedExcludedLabelIds"`
 	BugLabelIDs                     []int64 `json:"bugLabelIds"`
+	BugButtonEnabled                bool    `json:"bugButtonEnabled"`
 	Locale                          string  `json:"locale"`
 	PublicView                      bool    `json:"publicView"`
 	BannerText                      string  `json:"bannerText"`
@@ -51,6 +52,7 @@ type settingsResp struct {
 type settingsPatchReq struct {
 	WeeklyUnplannedExcludedLabelIDs *[]int64 `json:"weeklyUnplannedExcludedLabelIds"`
 	BugLabelIDs                     *[]int64 `json:"bugLabelIds"`
+	BugButtonEnabled                *bool    `json:"bugButtonEnabled"`
 	Locale                          *string  `json:"locale"`
 	PublicView                      *bool    `json:"publicView"`
 	BannerText                      *string  `json:"bannerText"`
@@ -111,6 +113,7 @@ func toResp(s *model.UserSettings) settingsResp {
 	return settingsResp{
 		WeeklyUnplannedExcludedLabelIDs: ids,
 		BugLabelIDs:                     bugIDs,
+		BugButtonEnabled:                s.BugButtonEnabled,
 		Locale:                          s.Locale,
 		PublicView:                      s.PublicView,
 		BannerText:                      s.BannerText,
@@ -179,6 +182,9 @@ func (h *SettingsHandler) patch(c fiber.Ctx) error {
 	}
 	if req.BugLabelIDs != nil {
 		current.BugLabelIDs = *req.BugLabelIDs
+	}
+	if req.BugButtonEnabled != nil {
+		current.BugButtonEnabled = *req.BugButtonEnabled
 	}
 	if req.Locale != nil {
 		current.Locale = *req.Locale

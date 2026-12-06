@@ -13,6 +13,7 @@ import {
 	type ClipboardPayload
 } from './quickAddPanel';
 import { createLinkPreviewScheduler, requestedPreviewUrl } from './linkPreview';
+import { setQuickAddDraftPending } from './quickAddDraftMarker';
 import type { SharedDraftRecord } from './shareInbox';
 
 export type PanelNotice =
@@ -82,6 +83,15 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 	// The share envelope the visible draft came from, if any.
 	let activeShareId = $state<string | null>(null);
 
+	// Hiding the panel keeps the draft in memory, so the main window cannot see
+	// it. The shared marker is the only cross-window signal that a restart would
+	// discard unsaved text; a root keeps this factory usable without a component.
+	$effect.root(() => {
+		$effect(() => {
+			setQuickAddDraftPending(hasDraftContent(draft));
+		});
+	});
+
 	/**
 	 * Preview fills only untouched fields and only while the draft still shows
 	 * the requested link. A bare link in the title is a placeholder, not prose:
@@ -126,6 +136,7 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 	}
 
 	function loadShared(record: SharedDraftRecord): void {
+		const previous = activeShareId;
 		previewer?.cancel();
 		draft = {
 			...createQuickAddDraft(),
@@ -138,6 +149,10 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 		notice = null;
 		activeShareId = record.id;
 		shareQueue = shareQueue.filter((item) => item.id !== record.id);
+		// Whatever share was on screen before is settled here: it was either
+		// chosen against or its draft had been emptied, and leaving the record
+		// pending would offer the same item again later.
+		if (previous && previous !== record.id) settleShare(options.shares?.dismissed(previous));
 		syncPreview();
 	}
 
@@ -159,9 +174,7 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 	function replaceWithShared(): void {
 		const record = shareQueue[0];
 		if (!record) return;
-		const previous = activeShareId;
 		loadShared(record);
-		if (previous) settleShare(options.shares?.dismissed(previous));
 	}
 
 	/** Keep the visible draft and drop the oldest queued Share. */
