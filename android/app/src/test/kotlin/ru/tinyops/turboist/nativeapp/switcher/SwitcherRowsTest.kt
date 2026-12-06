@@ -41,4 +41,14 @@ class SwitcherRowsTest {
         val rows = switcherRows("mom", listOf(taskRow(10)), listOf(RankedRow(taskRow(11), 0)), emptyList())
         assertEquals(listOf("t:11"), rows.keys())
     }
+
+    @Test
+    fun `title hits come ahead of recent label hits`() {
+        val taggedRecents = (100L until 135L).map { taskRow(it) }
+        val taggedTasks = taggedRecents.map { RankedRow(it, 1) }
+        val titleProject = RankedRow(projectRow(200), 0)
+        val rows = switcherRows("engineer", taggedRecents, taggedTasks, listOf(titleProject))
+        assertEquals("p:200", rows.keys().first())
+        assertEquals(listOf(false), listOf(rows.first().recent))
+    }
 }

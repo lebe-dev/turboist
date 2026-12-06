@@ -44,10 +44,10 @@ private fun SwitcherRow.markedRecent(): SwitcherRow =
  *
  * The same rules as the web client:
  * - with nothing typed, the recently opened rows alone, most recent first;
- * - otherwise the recently opened rows that match lead, most recent first, and
- *   everything else follows by where the words hit (title, label, description),
- *   projects ahead of tasks within one rank, each kind keeping the order its
- *   query returned (open before finished, then most recently touched).
+ * - otherwise results are ordered by where the words hit (title, label,
+ *   description); within one rank, recently opened rows come first (most recent
+ *   first), followed by projects ahead of tasks, each kind keeping the order
+ *   its query returned (open before finished, then most recently touched).
  *
  * [recents] are rows already resolved against the replica, most recent first.
  * [tasks] and [projects] are the matches for [typed]; a recent row that is not
@@ -65,16 +65,20 @@ fun switcherRows(
     val matched = LinkedHashMap<RecentRef, RankedRow>()
     for (hit in projects + tasks) matched.putIfAbsent(hit.row.ref, hit)
 
-    val head = recents.mapNotNull { recent -> matched.remove(recent.ref)?.row?.markedRecent() }
-    val tail =
-        matched.values
-            .withIndex()
-            .sortedWith(
-                compareBy<IndexedValue<RankedRow>> { it.value.rank }
-                    .thenBy { if (it.value.row is SwitcherRow.ProjectRow) 0 else 1 }
-                    .thenBy { it.index },
-            ).map { it.value.row }
-    return (head + tail).take(limit)
+    val recentOrder = LinkedHashMap<RecentRef, Int>(recents.size)
+    recents.forEachIndexed { index, row -> recentOrder.putIfAbsent(row.ref, index) }
+
+    return matched.values
+        .withIndex()
+        .sortedWith(
+            compareBy<IndexedValue<RankedRow>> { it.value.rank }
+                .thenBy { recentOrder[it.value.row.ref] ?: Int.MAX_VALUE }
+                .thenBy { if (it.value.row is SwitcherRow.ProjectRow) 0 else 1 }
+                .thenBy { it.index },
+        ).take(limit)
+        .map { (_, hit) ->
+            if (recentOrder.containsKey(hit.row.ref)) hit.row.markedRecent() else hit.row
+        }
 }
 
 /** How many rows the switcher lists at most. It is a way to reach one thing, not a browser. */

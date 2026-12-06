@@ -83,6 +83,18 @@ describe('switcherResults', () => {
 		expect(out[0]).toMatchObject({ kind: 'task', id: 10, title: 'Garden fence v2' });
 	});
 
+	it('puts title hits ahead of recent label hits', () => {
+		const taggedRecents: RecentEntry[] = Array.from({ length: 35 }, (_, i) => ({
+			kind: 'task' as const,
+			id: 100 + i,
+			title: `Task ${i}`,
+			labels: ['инженер']
+		}));
+		const target = project(200, 'Прокачка инженера');
+		const out = switcherResults('инженер', taggedRecents, [], [target]);
+		expect(out[0]).toMatchObject({ kind: 'project', id: 200, title: 'Прокачка инженера', recent: false });
+	});
+
 	it('drops a recent that no longer matches', () => {
 		const out = switcherResults('mom', recents, [], []);
 		expect(out.find((r) => r.id === 10)).toBeUndefined();

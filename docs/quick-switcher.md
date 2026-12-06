@@ -20,10 +20,10 @@ the switcher is for reaching one thing quickly, the search page is for browsing 
 - **Nothing typed:** the tasks and projects you opened most recently on this device,
   newest first.
 - **Something typed:** tasks and projects whose title, label or description contains what
-  you typed, case-insensitively in every script (`отп` finds `Отпуск`). Recently opened
-  matches come first, newest first; everything else follows by where the words hit:
-  title, then a label, then the description. Within one rank projects come before tasks,
-  and open work before finished work.
+  you typed, case-insensitively in every script (`отп` finds `Отпуск`). Results are ordered
+  by where the words hit: title, then a label, then the description. Within one rank,
+  recently opened matches come first (newest first), followed by projects before tasks, and
+  open work before finished work.
 - **"Add" rows** at the bottom, whenever something is typed:
   - **Add to Inbox** - the Inbox holds raw capture, so the task gets no date and no
     part of the day.
