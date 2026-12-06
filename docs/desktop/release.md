@@ -1,8 +1,9 @@
 # Desktop release
 
 The release command builds, signs, notarizes, staples and verifies an arm64 disk
-image for distribution outside the App Store. It publishes nothing: uploading
-the image is a separate, deliberate step.
+image for distribution outside the App Store. It also packages the updater
+archive and `latest.json` that the in-app updater reads. It publishes nothing:
+uploading the files is a separate, deliberate step.
 
 ## Owner-only steps
 
@@ -29,12 +30,20 @@ All values are environment variables, read from the shell, CI or the gitignored
 | `TURBOIST_DESKTOP_NOTARY_APPLE_ID` | one form | Apple ID instead of the keychain profile |
 | `TURBOIST_DESKTOP_NOTARY_PASSWORD` | one form | app-specific password for that Apple ID |
 | `TURBOIST_DESKTOP_NOTARY_TEAM_ID` | one form | team id of that Apple ID |
+| `TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY_PATH` | one form | updater minisign key file; wins over the key contents |
+| `TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY` | one form | updater minisign key contents instead of a file |
+| `TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY_PASSWORD` | no | password of the updater key, when it has one |
 | `TURBOIST_DESKTOP_BUILD_VERSION` | no | version override; defaults to the root `VERSION` |
 
 The notarization credential is either the keychain profile or all three Apple ID
 values. The preflight lists every missing input at once and stops before
 anything is compiled. A release never falls back to Apple Development or ad-hoc
 signing.
+
+The updater key is required: every release ships `latest.json`, and without the
+key the update cannot be signed. The public half must match
+`plugins.updater.pubkey` in `frontend/src-tauri/tauri.conf.json`, otherwise
+installed apps reject the download.
 
 Both profiles must authorize the App Group
 `<TEAM_ID>.ru.tinyops.turboist.desktop.share`.
@@ -48,6 +57,13 @@ version, and the extension copies the app's `CFBundleShortVersionString` and
 app and the extension must report the same version and build, and the app must
 match the version passed to the build.
 
+The release scripts also pass the same value to the shell as
+`TURBOIST_DESKTOP_APP_VERSION`, which `build.rs` turns into
+`TURBOIST_APP_VERSION`. That is the version the updater compares against, so a
+beta build reports the beta tag rather than the stable `VERSION` file it was
+built from. Without it a `1.23.0-beta.1` build would call itself `1.23.0` and
+never see either the beta or the final release.
+
 ## Run the release
 
 ```sh
@@ -57,16 +73,19 @@ just desktop-release
 
 The command runs, in order:
 
-1. `release-preflight.sh`, which checks the platform, tools, version, identity, both profiles and the notarization credential.
+1. `release-preflight.sh`, which checks the platform, tools, version, identity, both profiles, the notarization credential and the updater key.
 2. `just desktop-lint`.
 3. `just desktop-test`.
 4. `desktop-build.sh --release`, which repeats the preflight, stamps the version, builds the SPA and the arm64 `.app`, embeds and signs the extension and the app with the Developer ID identity, the two profiles and the hardened runtime.
 5. `verify-app.sh --release`, which checks identifiers, architectures, signatures, entitlements, the App Group, the hardened runtime, secure timestamps, the embedded profiles and the shared version.
 6. `package-release.sh`, which builds the disk image, submits it to `notarytool --wait`, staples the ticket and checks the image with Gatekeeper.
+7. `package-updater.sh`, which compresses the signed app into the updater archive, signs it with the updater key and writes `latest.json`.
 
 The image is built and notarized under a hidden partial name and renamed only
 after the ticket is stapled and verified. A failed run leaves no partial image
-in `dist/desktop/` and does not replace a previous good artifact.
+in `dist/desktop/` and does not replace a previous good artifact. The updater
+files are staged in a hidden directory and moved into place only after the
+archive, its signature and the manifest are complete.
 
 ## Artifacts
 
@@ -74,6 +93,9 @@ in `dist/desktop/` and does not replace a previous good artifact.
 |---|---|
 | Image | `dist/desktop/Turboist-<version>-arm64.dmg` |
 | Checksum | `dist/desktop/Turboist-<version>-arm64.dmg.sha256` |
+| Update archive | `dist/desktop/Turboist-<version>-arm64.app.tar.gz` with `Turboist.app` at its root |
+| Archive signature | `dist/desktop/Turboist-<version>-arm64.app.tar.gz.sig`, minisign by the updater key |
+| Update manifest | `dist/desktop/latest.json`, `darwin-aarch64` entry pointing at the archive in the GitHub release |
 | Layout | `Turboist.app` and an `Applications` link |
 | Signature | Developer ID Application on the app and the embedded `.appex`, hardened runtime, secure timestamp, one profile each |
 | Notarization | ticket stapled to the image, `stapler validate` and Gatekeeper checked by the build |
@@ -89,6 +111,29 @@ spctl -a -t open --context context:primary-signature -vv Turboist-<version>-arm6
 `spctl` must report `accepted` with `source=Notarized Developer ID`. Mount the
 image and confirm it holds `Turboist.app` and the `Applications` link.
 
+## Publication
+
+The updater only offers a release whose GitHub release carries `latest.json`
+next to the archive it names. A release published without it looks up to date to
+every installed app, because the client skips releases that have no manifest.
+
+Upload all five files to the release tagged with the same version, using the
+DMG for a first install and the updater files for updates:
+
+```sh
+gh release upload <version> \
+    dist/desktop/Turboist-<version>-arm64.dmg \
+    dist/desktop/Turboist-<version>-arm64.dmg.sha256 \
+    dist/desktop/Turboist-<version>-arm64.app.tar.gz \
+    dist/desktop/Turboist-<version>-arm64.app.tar.gz.sig \
+    dist/desktop/latest.json
+```
+
+The `url` inside `latest.json` points at
+`https://github.com/lebe-dev/turboist/releases/download/<version>/Turboist-<version>-arm64.app.tar.gz`,
+so the tag must match the version exactly. Beta releases need the beta channel
+enabled in the app before an installed app will offer them.
+
 ## CI
 
 `.gitlab-ci.yml` has a `desktop_release` job:
@@ -103,11 +148,13 @@ image and confirm it holds `Turboist.app` and the `Applications` link.
 | Publication | none - no tag, push, upload or release |
 
 The job maps protected CI variables to the environment names above
-(`DESKTOP_SIGN_IDENTITY`, `DESKTOP_TEAM_ID`, the two profile file variables and
-the notarization values). The runner needs the `macos-arm64` tag, Xcode with
-`notarytool` and `stapler`, a Rust toolchain, Node with yarn, `just`, the
-Developer ID identity in its login keychain, both profiles installed and
-outbound access to Apple for signing timestamps and notarization.
+(`DESKTOP_SIGN_IDENTITY`, `DESKTOP_TEAM_ID`, the two profile file variables, the
+notarization values and the updater key as `DESKTOP_UPDATER_PRIVATE_KEY_PATH` or
+`DESKTOP_UPDATER_PRIVATE_KEY` with `DESKTOP_UPDATER_PRIVATE_KEY_PASSWORD`). The
+runner needs the `macos-arm64` tag, Xcode with `notarytool` and `stapler`, a Rust
+toolchain, Node with yarn, `just`, the Developer ID identity in its login
+keychain, both profiles installed and outbound access to Apple for signing
+timestamps and notarization.
 
 ## Acceptance checklist
 

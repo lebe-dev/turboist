@@ -17,6 +17,10 @@
 #   TURBOIST_DESKTOP_NOTARY_APPLE_ID    Apple ID instead of a keychain profile,
 #   TURBOIST_DESKTOP_NOTARY_PASSWORD    with its app-specific password and the
 #   TURBOIST_DESKTOP_NOTARY_TEAM_ID     team id of that Apple ID
+#   TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY       updater minisign key contents
+#   TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY_PATH  updater minisign key file, wins
+#                                              over the contents
+#   TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY_PASSWORD  key password, when it has one
 #   TURBOIST_DESKTOP_BUILD_VERSION      version stamp instead of the root VERSION file
 set -euo pipefail
 
@@ -30,6 +34,8 @@ NOTARY_PROFILE="${TURBOIST_DESKTOP_NOTARY_PROFILE:-}"
 NOTARY_APPLE_ID="${TURBOIST_DESKTOP_NOTARY_APPLE_ID:-}"
 NOTARY_PASSWORD="${TURBOIST_DESKTOP_NOTARY_PASSWORD:-}"
 NOTARY_TEAM_ID="${TURBOIST_DESKTOP_NOTARY_TEAM_ID:-}"
+UPDATER_KEY="${TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY:-}"
+UPDATER_KEY_PATH="${TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY_PATH:-}"
 
 PROBLEMS=""
 
@@ -103,6 +109,16 @@ else
     problem "no notarization credential: set TURBOIST_DESKTOP_NOTARY_PROFILE, or TURBOIST_DESKTOP_NOTARY_APPLE_ID with TURBOIST_DESKTOP_NOTARY_PASSWORD and TURBOIST_DESKTOP_NOTARY_TEAM_ID"
 fi
 
+# The updater manifest is part of a release, so its signing key is a required
+# input too.
+if [ -n "$UPDATER_KEY_PATH" ]; then
+    if [ ! -r "$UPDATER_KEY_PATH" ] || [ ! -s "$UPDATER_KEY_PATH" ]; then
+        problem "TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY_PATH is not a readable key file: $UPDATER_KEY_PATH"
+    fi
+elif [ -z "$UPDATER_KEY" ]; then
+    problem "no updater key: set TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY_PATH, or TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY"
+fi
+
 if [ -n "$PROBLEMS" ]; then
     echo "error: the desktop release is missing required inputs:" >&2
     printf '%s' "$PROBLEMS" >&2
@@ -129,5 +145,10 @@ if [ -n "$NOTARY_PROFILE" ]; then
     ok "notarization with keychain profile $NOTARY_PROFILE"
 else
     ok "notarization with Apple ID $NOTARY_APPLE_ID, team $NOTARY_TEAM_ID"
+fi
+if [ -n "$UPDATER_KEY_PATH" ]; then
+    ok "updater key $UPDATER_KEY_PATH"
+else
+    ok "updater key from the environment"
 fi
 echo "release preflight passed"

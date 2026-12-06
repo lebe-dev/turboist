@@ -868,7 +868,8 @@ desktop-build:
 # Runs the desktop checks first. Needs Developer ID, profile and notarization
 # inputs; a missing one stops the command before it builds. Publishing stays a
 # separate action.
-# Build, sign, notarize, staple and verify the release .dmg.
+# Build, sign, notarize, staple and verify the release .dmg, then package the
+# signed updater archive and latest.json beside it.
 desktop-release:
     frontend/src-tauri/scripts/release-preflight.sh
     just desktop-lint

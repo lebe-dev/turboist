@@ -1,19 +1,26 @@
 #!/usr/bin/env bash
-# Package a signed and verified Turboist.app as the release artifact:
+# Package a signed and verified Turboist.app as the release artifacts:
 #
 #   dist/desktop/Turboist-<version>-arm64.dmg
 #   dist/desktop/Turboist-<version>-arm64.dmg.sha256
+#   dist/desktop/Turboist-<version>-arm64.app.tar.gz
+#   dist/desktop/Turboist-<version>-arm64.app.tar.gz.sig
+#   dist/desktop/latest.json
 #
 # The disk image gets the install-friendly layout, is submitted to notarytool,
-# gets its ticket stapled and is checked with Gatekeeper and verify-app.sh.
-# Publishing, tagging and pushing are not part of this script.
+# gets its ticket stapled and is checked with Gatekeeper and verify-app.sh. The
+# updater archive is signed with the updater minisign key and described by
+# latest.json. Publishing, tagging and pushing are not part of this script.
 #
 # Notarization credentials come from the environment, never from the repository:
 #   TURBOIST_DESKTOP_NOTARY_PROFILE     notarytool keychain profile
-# or
 #   TURBOIST_DESKTOP_NOTARY_APPLE_ID    Apple ID
 #   TURBOIST_DESKTOP_NOTARY_PASSWORD    app-specific password
 #   TURBOIST_DESKTOP_NOTARY_TEAM_ID     team id of that Apple ID
+#
+# The updater artifacts need the minisign key as well, from
+# TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY_PATH (or the key contents in
+# TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY) and its password when it has one.
 #
 # Usage: package-release.sh --app <Turboist.app> --version <version>
 #                           --identity <codesign identity> [--team-id <TEAMID>]
@@ -73,6 +80,15 @@ if [ -n "$NOTARY_MISSING" ]; then
         echo "error: the notarization credential is incomplete:$NOTARY_MISSING" >&2
     fi
     echo "  Set TURBOIST_DESKTOP_NOTARY_PROFILE, or all three Apple ID values." >&2
+    exit 1
+fi
+
+# Every desktop release carries an updater manifest, so an update key is part of
+# the release inputs rather than an optional extra.
+if [ -z "${TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY:-}" ] \
+    && [ -z "${TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY_PATH:-}" ]; then
+    echo "error: no updater key is set." >&2
+    echo "  Set TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY_PATH, or TURBOIST_DESKTOP_UPDATER_PRIVATE_KEY." >&2
     exit 1
 fi
 
@@ -154,7 +170,14 @@ mv -f "$PARTIAL" "$DMG"
 )
 ok "checksum $(cat "$CHECKSUM")"
 
+echo "==> packaging the updater artifacts"
+"$ROOT/frontend/src-tauri/scripts/package-updater.sh" \
+    --app "$APP" --version "$VERSION" --out "$OUT"
+
 echo ""
-echo "==> release artifact ready (not published)"
-echo "    image:    $DMG"
-echo "    checksum: $CHECKSUM"
+echo "==> release artifacts ready (not published)"
+echo "    image:     $DMG"
+echo "    checksum:  $CHECKSUM"
+echo "    update:    $OUT/Turboist-$VERSION-arm64.app.tar.gz"
+echo "    signature: $OUT/Turboist-$VERSION-arm64.app.tar.gz.sig"
+echo "    manifest:  $OUT/latest.json"

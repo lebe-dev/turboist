@@ -113,6 +113,7 @@ trap 'mv -f "$STAMP_BACKUP" package.json' EXIT
 perl -pi -e 's/"version": "[^"]*"/"version": "'"$VERSION"'"/' package.json
 
 echo "==> building the Svelte bundle and the arm64 app (version $VERSION)"
+export TURBOIST_DESKTOP_APP_VERSION="$VERSION"
 yarn tauri build --target aarch64-apple-darwin --bundles app
 
 [ -d "$APP" ] || fail "the build produced no app at $APP"
