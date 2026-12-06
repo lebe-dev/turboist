@@ -19,6 +19,8 @@ const (
 	localsAuthMethodKey  = "auth_method"
 	localsUserIDKey      = "auth_user_id"
 	localsTokenScopesKey = "token_scopes"
+	localsTokenIDKey     = "auth_token_id"
+	localsTokenNameKey   = "auth_token_name"
 
 	AuthMethodJWT      = "jwt"
 	AuthMethodAPIToken = "api_token"
@@ -207,6 +209,8 @@ func APIAuthMiddleware(issuer *auth.JWTIssuer, apiTokens *repo.APITokenRepo, sal
 		c.Locals(localsAuthMethodKey, AuthMethodAPIToken)
 		c.Locals(localsUserIDKey, apiToken.UserID)
 		c.Locals(localsTokenScopesKey, apiToken.Scopes)
+		c.Locals(localsTokenIDKey, apiToken.ID)
+		c.Locals(localsTokenNameKey, apiToken.Name)
 		enrichLogger(c,
 			slog.Int64("user_id", apiToken.UserID),
 			slog.String("auth_method", AuthMethodAPIToken),
@@ -270,6 +274,22 @@ func RequireAllScopes(scopes ...string) fiber.Handler {
 func GetTokenScopes(c fiber.Ctx) []string {
 	scopes, _ := c.Locals(localsTokenScopesKey).([]string)
 	return scopes
+}
+
+// GetTokenID returns the id of the API token used for the current request.
+// Returns 0 for JWT-authenticated requests or when no auth middleware ran.
+func GetTokenID(c fiber.Ctx) int64 {
+	if v, ok := c.Locals(localsTokenIDKey).(int64); ok {
+		return v
+	}
+	return 0
+}
+
+// GetTokenName returns the name of the API token used for the current request.
+// Returns "" for JWT-authenticated requests or when no auth middleware ran.
+func GetTokenName(c fiber.Ctx) string {
+	v, _ := c.Locals(localsTokenNameKey).(string)
+	return v
 }
 
 // RequireJWTAuth rejects requests authenticated via API token. Use it on
