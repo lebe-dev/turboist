@@ -139,19 +139,24 @@ func NewApp(deps Deps) *fiber.App {
 	return app
 }
 
-// eventStreamPath is the SSE endpoint; see skipCompression.
-const eventStreamPath = "/api/v1/events"
+// Paths that bypass the compressor; see skipCompression.
+const (
+	eventStreamPath = "/api/v1/events"
+	mcpPath         = "/mcp"
+)
 
-// skipCompression keeps the SSE stream out of the compressor: compression
-// buffers its output, so events would wait in the buffer instead of reaching
-// the browser as they happen. Everything else — the JSON API and the SPA's
-// assets — is compressed for clients that accept it. The SPA is used mostly
-// from a phone, and a reverse proxy in front of the server cannot be relied on
-// to do it (nginx compresses only text/html unless told otherwise).
+// skipCompression keeps streaming endpoints out of the compressor: compression
+// buffers its output, so an SSE event or a Streamable HTTP MCP response would
+// wait in the buffer instead of reaching the client as it is produced. Both
+// endpoints are therefore excluded by exact path. Everything else - the JSON
+// API and the SPA's assets - is compressed for clients that accept it. The SPA
+// is used mostly from a phone, and a reverse proxy in front of the server cannot
+// be relied on to do it (nginx compresses only text/html unless told otherwise).
 // The fastest level is used: the bulk of the saving comes at any level, and
 // these are dynamic responses compressed on every request.
 func skipCompression(c fiber.Ctx) bool {
-	return c.Path() == eventStreamPath
+	path := c.Path()
+	return path == eventStreamPath || path == mcpPath
 }
 
 // RegisterRoutes wires the public endpoints and returns the authenticated API
