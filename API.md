@@ -285,6 +285,8 @@ malformed, unknown or revoked credentials answer `401 auth_invalid`; an expired
 JWT answers `401 auth_expired`. These are HTTP-level errors with the usual
 `{"error": {...}}` body, not JSON-RPC errors.
 
+For the client setup walkthrough, see [docs/mcp.md](docs/mcp.md).
+
 A tool result follows the API status: a `2xx` body becomes the text content,
 `204 No Content` becomes `{"ok":true}`, and a `4xx` or `5xx` sets
 `"isError": true` while keeping the API error envelope:

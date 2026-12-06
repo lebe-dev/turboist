@@ -336,7 +336,7 @@ func main() {
 		Tasks:         handlers.NewTaskHandler(taskRepo, projectRepo, taskSvc, env.BaseURL),
 		LinkPreview:   handlers.NewLinkPreviewHandler(appSettingsRepo, userRepo, linkDirect),
 		Search:        handlers.NewSearchHandler(searchRepo, env.BaseURL),
-		Meta: handlers.NewMetaHandler(cfg, totpSvc != nil, inboxProcessor.Enabled(), ctxRepo, projectRepo, labelRepo,
+		Meta: handlers.NewMetaHandler(cfg, totpSvc != nil, inboxProcessor.Enabled(), env.MCPEnabled, ctxRepo, projectRepo, labelRepo,
 			taskRepo, userRepo, appSettingsRepo, templateRepo, troikiSvc, harpoonSvc, env.BaseURL),
 		State:           handlers.NewStateHandler(userRepo),
 		Settings:        handlers.NewSettingsHandler(userRepo),

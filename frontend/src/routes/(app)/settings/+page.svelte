@@ -9,6 +9,7 @@
 	import * as Select from '$lib/components/ui/select';
 	import * as HoverCard from '$lib/components/ui/hover-card';
 	import ApiTokensSection from '$lib/components/settings/ApiTokensSection.svelte';
+	import McpSection from '$lib/components/settings/McpSection.svelte';
 	import BackupRestoreSection from '$lib/components/settings/BackupRestoreSection.svelte';
 	import GoogleCalendarSection from '$lib/components/settings/GoogleCalendarSection.svelte';
 	import LogsSection from '$lib/components/settings/LogsSection.svelte';
@@ -706,6 +707,7 @@
 
 		<Tabs.Content value="api" class="flex flex-col gap-4">
 			<ApiTokensSection />
+			<McpSection />
 		</Tabs.Content>
 
 		<Tabs.Content value="backup" class="flex flex-col gap-4">

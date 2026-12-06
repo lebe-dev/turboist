@@ -511,6 +511,24 @@
 				"read": "read",
 				"write": "write",
 				"emptyError": "Select at least one permission"
+			},
+			"mcp": {
+				"heading": "MCP server",
+				"description": "Connect MCP-capable clients to Turboist through the Model Context Protocol.",
+				"statusEnabled": "Enabled",
+				"statusDisabled": "Disabled",
+				"disabledHint": "The MCP server is turned off. Set MCP_ENABLED=true in the server environment and restart it.",
+				"endpointLabel": "Endpoint",
+				"endpointHint": "Streamable HTTP endpoint at the server root. Clients send POST requests here with a JSON-RPC 2.0 body.",
+				"authLabel": "Authentication",
+				"authDescription": "Requests are sent as POST calls with an Authorization: Bearer header.",
+				"authTokensHint": "Create a token in the API tokens section above. A full-access token works with every tool; a scoped token only exposes the permissions it was granted.",
+				"configLabel": "Client configuration",
+				"configDescription": "Example configuration for an MCP client that supports Streamable HTTP.",
+				"copy": "Copy",
+				"copied": "Copied",
+				"copyEndpointLabel": "Copy endpoint URL",
+				"copyConfigLabel": "Copy client configuration"
 			}
 		},
 		"backup": {

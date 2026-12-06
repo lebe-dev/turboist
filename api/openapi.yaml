@@ -5762,6 +5762,8 @@ components:
           type:
           - array
           - "null"
+        mcpEnabled:
+          type: boolean
         pinnedTasks:
           items:
             $ref: '#/components/schemas/DtoTaskDTO'

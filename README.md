@@ -29,6 +29,7 @@ Turboist is a task management app for the rest of us.
 - [iOS app](docs/web/ios.md) and [Android client](docs/android/README.md)
 - Offline support - read cached screens plus queued task complete/uncomplete/inbox-add - [docs/architecture/offline.md](docs/architecture/offline.md)
 - [Public API](API.md)
+- MCP server - expose the API as tools to MCP clients over Streamable HTTP, opt-in - [docs/mcp.md](docs/mcp.md)
 
 ## Quick start
 
@@ -50,6 +51,7 @@ See the [documentation index](docs/README.md) for all guides.
 - [Architecture](docs/architecture/README.md) - backend, frontend, Android, offline
 - [Backend architecture](docs/architecture/backend.md) - endpoints, auth, storage, dev commands
 - [API reference](API.md)
+- [MCP](docs/mcp.md) - connect MCP clients, tokens and tool scopes
 - [Passkeys](docs/passkey.md) - WebAuthn sign-in, and the native app setup it needs
 - [Task relations](docs/task-relations.md) - `related` / `blocks`, and how blocking works
 - [Today focus lock](docs/today-lock.md) - what the lock refuses, and how it is turned on

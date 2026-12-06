@@ -46,6 +46,7 @@ type MetaHandler struct {
 	cfg             *config.Config
 	totpAvailable   bool
 	inboxProcessing bool
+	mcpEnabled      bool
 	contexts        *repo.ContextRepo
 	projects        *repo.ProjectRepo
 	labels          *repo.LabelRepo
@@ -63,10 +64,13 @@ type MetaHandler struct {
 // the frontend uses it to hide the 2FA UI when the routes are not mounted.
 // inboxProcessing reports whether the LLM Inbox processor can call a model;
 // the Inbox page shows its "sort now" button only then.
+// mcpEnabled reports whether the MCP endpoint is mounted (MCP_ENABLED=true);
+// the settings page shows the corresponding enabled or disabled state.
 func NewMetaHandler(
 	cfg *config.Config,
 	totpAvailable bool,
 	inboxProcessing bool,
+	mcpEnabled bool,
 	contexts *repo.ContextRepo,
 	projects *repo.ProjectRepo,
 	labels *repo.LabelRepo,
@@ -82,6 +86,7 @@ func NewMetaHandler(
 		cfg:             cfg,
 		totpAvailable:   totpAvailable,
 		inboxProcessing: inboxProcessing,
+		mcpEnabled:      mcpEnabled,
 		contexts:        contexts,
 		projects:        projects,
 		labels:          labels,
@@ -147,6 +152,7 @@ type configResp struct {
 	Inbox         inboxResp              `json:"inbox"`
 	DayParts      map[string]dayPartResp `json:"dayParts"`
 	TOTPAvailable bool                   `json:"totpAvailable"`
+	MCPEnabled    bool                   `json:"mcpEnabled"`
 
 	Contexts    []dto.ContextDTO  `json:"contexts"`
 	Projects    []dto.ProjectDTO  `json:"projects"`
@@ -385,6 +391,7 @@ func (h *MetaHandler) config(c fiber.Ctx) error {
 		},
 		DayParts:      dayParts,
 		TOTPAvailable: h.totpAvailable,
+		MCPEnabled:    h.mcpEnabled,
 		Contexts:      contexts,
 		Projects:      projects,
 		Labels:        labels,
