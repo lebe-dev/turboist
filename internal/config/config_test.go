@@ -408,3 +408,35 @@ func TestLoadEnv_InboxProcessing_BadTimeout(t *testing.T) {
 		t.Fatalf("got %v, want an INBOX_PROCESSING_TIMEOUT error", err)
 	}
 }
+
+func TestLoadEnv_MCPDisabledByDefault(t *testing.T) {
+	setupEnvBase(t)
+	t.Setenv("MCP_ENABLED", "")
+	e, err := LoadEnv()
+	if err != nil {
+		t.Fatalf("load env: %v", err)
+	}
+	if e.MCPEnabled {
+		t.Error("MCPEnabled: got true, want false")
+	}
+}
+
+func TestLoadEnv_MCPEnabled(t *testing.T) {
+	setupEnvBase(t)
+	t.Setenv("MCP_ENABLED", "true")
+	e, err := LoadEnv()
+	if err != nil {
+		t.Fatalf("load env: %v", err)
+	}
+	if !e.MCPEnabled {
+		t.Error("MCPEnabled: got false, want true")
+	}
+}
+
+func TestLoadEnv_MCPInvalid(t *testing.T) {
+	setupEnvBase(t)
+	t.Setenv("MCP_ENABLED", "sometimes")
+	if _, err := LoadEnv(); err == nil || !strings.Contains(err.Error(), "MCP_ENABLED") {
+		t.Fatalf("got %v, want an MCP_ENABLED error", err)
+	}
+}

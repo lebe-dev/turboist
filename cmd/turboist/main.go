@@ -276,17 +276,23 @@ func main() {
 	}
 	app := httpapi.NewApp(deps)
 
-	// MCP tools mirror the API operation table. The catalog is built once; the
-	// dispatcher resolves the mounted handler lazily so it can be captured after
-	// every route, including the SPA catch-all, is registered.
-	catalog, err := mcpserver.BuildCatalog(handlers.Operations())
-	if err != nil {
-		log.Error("build mcp catalog", "err", err)
-		os.Exit(1)
-	}
+	// MCP tools mirror the API operation table and are opt-in. The catalog is
+	// built once; the dispatcher resolves the mounted handler lazily so it can be
+	// captured after every route, including the SPA catch-all, is registered.
+	var mcpHandler *mcpserver.Handler
 	var apiHandler fasthttp.RequestHandler
-	dispatcher := mcpserver.NewDispatcher(catalog, func() fasthttp.RequestHandler { return apiHandler })
-	mcpHandler := mcpserver.NewHandler(catalog, dispatcher).WithVersion(Version)
+	if env.MCPEnabled {
+		catalog, err := mcpserver.BuildCatalog(handlers.Operations())
+		if err != nil {
+			log.Error("build mcp catalog", "err", err)
+			os.Exit(1)
+		}
+		dispatcher := mcpserver.NewDispatcher(catalog, func() fasthttp.RequestHandler { return apiHandler })
+		mcpHandler = mcpserver.NewHandler(catalog, dispatcher).WithVersion(Version)
+		log.Info("mcp endpoint enabled")
+	} else {
+		log.Info("mcp endpoint disabled (MCP_ENABLED not set)")
+	}
 
 	calendarSvc := calendarsvc.NewService(
 		calendarRepo,
@@ -358,7 +364,9 @@ func main() {
 
 	// Capture the handler only after the catch-all is in place: an MCP tool call
 	// dispatches into the same app, and must not observe a partial route table.
-	apiHandler = app.Handler()
+	if mcpHandler != nil {
+		apiHandler = app.Handler()
+	}
 
 	// graceful shutdown
 	quit := make(chan os.Signal, 1)

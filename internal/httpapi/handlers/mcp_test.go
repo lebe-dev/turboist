@@ -467,3 +467,13 @@ func TestMCP_PublishesInvalidationEvents(t *testing.T) {
 		}
 	}
 }
+
+func TestMCP_NilHandlerRegistersNoRoute(t *testing.T) {
+	app := httpapi.NewApp(httpapi.Deps{})
+	handlers.MountMCP(app, httpapi.Deps{}, nil)
+	for _, route := range app.GetRoutes(true) {
+		if route.Path == "/mcp" {
+			t.Fatalf("route %s %s registered with a nil handler", route.Method, route.Path)
+		}
+	}
+}
