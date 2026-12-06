@@ -146,7 +146,8 @@ Some endpoints reject API tokens with `401` regardless of scopes, including `*`:
 
 ## Model Context Protocol (MCP)
 
-The same operations are exposed to MCP clients at `POST {BASE_URL}/mcp`. The
+The same operations are exposed to MCP clients at `POST {BASE_URL}/mcp` when the
+server runs with `MCP_ENABLED=true`; otherwise `/mcp` is not routed. The
 transport is Streamable HTTP, stateless and JSON-only: every request is one
 JSON-RPC 2.0 message, there is no `Mcp-Session-Id`, and every call stands
 alone, so a client that only sends direct requests does not need the

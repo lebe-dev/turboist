@@ -183,6 +183,9 @@ type Env struct {
 	// LinkTitles configures the link-title job's optional rendering fallback.
 	// The feature itself is switched on in the settings UI.
 	LinkTitles LinkTitles
+
+	// MCPEnabled controls the MCP endpoint. Opt-in: default false.
+	MCPEnabled bool
 }
 
 // LinkTitles is the env-sourced part of the link-title job: an external
@@ -289,6 +292,14 @@ func LoadEnv() (*Env, error) {
 		return nil, err
 	}
 	e.LinkTitles = linkTitles
+
+	if v := os.Getenv("MCP_ENABLED"); v != "" {
+		enabled, err := strconv.ParseBool(v)
+		if err != nil {
+			return nil, fmt.Errorf("env: MCP_ENABLED must be a boolean")
+		}
+		e.MCPEnabled = enabled
+	}
 
 	return e, nil
 }
