@@ -121,6 +121,31 @@ func TestMetaConfig_Success(t *testing.T) {
 	}
 }
 
+// The config payload tells the SPA whether the MCP endpoint is mounted on this
+// deploy, so it can hide the MCP settings UI when MCP_ENABLED is off.
+func TestMetaConfig_MCPEnabled(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
+			e := buildAPIEnv(t, makeTestConfig(), nil, enabled)
+			resp, body := doReq(t, e.app, e.authedReq(t, http.MethodGet, "/api/v1/config", nil))
+			if resp.StatusCode != 200 {
+				t.Fatalf("got %d, want 200; body: %s", resp.StatusCode, body)
+			}
+			var result map[string]any
+			if err := json.Unmarshal(body, &result); err != nil {
+				t.Fatalf("parse: %v - body: %s", err, body)
+			}
+			got, ok := result["mcpEnabled"].(bool)
+			if !ok {
+				t.Fatalf("mcpEnabled: got %T, want bool", result["mcpEnabled"])
+			}
+			if got != enabled {
+				t.Errorf("mcpEnabled: got %v, want %v", got, enabled)
+			}
+		})
+	}
+}
+
 // The SPA no longer calls GET /api/v1/harpoon or GET /api/v1/task-templates at
 // all, so the aggregate must carry the same data those endpoints do. A shape
 // check alone would pass on a permanently empty pair and template menu.
