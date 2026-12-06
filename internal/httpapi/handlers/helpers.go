@@ -16,7 +16,69 @@ import (
 	rrule "github.com/teambition/rrule-go"
 )
 
-const opTaskCreate = "handler.Task.Create"
+const (
+	opTaskCreate           = "handler.Task.Create"
+	msgProjectAccessDenied = "project access denied"
+)
+
+func ensureProjectAllowed(c fiber.Ctx, p *model.Project) *httpapi.AppError {
+	scope := httpapi.GetProjectScope(c)
+	if !scope.IsRestricted() {
+		return nil
+	}
+	if p == nil || !scope.AllowsProject(p.ID, p.Type) {
+		return httpapi.ErrForbidden(msgProjectAccessDenied)
+	}
+	return nil
+}
+
+func ensureProjectIDAllowed(c fiber.Ctx, projects *repo.ProjectRepo, projectID *int64) *httpapi.AppError {
+	scope := httpapi.GetProjectScope(c)
+	if !scope.IsRestricted() {
+		return nil
+	}
+	if projectID == nil || *projectID <= 0 {
+		return httpapi.ErrForbidden(msgProjectAccessDenied)
+	}
+	if scope.Mode == model.ProjectScopeProjects && !scope.AllowsProject(*projectID, "") {
+		return httpapi.ErrForbidden(msgProjectAccessDenied)
+	}
+	p, err := projects.Get(c.Context(), *projectID)
+	if err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			return httpapi.ErrNotFound(msgProjectNotFound)
+		}
+		return httpapi.ErrInternal(msgGetProject).WithCause(err)
+	}
+	if !scope.AllowsProject(p.ID, p.Type) {
+		return httpapi.ErrForbidden(msgProjectAccessDenied)
+	}
+	return nil
+}
+
+func ensureTaskAllowed(c fiber.Ctx, projects *repo.ProjectRepo, t *model.Task) *httpapi.AppError {
+	if !httpapi.GetProjectScope(c).IsRestricted() {
+		return nil
+	}
+	if t == nil {
+		return httpapi.ErrForbidden(msgProjectAccessDenied)
+	}
+	return ensureProjectIDAllowed(c, projects, t.ProjectID)
+}
+
+func ensureTaskIDAllowed(c fiber.Ctx, tasks *repo.TaskRepo, projects *repo.ProjectRepo, taskID int64) (*model.Task, *httpapi.AppError) {
+	t, err := tasks.Get(c.Context(), taskID)
+	if err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			return nil, httpapi.ErrNotFound(msgTaskNotFound)
+		}
+		return nil, httpapi.ErrInternal(msgGetTask).WithCause(err)
+	}
+	if appErr := ensureTaskAllowed(c, projects, t); appErr != nil {
+		return nil, appErr
+	}
+	return t, nil
+}
 
 // logEntry emits a DEBUG record marking the start of a handler invocation.
 // op should be "handler.<Domain>.<Action>" — used both as message and `op` attr.
@@ -157,6 +219,9 @@ func buildTaskCreate(req dto.CreateTaskRequest, placement repo.Placement) (repo.
 
 // doCreateTask is the shared task-creation flow used by container handlers.
 func doCreateTask(c fiber.Ctx, svc *service.TaskService, placement repo.Placement, req dto.CreateTaskRequest, baseURL string) error {
+	if httpapi.GetProjectScope(c).IsRestricted() && placement.ProjectID == nil {
+		return httpapi.ErrForbidden(msgProjectAccessDenied)
+	}
 	in, appErr := buildTaskCreate(req, placement)
 	if appErr != nil {
 		logValidation(c, opTaskCreate, appErr.Message)

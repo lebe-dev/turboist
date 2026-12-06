@@ -2,6 +2,7 @@ package handlers_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ import (
 	"github.com/lebe-dev/turboist/internal/httpapi"
 	"github.com/lebe-dev/turboist/internal/httpapi/handlers"
 	"github.com/lebe-dev/turboist/internal/mcpserver"
+	"github.com/lebe-dev/turboist/internal/model"
 	"github.com/lebe-dev/turboist/internal/repo"
 	"github.com/lebe-dev/turboist/internal/service/events"
 )
@@ -131,12 +133,28 @@ func mcpCallTool(t *testing.T, app *fiber.App, token, name string, args map[stri
 }
 
 type permissionsOutput struct {
-	AuthMethod          string   `json:"authMethod"`
-	TokenName           string   `json:"tokenName"`
-	FullAccess          bool     `json:"fullAccess"`
-	GrantedScopes       []string `json:"grantedScopes"`
-	EffectiveScopes     []string `json:"effectiveScopes"`
-	AvailableToolsCount int      `json:"availableToolsCount"`
+	AuthMethod          string                 `json:"authMethod"`
+	TokenName           string                 `json:"tokenName"`
+	FullAccess          bool                   `json:"fullAccess"`
+	GrantedScopes       []string               `json:"grantedScopes"`
+	EffectiveScopes     []string               `json:"effectiveScopes"`
+	ProjectScopeMode    model.ProjectScopeMode `json:"projectScopeMode"`
+	ProjectType         *model.ProjectType     `json:"projectType"`
+	ProjectIDs          []int64                `json:"projectIds"`
+	AvailableToolsCount int                    `json:"availableToolsCount"`
+}
+
+func issueScopedAPIToken(t *testing.T, e *apiEnv, name string, scopes []string, projectScope model.ProjectScope) string {
+	t.Helper()
+	plain, err := auth.GenerateAPIToken()
+	if err != nil {
+		t.Fatalf("generate api token: %v", err)
+	}
+	hash := auth.HashAPIToken(plain, e.apiTokenSalt)
+	if _, err := e.apiTokens.CreateWithProjectScope(context.Background(), 1, name, hash, scopes, projectScope); err != nil {
+		t.Fatalf("create api token: %v", err)
+	}
+	return plain
 }
 
 func mcpPermissions(t *testing.T, app *fiber.App, token string) permissionsOutput {
@@ -331,6 +349,15 @@ func TestMCP_Permissions(t *testing.T) {
 		if !slices.Equal(got.EffectiveScopes, want) {
 			t.Errorf("effectiveScopes: got %v, want %v", got.EffectiveScopes, want)
 		}
+		if got.ProjectScopeMode != model.ProjectScopeAll {
+			t.Errorf("projectScopeMode: got %q, want %q", got.ProjectScopeMode, model.ProjectScopeAll)
+		}
+		if got.ProjectType != nil {
+			t.Errorf("projectType: got %v, want nil", got.ProjectType)
+		}
+		if got.ProjectIDs == nil || len(got.ProjectIDs) != 0 {
+			t.Errorf("projectIds: got %#v, want non-nil empty slice", got.ProjectIDs)
+		}
 		if got.AvailableToolsCount != len(names) {
 			t.Errorf("availableToolsCount: got %d, want %d (tools/list length)", got.AvailableToolsCount, len(names))
 		}
@@ -345,6 +372,73 @@ func TestMCP_Permissions(t *testing.T) {
 		}
 		if strings.Contains(text, "projects:read") {
 			t.Error("permissions response lists a missing scope")
+		}
+	})
+
+	t.Run("project-restricted wildcard api token", func(t *testing.T) {
+		sw := model.ProjectTypeSoftware
+		token := issueScopedAPIToken(t, e, "SoftwareOnly", []string{"*"}, model.ProjectScope{
+			Mode:        model.ProjectScopeProjectType,
+			ProjectType: &sw,
+		})
+		names := mcpToolNames(t, e.app, token)
+		got := mcpPermissions(t, e.app, token)
+
+		if got.AuthMethod != mcpserver.AuthMethodAPIToken {
+			t.Errorf("authMethod: got %q, want %q", got.AuthMethod, mcpserver.AuthMethodAPIToken)
+		}
+		if got.TokenName != "SoftwareOnly" {
+			t.Errorf("tokenName: got %q, want SoftwareOnly", got.TokenName)
+		}
+		if got.FullAccess {
+			t.Error("fullAccess: got true, want false")
+		}
+		if !slices.Equal(got.GrantedScopes, []string{auth.ScopeWildcard}) {
+			t.Errorf("grantedScopes: got %v, want [*]", got.GrantedScopes)
+		}
+		if !slices.Equal(got.EffectiveScopes, auth.ValidScopes) {
+			t.Errorf("effectiveScopes: got %v, want %v", got.EffectiveScopes, auth.ValidScopes)
+		}
+		if got.ProjectScopeMode != model.ProjectScopeProjectType {
+			t.Errorf("projectScopeMode: got %q, want %q", got.ProjectScopeMode, model.ProjectScopeProjectType)
+		}
+		if got.ProjectType == nil || *got.ProjectType != model.ProjectTypeSoftware {
+			t.Errorf("projectType: got %v, want %q", got.ProjectType, model.ProjectTypeSoftware)
+		}
+		if got.ProjectIDs == nil || len(got.ProjectIDs) != 0 {
+			t.Errorf("projectIds: got %#v, want non-nil empty slice", got.ProjectIDs)
+		}
+		if got.AvailableToolsCount != testMCPCatalog(t).Len()+1 {
+			t.Errorf("availableToolsCount: got %d, want %d", got.AvailableToolsCount, testMCPCatalog(t).Len()+1)
+		}
+		if len(names) != got.AvailableToolsCount {
+			t.Errorf("tools/list length: got %d, want %d", len(names), got.AvailableToolsCount)
+		}
+	})
+
+	t.Run("project-id-restricted api token", func(t *testing.T) {
+		c := createTestContext(t, e, "Work")
+		p1 := createTestProject(t, e, c.ID, "Alpha")
+		p2 := createTestProject(t, e, c.ID, "Beta")
+		token := issueScopedAPIToken(t, e, "Projects", []string{"*"}, model.ProjectScope{
+			Mode:       model.ProjectScopeProjects,
+			ProjectIDs: []int64{p2.ID, p1.ID},
+		})
+		got := mcpPermissions(t, e.app, token)
+
+		if got.FullAccess {
+			t.Error("fullAccess: got true, want false")
+		}
+		if got.ProjectScopeMode != model.ProjectScopeProjects {
+			t.Errorf("projectScopeMode: got %q, want %q", got.ProjectScopeMode, model.ProjectScopeProjects)
+		}
+		if got.ProjectType != nil {
+			t.Errorf("projectType: got %v, want nil", got.ProjectType)
+		}
+		wantIDs := []int64{p1.ID, p2.ID}
+		slices.Sort(wantIDs)
+		if !slices.Equal(got.ProjectIDs, wantIDs) {
+			t.Errorf("projectIds: got %v, want %v", got.ProjectIDs, wantIDs)
 		}
 	})
 
@@ -376,6 +470,15 @@ func assertFullAccessPermissions(t *testing.T, got permissionsOutput, method, to
 	}
 	if !slices.Equal(got.EffectiveScopes, auth.ValidScopes) {
 		t.Errorf("effectiveScopes: got %v, want %v", got.EffectiveScopes, auth.ValidScopes)
+	}
+	if got.ProjectScopeMode != model.ProjectScopeAll {
+		t.Errorf("projectScopeMode: got %q, want %q", got.ProjectScopeMode, model.ProjectScopeAll)
+	}
+	if got.ProjectType != nil {
+		t.Errorf("projectType: got %v, want nil", got.ProjectType)
+	}
+	if got.ProjectIDs == nil || len(got.ProjectIDs) != 0 {
+		t.Errorf("projectIds: got %#v, want non-nil empty slice", got.ProjectIDs)
 	}
 	if got.AvailableToolsCount != testMCPCatalog(t).Len()+1 {
 		t.Errorf("availableToolsCount: got %d, want %d", got.AvailableToolsCount, testMCPCatalog(t).Len()+1)

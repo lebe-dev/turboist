@@ -73,6 +73,28 @@ func (r *TaskRelationsRepo) Create(ctx context.Context, sourceID, targetID int64
 	}, nil
 }
 
+// GetPeerID returns the peer task ID of relationID when it touches taskID, or
+// ErrNotFound if no matching relation exists.
+func (r *TaskRelationsRepo) GetPeerID(ctx context.Context, relationID, taskID int64) (int64, error) {
+	const op = "repo.task_relations.GetPeerID"
+	logQuery(ctx, op, relationID, taskID)
+	var sourceID, targetID int64
+	err := r.db.QueryRowContext(ctx,
+		`SELECT source_task_id, target_task_id FROM task_relations
+		 WHERE id = ? AND (source_task_id = ? OR target_task_id = ?)`,
+		relationID, taskID, taskID).Scan(&sourceID, &targetID)
+	if err == sql.ErrNoRows {
+		return 0, logErr(ctx, op, ErrNotFound)
+	}
+	if err != nil {
+		return 0, logErr(ctx, op, fmt.Errorf("select task_relation: %w", err))
+	}
+	if sourceID == taskID {
+		return targetID, nil
+	}
+	return sourceID, nil
+}
+
 // Delete removes a relation, scoped to a task it actually touches so a relation
 // cannot be deleted through an unrelated task's endpoint. Returns ErrNotFound when
 // no such row exists for that task.
@@ -141,15 +163,26 @@ func (r *TaskRelationsRepo) ListForTask(ctx context.Context, taskID int64) ([]mo
 	// column names, so an unaliased `created_at` is ambiguous and SQLite rejects it.
 	const relationCols = `tr.id AS relation_id, tr.source_task_id AS rel_source_id,
 		tr.target_task_id AS rel_target_id, tr.type AS rel_type, tr.created_at AS relation_created_at`
+	outgoingWhere := `tr.source_task_id = ?`
+	incomingWhere := `tr.target_task_id = ?`
+	outgoingArgs := []any{taskID}
+	incomingArgs := []any{taskID}
+	if scopeCond, scopeArgs := taskProjectScopeCond(ctx, "p"); scopeCond != "" {
+		outgoingWhere += ` AND ` + scopeCond
+		incomingWhere += ` AND ` + scopeCond
+		outgoingArgs = append(outgoingArgs, scopeArgs...)
+		incomingArgs = append(incomingArgs, scopeArgs...)
+	}
+	args := append(outgoingArgs, incomingArgs...)
 	q := `SELECT ` + relationCols + `, 'outgoing' AS direction, ` + relationPeerColumns + `
 	      FROM task_relations tr JOIN tasks p ON p.id = tr.target_task_id
-	      WHERE tr.source_task_id = ?
+	      WHERE ` + outgoingWhere + `
 	      UNION ALL
 	      SELECT ` + relationCols + `, 'incoming' AS direction, ` + relationPeerColumns + `
 	      FROM task_relations tr JOIN tasks p ON p.id = tr.source_task_id
-	      WHERE tr.target_task_id = ?
+	      WHERE ` + incomingWhere + `
 	      ORDER BY relation_created_at ASC, relation_id ASC`
-	rows, err := r.db.QueryContext(ctx, q, taskID, taskID)
+	rows, err := r.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, logErr(ctx, op, fmt.Errorf("list task relations: %w", err))
 	}

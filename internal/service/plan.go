@@ -43,9 +43,11 @@ func (s *PlanService) SetPlanState(ctx context.Context, taskID int64, state mode
 	if t.PlanState == state {
 		return t, nil
 	}
+	// Limit checks must count the full workspace regardless of token project scope.
+	limitCtx := model.WithProjectScope(ctx, model.ProjectScope{Mode: model.ProjectScopeAll})
 	switch state {
 	case model.PlanStateWeek:
-		count, err := s.tasks.CountWeek(ctx)
+		count, err := s.tasks.CountWeek(limitCtx)
 		if err != nil {
 			log.ErrorContext(ctx, op+": count week", slog.String("err", err.Error()))
 			return nil, err
@@ -55,7 +57,7 @@ func (s *PlanService) SetPlanState(ctx context.Context, taskID int64, state mode
 			return nil, ErrPlanLimitExceeded
 		}
 	case model.PlanStateBacklog:
-		count, err := s.tasks.CountBacklog(ctx)
+		count, err := s.tasks.CountBacklog(limitCtx)
 		if err != nil {
 			log.ErrorContext(ctx, op+": count backlog", slog.String("err", err.Error()))
 			return nil, err

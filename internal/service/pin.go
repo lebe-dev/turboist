@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/lebe-dev/turboist/internal/logging"
+	"github.com/lebe-dev/turboist/internal/model"
 	"github.com/lebe-dev/turboist/internal/repo"
 )
 
@@ -45,7 +46,8 @@ func (s *PinService) PinProject(ctx context.Context, projectID int64) error {
 		log.ErrorContext(ctx, op+": load settings", slog.String("err", err.Error()))
 		return err
 	}
-	count, err := s.tasks.CountPinnedProjects(ctx)
+	limitCtx := model.WithProjectScope(ctx, model.ProjectScope{Mode: model.ProjectScopeAll})
+	count, err := s.tasks.CountPinnedProjects(limitCtx)
 	if err != nil {
 		log.ErrorContext(ctx, op+": count pinned projects", slog.String("err", err.Error()))
 		return err
@@ -83,7 +85,8 @@ func (s *PinService) PinTask(ctx context.Context, taskID int64) error {
 		log.ErrorContext(ctx, op+": load settings", slog.String("err", err.Error()))
 		return err
 	}
-	count, err := s.tasks.CountPinnedTasks(ctx)
+	limitCtx := model.WithProjectScope(ctx, model.ProjectScope{Mode: model.ProjectScopeAll})
+	count, err := s.tasks.CountPinnedTasks(limitCtx)
 	if err != nil {
 		log.ErrorContext(ctx, op+": count pinned tasks", slog.String("err", err.Error()))
 		return err

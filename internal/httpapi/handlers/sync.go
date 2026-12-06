@@ -59,6 +59,7 @@ func NewSyncHandler(changes *repo.ChangeLogRepo, baseURL string, limits PlanLimi
 // the endpoints it mirrors. JWT sessions bypass scope checks, so the apps are
 // unaffected.
 func (h *SyncHandler) Register(r fiber.Router) {
+	unrestricted := httpapi.RequireUnrestrictedProjectScope()
 	guard := httpapi.RequireAllScopes(
 		auth.ScopeTasksRead,
 		auth.ScopeProjectsRead,
@@ -68,8 +69,8 @@ func (h *SyncHandler) Register(r fiber.Router) {
 		auth.ScopeTemplatesRead,
 		auth.ScopeSettingsRead,
 	)
-	r.Get("/changes", guard, h.changesPage)
-	r.Get("/snapshot", guard, h.snapshot)
+	r.Get("/changes", unrestricted, guard, h.changesPage)
+	r.Get("/snapshot", unrestricted, guard, h.snapshot)
 }
 
 // syncChangeResp is one entity's net change. `id` is always present — it is the

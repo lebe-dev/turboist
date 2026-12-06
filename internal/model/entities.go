@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"strconv"
 	"time"
 )
@@ -193,13 +194,39 @@ func (s *Session) IsActive(now time.Time) bool {
 	return s.RevokedAt == nil && now.Before(s.ExpiresAt)
 }
 
+type ProjectScope struct {
+	Mode        ProjectScopeMode
+	ProjectType *ProjectType
+	ProjectIDs  []int64
+}
+
+// IsRestricted reports whether the scope narrows access beyond all projects.
+func (s ProjectScope) IsRestricted() bool {
+	return s.Mode != "" && s.Mode != ProjectScopeAll
+}
+
+// AllowsProject reports whether a project with the given ID and type is permitted by the scope.
+func (s ProjectScope) AllowsProject(projectID int64, projectType ProjectType) bool {
+	switch s.Mode {
+	case "", ProjectScopeAll:
+		return true
+	case ProjectScopeProjectType:
+		return s.ProjectType != nil && *s.ProjectType == projectType
+	case ProjectScopeProjects:
+		return slices.Contains(s.ProjectIDs, projectID)
+	default:
+		return false
+	}
+}
+
 type APIToken struct {
-	ID        int64
-	UserID    int64
-	Name      string
-	TokenHash string
-	Scopes    []string
-	CreatedAt time.Time
+	ID           int64
+	UserID       int64
+	Name         string
+	TokenHash    string
+	Scopes       []string
+	ProjectScope ProjectScope
+	CreatedAt    time.Time
 }
 
 // IdempotencyRecord is a reserved idempotency key. Status 0 means the request

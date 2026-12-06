@@ -132,6 +132,10 @@ func (r *ProjectRepo) List(ctx context.Context, filter ProjectListFilter, page P
 		conds = append(conds, "status = ?")
 		args = append(args, string(*filter.Status))
 	}
+	if scopeCond, scopeArgs := projectScopeCond(ctx, ""); scopeCond != "" {
+		conds = append(conds, scopeCond)
+		args = append(args, scopeArgs...)
+	}
 	where := ""
 	if len(conds) > 0 {
 		where = " WHERE " + strings.Join(conds, " AND ")
@@ -401,18 +405,25 @@ func (r *ProjectRepo) SetTroikiCategoryIfRoom(ctx context.Context, id int64, cat
 func (r *ProjectRepo) ListByTroikiCategory(ctx context.Context, cat model.TroikiCategory) ([]model.Project, int, error) {
 	const op = "repo.projects.ListByTroikiCategory"
 	logQuery(ctx, op, cat)
+	where := "troiki_category = ? AND status = 'open'"
+	args := []any{string(cat)}
+	if scopeCond, scopeArgs := projectScopeCond(ctx, ""); scopeCond != "" {
+		where += " AND " + scopeCond
+		args = append(args, scopeArgs...)
+	}
+
 	var total int
 	if err := r.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM projects WHERE troiki_category = ? AND status = 'open'`,
-		string(cat)).Scan(&total); err != nil {
+		`SELECT COUNT(*) FROM projects WHERE `+where,
+		args...).Scan(&total); err != nil {
 		return nil, 0, logErr(ctx, op, fmt.Errorf("count troiki projects: %w", err))
 	}
 
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT `+projectColumns+` FROM projects
-		 WHERE troiki_category = ? AND status = 'open'
+		 WHERE `+where+`
 		 ORDER BY is_pinned DESC, pinned_at DESC, created_at DESC`,
-		string(cat))
+		args...)
 	if err != nil {
 		return nil, 0, logErr(ctx, op, fmt.Errorf("list troiki projects: %w", err))
 	}
@@ -446,10 +457,16 @@ func (r *ProjectRepo) ListByTroikiCategory(ctx context.Context, cat model.Troiki
 func (r *ProjectRepo) CountOpenByTroikiCategory(ctx context.Context, cat model.TroikiCategory) (int, error) {
 	const op = "repo.projects.CountOpenByTroikiCategory"
 	logQuery(ctx, op, cat)
+	where := "troiki_category = ? AND status = 'open'"
+	args := []any{string(cat)}
+	if scopeCond, scopeArgs := projectScopeCond(ctx, ""); scopeCond != "" {
+		where += " AND " + scopeCond
+		args = append(args, scopeArgs...)
+	}
 	var n int
 	if err := r.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM projects WHERE troiki_category = ? AND status = 'open'`,
-		string(cat)).Scan(&n); err != nil {
+		`SELECT COUNT(*) FROM projects WHERE `+where,
+		args...).Scan(&n); err != nil {
 		return 0, logErr(ctx, op, err)
 	}
 	return n, nil
@@ -459,21 +476,29 @@ func (r *ProjectRepo) ListByLabel(ctx context.Context, labelID int64, page Page)
 	const op = "repo.projects.ListByLabel"
 	logQuery(ctx, op, labelID, page)
 	page = page.Normalize()
+	where := "pl.label_id = ?"
+	args := []any{labelID}
+	if scopeCond, scopeArgs := projectScopeCond(ctx, "p"); scopeCond != "" {
+		where += " AND " + scopeCond
+		args = append(args, scopeArgs...)
+	}
 	var total int
 	if err := r.db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM projects p
 		 JOIN project_labels pl ON pl.project_id = p.id
-		 WHERE pl.label_id = ?`, labelID).Scan(&total); err != nil {
+		 WHERE `+where, args...).Scan(&total); err != nil {
 		return nil, 0, logErr(ctx, op, fmt.Errorf("count projects by label: %w", err))
 	}
+	listArgs := append([]any{}, args...)
+	listArgs = append(listArgs, page.Limit, page.Offset)
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT p.id, p.context_id, p.title, p.description, p.color, p.status, p.project_type,
 		        p.is_pinned, p.pinned_at, p.is_private, p.today_lock_exempt, p.troiki_category, p.created_at, p.updated_at
 		 FROM projects p
 		 JOIN project_labels pl ON pl.project_id = p.id
-		 WHERE pl.label_id = ?
+		 WHERE `+where+`
 		 ORDER BY p.is_pinned DESC, p.pinned_at DESC, p.created_at DESC
-		 LIMIT ? OFFSET ?`, labelID, page.Limit, page.Offset)
+		 LIMIT ? OFFSET ?`, listArgs...)
 	if err != nil {
 		return nil, 0, logErr(ctx, op, fmt.Errorf("list projects by label: %w", err))
 	}

@@ -529,6 +529,32 @@
 				"copied": "Скопировано",
 				"copyEndpointLabel": "Скопировать адрес",
 				"copyConfigLabel": "Скопировать конфигурацию"
+			},
+			"projectScope": {
+				"title": "Доступ к проектам",
+				"modes": {
+					"all": "Все проекты",
+					"projectType": "По типу проекта",
+					"projects": "Выбранные проекты"
+				},
+				"typeLabel": "Тип проекта",
+				"types": {
+					"generic": "Общие",
+					"software": "Разработка"
+				},
+				"typeRequired": "Выберите тип проекта",
+				"searchPlaceholder": "Поиск проектов…",
+				"noProjects": "Нет доступных проектов",
+				"noMatchingProjects": "Проекты не найдены",
+				"projectsRequired": "Выберите хотя бы один проект",
+				"badges": {
+					"all": "Все проекты",
+					"generic": "Общие проекты",
+					"software": "Проекты разработки",
+					"emptyProjects": "0 проектов (нет доступа)",
+					"unknownProject": "Проект #{id}",
+					"moreProjects": "{names} (+{count})"
+				}
 			}
 		},
 		"backup": {

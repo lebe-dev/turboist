@@ -29,6 +29,7 @@ func MountMCP(app *fiber.App, deps httpapi.Deps, handler *mcpserver.Handler) {
 				TokenID:       httpapi.GetTokenID(c),
 				TokenName:     httpapi.GetTokenName(c),
 				Scopes:        httpapi.GetTokenScopes(c),
+				ProjectScope:  httpapi.GetProjectScope(c),
 				Authorization: c.Get("Authorization"),
 			}, true
 		}),

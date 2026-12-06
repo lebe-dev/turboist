@@ -23,6 +23,7 @@ const (
 // TaskActionHandler handles action endpoints for tasks (complete, move, plan, pin).
 type TaskActionHandler struct {
 	tasks       *repo.TaskRepo
+	projects    *repo.ProjectRepo
 	completeSvc *service.CompleteService
 	planSvc     *service.PlanService
 	pinSvc      *service.PinService
@@ -32,6 +33,7 @@ type TaskActionHandler struct {
 
 func NewTaskActionHandler(
 	tasks *repo.TaskRepo,
+	projects *repo.ProjectRepo,
 	completeSvc *service.CompleteService,
 	planSvc *service.PlanService,
 	pinSvc *service.PinService,
@@ -40,6 +42,7 @@ func NewTaskActionHandler(
 ) *TaskActionHandler {
 	return &TaskActionHandler{
 		tasks:       tasks,
+		projects:    projects,
 		completeSvc: completeSvc,
 		planSvc:     planSvc,
 		pinSvc:      pinSvc,
@@ -72,6 +75,9 @@ func (h *TaskActionHandler) complete(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, opTaskComplete, slog.Int64("task_id", id))
+	if _, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, id); appErr != nil {
+		return appErr
+	}
 	var completedAt *time.Time
 	if len(c.Body()) > 0 {
 		var req CompleteRequest
@@ -120,6 +126,9 @@ func (h *TaskActionHandler) uncomplete(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, "handler.Task.Uncomplete", slog.Int64("task_id", id))
+	if _, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, id); appErr != nil {
+		return appErr
+	}
 	t, err := h.completeSvc.Uncomplete(c.Context(), id)
 	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
@@ -143,6 +152,9 @@ func (h *TaskActionHandler) cancel(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, "handler.Task.Cancel", slog.Int64("task_id", id))
+	if _, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, id); appErr != nil {
+		return appErr
+	}
 	t, err := h.completeSvc.Cancel(c.Context(), id)
 	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
@@ -169,6 +181,9 @@ func (h *TaskActionHandler) move(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, opTaskMove, slog.Int64("task_id", id))
+	if _, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, id); appErr != nil {
+		return appErr
+	}
 	var req MoveRequest
 	if err := c.Bind().JSON(&req); err != nil {
 		logValidation(c, opTaskMove, msgInvalidBody)
@@ -180,6 +195,14 @@ func (h *TaskActionHandler) move(c fiber.Ctx) error {
 		ProjectID: req.ProjectID,
 		SectionID: req.SectionID,
 		ParentID:  req.ParentID,
+	}
+	if appErr := ensureProjectIDAllowed(c, h.projects, target.ProjectID); appErr != nil {
+		return appErr
+	}
+	if target.ParentID != nil {
+		if _, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, *target.ParentID); appErr != nil {
+			return appErr
+		}
 	}
 	t, err := h.moveSvc.Move(c.Context(), id, target)
 	if err != nil {
@@ -210,6 +233,9 @@ func (h *TaskActionHandler) plan(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, opTaskPlan, slog.Int64("task_id", id))
+	if _, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, id); appErr != nil {
+		return appErr
+	}
 	var req PlanRequest
 	if err := c.Bind().JSON(&req); err != nil {
 		logValidation(c, opTaskPlan, msgInvalidBody)
@@ -244,6 +270,9 @@ func (h *TaskActionHandler) pin(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, "handler.Task.Pin", slog.Int64("task_id", id))
+	if _, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, id); appErr != nil {
+		return appErr
+	}
 	if err := h.pinSvc.PinTask(c.Context(), id); err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgTaskNotFound)
@@ -267,6 +296,9 @@ func (h *TaskActionHandler) unpin(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, "handler.Task.Unpin", slog.Int64("task_id", id))
+	if _, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, id); appErr != nil {
+		return appErr
+	}
 	if err := h.pinSvc.UnpinTask(c.Context(), id); err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgTaskNotFound)

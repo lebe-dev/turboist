@@ -4,6 +4,7 @@ export type Priority = 'high' | 'medium' | 'low' | 'no-priority';
 export type TaskStatus = 'open' | 'completed' | 'cancelled';
 export type ProjectStatus = 'open' | 'completed' | 'archived' | 'cancelled';
 export type ProjectType = 'generic' | 'software';
+export type ProjectScopeMode = 'all' | 'project_type' | 'projects';
 export type DayPart = 'none' | 'morning' | 'afternoon' | 'evening';
 // BannerDayPart scopes the Today banner to one day phase; '' means all day.
 export type BannerDayPart = '' | 'morning' | 'afternoon' | 'evening';
@@ -487,6 +488,9 @@ export interface APIToken {
 	id: number;
 	name: string;
 	scopes: string[];
+	projectScopeMode: ProjectScopeMode;
+	projectType: ProjectType | null;
+	projectIds: number[];
 	createdAt: string;
 }
 

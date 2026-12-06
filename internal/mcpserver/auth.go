@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/lebe-dev/turboist/internal/auth"
+	"github.com/lebe-dev/turboist/internal/model"
 )
 
 // Authentication methods carried by AuthInfo.
@@ -26,20 +27,22 @@ type AuthInfo struct {
 	// Scopes are the token scopes as stored. It is empty for JWT callers,
 	// which have full access.
 	Scopes []string
+	// ProjectScope restricts which projects an API token can access.
+	ProjectScope model.ProjectScope
 	// Authorization is the raw Authorization header, forwarded to the API
 	// request the tool dispatches.
 	Authorization string
 }
 
-// FullAccess reports whether the caller may use every tool: a JWT session or
-// an API token holding the wildcard scope.
+// FullAccess reports whether the caller has unrestricted access to every tool
+// and project: a JWT session or an unrestricted API token holding the wildcard scope.
 func (a AuthInfo) FullAccess() bool {
-	return a.Method == AuthMethodJWT || slices.Contains(a.Scopes, auth.ScopeWildcard)
+	return a.Method == AuthMethodJWT || (slices.Contains(a.Scopes, auth.ScopeWildcard) && !a.ProjectScope.IsRestricted())
 }
 
 // HasScope reports whether the caller holds the required scope.
 func (a AuthInfo) HasScope(scope string) bool {
-	return a.FullAccess() || auth.HasScope(a.Scopes, scope)
+	return a.Method == AuthMethodJWT || auth.HasScope(a.Scopes, scope)
 }
 
 type authContextKey struct{}

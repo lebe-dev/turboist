@@ -167,3 +167,19 @@ func (c ClientKind) IsValid() bool {
 	}
 	return false
 }
+
+type ProjectScopeMode string
+
+const (
+	ProjectScopeAll         ProjectScopeMode = "all"
+	ProjectScopeProjectType ProjectScopeMode = "project_type"
+	ProjectScopeProjects    ProjectScopeMode = "projects"
+)
+
+func (m ProjectScopeMode) IsValid() bool {
+	switch m {
+	case ProjectScopeAll, ProjectScopeProjectType, ProjectScopeProjects:
+		return true
+	}
+	return false
+}

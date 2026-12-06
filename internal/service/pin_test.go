@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/lebe-dev/turboist/internal/model"
 	"github.com/lebe-dev/turboist/internal/repo"
 	"github.com/lebe-dev/turboist/internal/service"
 )
@@ -255,5 +256,32 @@ func TestPinService_FailsClosedWithoutSettings(t *testing.T) {
 	}
 	if got, _ := projects.Get(ctx, project.ID); got.IsPinned {
 		t.Error("project pinned despite unreadable caps")
+	}
+}
+
+func TestPinService_EnforcesGlobalCapsUnderRestrictedProjectScope(t *testing.T) {
+	svc, tasks, projects, ctxs := setupPinService(t, 1)
+	ctx := context.Background()
+
+	c, _ := ctxs.Create(ctx, "work", "blue", false)
+	cid := c.ID
+	pGen, _ := projects.Create(ctx, repo.CreateProject{ContextID: cid, Title: "gen", Color: "blue", Type: model.ProjectTypeGeneric})
+	pSw, _ := projects.Create(ctx, repo.CreateProject{ContextID: cid, Title: "sw", Color: "blue", Type: model.ProjectTypeSoftware})
+	tGen, _ := tasks.Create(ctx, repo.CreateTask{Placement: repo.Placement{ContextID: &cid, ProjectID: &pGen.ID}, Title: "tGen"})
+	tSw, _ := tasks.Create(ctx, repo.CreateTask{Placement: repo.Placement{ContextID: &cid, ProjectID: &pSw.ID}, Title: "tSw"})
+
+	if err := svc.PinProject(ctx, pGen.ID); err != nil {
+		t.Fatalf("pin pGen: %v", err)
+	}
+	if err := svc.PinTask(ctx, tGen.ID); err != nil {
+		t.Fatalf("pin tGen: %v", err)
+	}
+
+	scopedCtx := model.WithProjectScope(ctx, model.ProjectScope{Mode: model.ProjectScopeProjects, ProjectIDs: []int64{pSw.ID}})
+	if err := svc.PinProject(scopedCtx, pSw.ID); !errors.Is(err, service.ErrPinLimitExceeded) {
+		t.Errorf("PinProject under restricted scope: got %v, want ErrPinLimitExceeded", err)
+	}
+	if err := svc.PinTask(scopedCtx, tSw.ID); !errors.Is(err, service.ErrPinLimitExceeded) {
+		t.Errorf("PinTask under restricted scope: got %v, want ErrPinLimitExceeded", err)
 	}
 }

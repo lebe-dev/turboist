@@ -80,15 +80,23 @@ func (r *ProjectSectionRepo) ListByProject(ctx context.Context, projectID int64,
 	const op = "repo.project_sections.ListByProject"
 	logQuery(ctx, op, projectID, page)
 	page = page.Normalize()
+	where := "project_id = ?"
+	args := []any{projectID}
+	if scopeCond, scopeArgs := taskProjectScopeCond(ctx, ""); scopeCond != "" {
+		where += " AND " + scopeCond
+		args = append(args, scopeArgs...)
+	}
 	var total int
 	if err := r.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM project_sections WHERE project_id = ?`, projectID).Scan(&total); err != nil {
+		`SELECT COUNT(*) FROM project_sections WHERE `+where, args...).Scan(&total); err != nil {
 		return nil, 0, logErr(ctx, op, fmt.Errorf("count sections: %w", err))
 	}
+	listArgs := append([]any{}, args...)
+	listArgs = append(listArgs, page.Limit, page.Offset)
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT id, project_id, title, position, created_at, updated_at FROM project_sections
-		 WHERE project_id = ? ORDER BY position ASC, id ASC LIMIT ? OFFSET ?`,
-		projectID, page.Limit, page.Offset)
+		 WHERE `+where+` ORDER BY position ASC, id ASC LIMIT ? OFFSET ?`,
+		listArgs...)
 	if err != nil {
 		return nil, 0, logErr(ctx, op, fmt.Errorf("list sections: %w", err))
 	}

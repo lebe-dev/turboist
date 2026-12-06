@@ -529,6 +529,32 @@
 				"copied": "Copied",
 				"copyEndpointLabel": "Copy endpoint URL",
 				"copyConfigLabel": "Copy client configuration"
+			},
+			"projectScope": {
+				"title": "Project access",
+				"modes": {
+					"all": "All projects",
+					"projectType": "By project type",
+					"projects": "Specific projects"
+				},
+				"typeLabel": "Project type",
+				"types": {
+					"generic": "Generic",
+					"software": "Software"
+				},
+				"typeRequired": "Select a project type",
+				"searchPlaceholder": "Search projects…",
+				"noProjects": "No projects available",
+				"noMatchingProjects": "No matching projects",
+				"projectsRequired": "Select at least one project",
+				"badges": {
+					"all": "All projects",
+					"generic": "Generic projects",
+					"software": "Software projects",
+					"emptyProjects": "0 projects (no access)",
+					"unknownProject": "Project #{id}",
+					"moreProjects": "{names} (+{count})"
+				}
 			}
 		},
 		"backup": {

@@ -81,7 +81,13 @@ func (r *LabelRepo) UsageStats(ctx context.Context, ranges []LabelUsageRange, to
 
 	sb.WriteString(`
 	  FROM labels l
-	  LEFT JOIN task_labels tl ON tl.label_id = l.id
+	  LEFT JOIN task_labels tl ON tl.label_id = l.id`)
+	if scopeCond, scopeArgs := taskProjectScopeCond(ctx, "t2"); scopeCond != "" {
+		sb.WriteString(`
+	   AND tl.task_id IN (SELECT t2.id FROM tasks t2 WHERE ` + scopeCond + `)`)
+		args = append(args, scopeArgs...)
+	}
+	sb.WriteString(`
 	  LEFT JOIN tasks t ON t.id = tl.task_id
 	 GROUP BY l.id
 	 ORDER BY l.name ASC

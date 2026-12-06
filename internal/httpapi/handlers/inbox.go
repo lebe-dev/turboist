@@ -28,8 +28,9 @@ func NewInboxHandler(tasks *repo.TaskRepo, taskSvc *service.TaskService, cfg *co
 
 // Register wires inbox routes onto r.
 func (h *InboxHandler) Register(r fiber.Router) {
-	r.Get("/", httpapi.RequireScope("tasks:read"), h.get)
-	r.Post("/tasks", httpapi.RequireScope("tasks:write"), h.createTask)
+	unrestricted := httpapi.RequireUnrestrictedProjectScope()
+	r.Get("/", unrestricted, httpapi.RequireScope("tasks:read"), h.get)
+	r.Post("/tasks", unrestricted, httpapi.RequireScope("tasks:write"), h.createTask)
 }
 
 type inboxResponse struct {

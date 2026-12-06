@@ -32,12 +32,15 @@ const (
 // re-dispatch the `tasks` scope for this client's own mutation). The one read is
 // blocker-check, a dry run of `add` asked once per drag gesture.
 type TaskRelationHandler struct {
+	tasks       *repo.TaskRepo
+	projects    *repo.ProjectRepo
+	relations   *repo.TaskRelationsRepo
 	relationSvc *service.RelationService
 	baseURL     string
 }
 
-func NewTaskRelationHandler(relationSvc *service.RelationService, baseURL string) *TaskRelationHandler {
-	return &TaskRelationHandler{relationSvc: relationSvc, baseURL: baseURL}
+func NewTaskRelationHandler(tasks *repo.TaskRepo, projects *repo.ProjectRepo, relations *repo.TaskRelationsRepo, relationSvc *service.RelationService, baseURL string) *TaskRelationHandler {
+	return &TaskRelationHandler{tasks: tasks, projects: projects, relations: relations, relationSvc: relationSvc, baseURL: baseURL}
 }
 
 func (h *TaskRelationHandler) Register(r fiber.Router) {
@@ -59,6 +62,23 @@ func (h *TaskRelationHandler) blockerCheck(c fiber.Ctx) error {
 	if err != nil {
 		logValidation(c, opTaskRelationCheck, err.Error(), slog.String("raw", c.Query("candidates")))
 		return httpapi.ErrValidation(err.Error())
+	}
+	if _, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, id); appErr != nil {
+		return appErr
+	}
+	if httpapi.GetProjectScope(c).IsRestricted() {
+		for _, cid := range candidates {
+			t, err := h.tasks.Get(c.Context(), cid)
+			if err != nil {
+				if errors.Is(err, repo.ErrNotFound) {
+					continue
+				}
+				return httpapi.ErrInternal(msgGetTask).WithCause(err)
+			}
+			if appErr := ensureTaskAllowed(c, h.projects, t); appErr != nil {
+				return appErr
+			}
+		}
 	}
 
 	refused, err := h.relationSvc.CheckBlockers(c.Context(), id, candidates)
@@ -130,6 +150,13 @@ func (h *TaskRelationHandler) add(c fiber.Ctx) error {
 		return httpapi.ErrValidation("direction must be outgoing or incoming")
 	}
 
+	if _, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, id); appErr != nil {
+		return appErr
+	}
+	if _, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, req.TargetTaskID); appErr != nil {
+		return appErr
+	}
+
 	t, err := h.relationSvc.Add(c.Context(), id, req.TargetTaskID, relType, direction)
 	if err != nil {
 		return h.mapErr(err, opTaskRelationAdd)
@@ -151,6 +178,21 @@ func (h *TaskRelationHandler) remove(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, opTaskRelationRemove, slog.Int64("task_id", id), slog.Int64("relation_id", relationID))
+	if _, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, id); appErr != nil {
+		return appErr
+	}
+	if httpapi.GetProjectScope(c).IsRestricted() {
+		peerID, err := h.relations.GetPeerID(c.Context(), relationID, id)
+		if err != nil {
+			if errors.Is(err, repo.ErrNotFound) {
+				return httpapi.ErrNotFound(msgRelationNotFound)
+			}
+			return httpapi.ErrInternal(opTaskRelationRemove).WithCause(err)
+		}
+		if _, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, peerID); appErr != nil {
+			return appErr
+		}
+	}
 
 	t, err := h.relationSvc.Remove(c.Context(), id, relationID)
 	if err != nil {

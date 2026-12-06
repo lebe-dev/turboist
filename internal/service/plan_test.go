@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -545,5 +546,41 @@ func TestPlanService_WeekCascadeDoesNotConsumeWeeklyLimit(t *testing.T) {
 	// The second hand-planned task must still fit under the limit of 2.
 	if _, err := svc.SetPlanState(ctx, other.ID, model.PlanStateWeek); err != nil {
 		t.Fatalf("set week on second root task: %v", err)
+	}
+}
+
+func TestPlanService_EnforcesGlobalLimitsUnderRestrictedProjectScope(t *testing.T) {
+	d := setupTestDB(t)
+	tlabels := repo.NewTaskLabelsRepo(d)
+	tasks := repo.NewTaskRepo(d, tlabels, repo.NewTaskRelationsRepo(d))
+	projects := repo.NewProjectRepo(d, repo.NewProjectLabelsRepo(d))
+	ctxs := repo.NewContextRepo(d)
+	svc := service.NewPlanService(tasks, ctxs, 1, 1)
+	ctx := context.Background()
+
+	c, _ := ctxs.Create(ctx, "Work", "blue", false)
+	cid := c.ID
+	pGen, _ := projects.Create(ctx, repo.CreateProject{ContextID: cid, Title: "Gen", Color: "blue", Type: model.ProjectTypeGeneric})
+	pSw, _ := projects.Create(ctx, repo.CreateProject{ContextID: cid, Title: "Sw", Color: "blue", Type: model.ProjectTypeSoftware})
+
+	genWeek, _ := tasks.Create(ctx, repo.CreateTask{Placement: repo.Placement{ContextID: &cid, ProjectID: &pGen.ID}, Title: "Gen Week"})
+	genBacklog, _ := tasks.Create(ctx, repo.CreateTask{Placement: repo.Placement{ContextID: &cid, ProjectID: &pGen.ID}, Title: "Gen Backlog"})
+	swTask, _ := tasks.Create(ctx, repo.CreateTask{Placement: repo.Placement{ContextID: &cid, ProjectID: &pSw.ID}, Title: "Sw Task"})
+
+	if _, err := svc.SetPlanState(ctx, genWeek.ID, model.PlanStateWeek); err != nil {
+		t.Fatalf("plan gen week: %v", err)
+	}
+	if _, err := svc.SetPlanState(ctx, genBacklog.ID, model.PlanStateBacklog); err != nil {
+		t.Fatalf("plan gen backlog: %v", err)
+	}
+
+	swType := model.ProjectTypeSoftware
+	scopedCtx := model.WithProjectScope(ctx, model.ProjectScope{Mode: model.ProjectScopeProjectType, ProjectType: &swType})
+
+	if _, err := svc.SetPlanState(scopedCtx, swTask.ID, model.PlanStateWeek); !errors.Is(err, service.ErrPlanLimitExceeded) {
+		t.Errorf("SetPlanState(week) under restricted scope: got %v, want ErrPlanLimitExceeded", err)
+	}
+	if _, err := svc.SetPlanState(scopedCtx, swTask.ID, model.PlanStateBacklog); !errors.Is(err, service.ErrPlanLimitExceeded) {
+		t.Errorf("SetPlanState(backlog) under restricted scope: got %v, want ErrPlanLimitExceeded", err)
 	}
 }

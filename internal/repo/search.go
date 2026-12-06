@@ -61,16 +61,25 @@ func (r *SearchRepo) SearchTasks(ctx context.Context, q string, page Page) ([]mo
 	page = page.Normalize()
 	like := searchPattern(q)
 
+	where := taskSearchWhere
+	whereArgs := []any{like, like, like}
+	if scopeCond, scopeArgs := taskProjectScopeCond(ctx, "t"); scopeCond != "" {
+		where += " AND " + scopeCond
+		whereArgs = append(whereArgs, scopeArgs...)
+	}
+
 	var total int
 	if err := r.tasks.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM tasks t WHERE `+taskSearchWhere, like, like, like).Scan(&total); err != nil {
+		`SELECT COUNT(*) FROM tasks t WHERE `+where, whereArgs...).Scan(&total); err != nil {
 		return nil, 0, logErr(ctx, op, fmt.Errorf("count search tasks: %w", err))
 	}
+	listArgs := append([]any{}, whereArgs...)
+	listArgs = append(listArgs, like, like, page.Limit, page.Offset)
 	rows, err := r.tasks.db.QueryContext(ctx,
 		`SELECT `+taskColumns+
-			` FROM tasks t WHERE `+taskSearchWhere+`
+			` FROM tasks t WHERE `+where+`
 			  ORDER BY `+taskSearchRank+`, `+taskOrderBy+` LIMIT ? OFFSET ?`,
-		like, like, like, like, like, page.Limit, page.Offset)
+		listArgs...)
 	if err != nil {
 		return nil, 0, logErr(ctx, op, fmt.Errorf("search tasks: %w", err))
 	}
@@ -111,16 +120,25 @@ func (r *SearchRepo) SearchProjects(ctx context.Context, q string, page Page) ([
 	page = page.Normalize()
 	like := searchPattern(q)
 
+	where := projectSearchWhere
+	whereArgs := []any{like, like, like}
+	if scopeCond, scopeArgs := projectScopeCond(ctx, "p"); scopeCond != "" {
+		where += " AND " + scopeCond
+		whereArgs = append(whereArgs, scopeArgs...)
+	}
+
 	var total int
 	if err := r.projects.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM projects p WHERE `+projectSearchWhere, like, like, like).Scan(&total); err != nil {
+		`SELECT COUNT(*) FROM projects p WHERE `+where, whereArgs...).Scan(&total); err != nil {
 		return nil, 0, logErr(ctx, op, fmt.Errorf("count search projects: %w", err))
 	}
+	listArgs := append([]any{}, whereArgs...)
+	listArgs = append(listArgs, like, like, page.Limit, page.Offset)
 	rows, err := r.projects.db.QueryContext(ctx,
 		`SELECT `+projectColumns+` FROM projects p
-		 WHERE `+projectSearchWhere+`
+		 WHERE `+where+`
 		 ORDER BY `+projectSearchRank+`, p.is_pinned DESC, p.pinned_at DESC, p.created_at DESC LIMIT ? OFFSET ?`,
-		like, like, like, like, like, page.Limit, page.Offset)
+		listArgs...)
 	if err != nil {
 		return nil, 0, logErr(ctx, op, fmt.Errorf("search projects: %w", err))
 	}
