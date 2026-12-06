@@ -399,6 +399,26 @@ func TestGetAuthMethod_Empty(t *testing.T) {
 	}
 }
 
+func TestGetTokenMetadata_NoMiddleware(t *testing.T) {
+	app := fiber.New()
+	var gotID int64
+	var gotName string
+	app.Get("/", func(c fiber.Ctx) error {
+		gotID = httpapi.GetTokenID(c)
+		gotName = httpapi.GetTokenName(c)
+		return c.SendStatus(fiber.StatusOK)
+	})
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	resp := doRequest(t, app, req)
+	defer func() { _ = resp.Body.Close() }()
+	if gotID != 0 {
+		t.Errorf("GetTokenID without auth: got %d, want 0", gotID)
+	}
+	if gotName != "" {
+		t.Errorf("GetTokenName without auth: got %q, want \"\"", gotName)
+	}
+}
+
 func TestGetAuthMethod_AfterJWTAuth(t *testing.T) {
 	issuer := auth.NewJWTIssuer(testSecret)
 	tok, _, err := issuer.Issue(42, 1)
@@ -524,7 +544,8 @@ func TestAPIAuthMiddleware_AcceptsAPIToken(t *testing.T) {
 		t.Fatalf("gen token: %v", err)
 	}
 	hash := auth.HashAPIToken(rawToken, salt)
-	if _, err := apiTokens.Create(context.Background(), 1, "test", hash, []string{"*"}); err != nil {
+	created, err := apiTokens.Create(context.Background(), 1, "test", hash, []string{"*"})
+	if err != nil {
 		t.Fatalf("create api token: %v", err)
 	}
 
@@ -534,9 +555,13 @@ func TestAPIAuthMiddleware_AcceptsAPIToken(t *testing.T) {
 	app.Use(httpapi.APIAuthMiddleware(issuer, apiTokens, salt))
 	var gotMethod string
 	var gotUserID int64
+	var gotTokenID int64
+	var gotTokenName string
 	app.Get("/p", func(c fiber.Ctx) error {
 		gotMethod = httpapi.GetAuthMethod(c)
 		gotUserID = httpapi.GetUserID(c)
+		gotTokenID = httpapi.GetTokenID(c)
+		gotTokenName = httpapi.GetTokenName(c)
 		return c.SendStatus(fiber.StatusOK)
 	})
 
@@ -552,6 +577,45 @@ func TestAPIAuthMiddleware_AcceptsAPIToken(t *testing.T) {
 	}
 	if gotUserID != 1 {
 		t.Errorf("user id: got %d, want 1", gotUserID)
+	}
+	if gotTokenID != created.ID {
+		t.Errorf("token id: got %d, want %d", gotTokenID, created.ID)
+	}
+	if gotTokenName != "test" {
+		t.Errorf("token name: got %q, want %q", gotTokenName, "test")
+	}
+}
+
+func TestAPIAuthMiddleware_JWTLeavesTokenMetadataUnset(t *testing.T) {
+	issuer := auth.NewJWTIssuer(testSecret)
+	tok, _, err := issuer.Issue(5, 1)
+	if err != nil {
+		t.Fatalf("issue token: %v", err)
+	}
+
+	var gotTokenID int64
+	var gotTokenName string
+	app := fiber.New()
+	app.Use(httpapi.RequestIDMiddleware(slog.New(slog.NewTextHandler(io.Discard, nil))))
+	app.Use(httpapi.APIAuthMiddleware(issuer, nil, nil))
+	app.Get("/p", func(c fiber.Ctx) error {
+		gotTokenID = httpapi.GetTokenID(c)
+		gotTokenName = httpapi.GetTokenName(c)
+		return c.SendStatus(fiber.StatusOK)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/p", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp := doRequest(t, app, req)
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", resp.StatusCode)
+	}
+	if gotTokenID != 0 {
+		t.Errorf("token id: got %d, want 0", gotTokenID)
+	}
+	if gotTokenName != "" {
+		t.Errorf("token name: got %q, want \"\"", gotTokenName)
 	}
 }
 
