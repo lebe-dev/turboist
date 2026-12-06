@@ -6,6 +6,7 @@
 !/LICENSE.md
 !/ToS.md
 !/privacy-policy.md
+!/openspec/**/*.md
 /tasks
 /turboist
 /.env
