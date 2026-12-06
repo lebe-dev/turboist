@@ -65,7 +65,7 @@ type MetaHandler struct {
 // inboxProcessing reports whether the LLM Inbox processor can call a model;
 // the Inbox page shows its "sort now" button only then.
 // mcpEnabled reports whether the MCP endpoint is mounted (MCP_ENABLED=true);
-// the frontend hides its MCP settings UI when it is not.
+// the settings page shows the corresponding enabled or disabled state.
 func NewMetaHandler(
 	cfg *config.Config,
 	totpAvailable bool,
