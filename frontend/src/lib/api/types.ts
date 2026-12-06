@@ -554,7 +554,7 @@ export interface ConfigResponse {
 		evening: { start: number; end: number };
 	};
 	totpAvailable: boolean;
-	// Whether the MCP server at /mcp is enabled on this instance.
+	// Whether the MCP server at /api/mcp is enabled on this instance.
 	mcpEnabled: boolean;
 	contexts: Context[];
 	projects: Project[];

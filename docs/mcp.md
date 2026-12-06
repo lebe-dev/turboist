@@ -1,7 +1,7 @@
 # MCP
 
 Turboist can expose its API as tools for Model Context Protocol (MCP) clients.
-The endpoint is opt-in and served at `POST {BASE_URL}/mcp` over the Streamable
+The endpoint is opt-in and served at `POST {BASE_URL}/api/mcp` over the Streamable
 HTTP transport.
 
 ## Enable the endpoint
@@ -15,7 +15,7 @@ MCP_ENABLED=true
 
 When enabled, `GET /api/config` reports `"mcpEnabled": true` and
 **Settings -> API** shows the MCP server as enabled. Without the variable, or
-with `MCP_ENABLED=false`, `/mcp` is not routed. Any other value is a startup
+with `MCP_ENABLED=false`, `/api/mcp` is not routed. Any other value is a startup
 error.
 
 The endpoint lives at the server root, not under `/api/v1`, so the standard
@@ -32,14 +32,14 @@ API token for a long-lived client.
 
 ## Connect a client
 
-Use the instance URL plus `/mcp`:
+Use the instance URL plus `/api/mcp`:
 
 ```json
 {
   "mcpServers": {
     "turboist": {
       "type": "http",
-      "url": "https://todo.example.com/mcp",
+      "url": "https://todo.example.com/api/mcp",
       "headers": {
         "Authorization": "Bearer <YOUR_API_TOKEN>"
       }
@@ -69,7 +69,7 @@ To check the connection with curl:
 BASE="https://todo.example.com"
 TOKEN="your-api-token"
 
-curl -sS "$BASE/mcp" \
+curl -sS "$BASE/api/mcp" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \

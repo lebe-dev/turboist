@@ -27,7 +27,7 @@
 	}
 
 	const origin = $derived(resolveOrigin());
-	const endpoint = $derived(`${origin}/mcp`);
+	const endpoint = $derived(`${origin}/api/mcp`);
 
 	const configSnippet = $derived(
 		JSON.stringify(
@@ -120,7 +120,7 @@
 		<p class="text-xs text-muted-foreground">{$t('settings.api.mcp.authDescription')}</p>
 		<div class="flex flex-wrap gap-2 text-[11px]">
 			<code class="rounded-md border border-border bg-muted/40 px-1.5 py-0.5 font-mono">
-				POST /mcp
+				POST /api/mcp
 			</code>
 			<code class="rounded-md border border-border bg-muted/40 px-1.5 py-0.5 font-mono">
 				Authorization: Bearer &lt;API token&gt;

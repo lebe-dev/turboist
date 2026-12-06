@@ -146,8 +146,8 @@ Some endpoints reject API tokens with `401` regardless of scopes, including `*`:
 
 ## Model Context Protocol (MCP)
 
-The same operations are exposed to MCP clients at `POST {BASE_URL}/mcp` when the
-server runs with `MCP_ENABLED=true`; otherwise `/mcp` is not routed. The
+The same operations are exposed to MCP clients at `POST {BASE_URL}/api/mcp` when the
+server runs with `MCP_ENABLED=true`; otherwise `/api/mcp` is not routed. The
 transport is Streamable HTTP, stateless and JSON-only: every request is one
 JSON-RPC 2.0 message, there is no `Mcp-Session-Id`, and every call stands
 alone, so a client that only sends direct requests does not need the
@@ -166,7 +166,7 @@ Required headers:
 BASE="http://localhost:8080"
 TOKEN="your-api-token-or-jwt"
 
-curl -sS "$BASE/mcp" \
+curl -sS "$BASE/api/mcp" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
@@ -197,7 +197,7 @@ curl -sS "$BASE/mcp" \
 `tools/list` returns the tools the credential may use:
 
 ```sh
-curl -sS "$BASE/mcp" \
+curl -sS "$BASE/api/mcp" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
@@ -234,7 +234,7 @@ curl -sS "$BASE/mcp" \
 parameters, query parameters and body fields all sit at the same level:
 
 ```sh
-curl -sS "$BASE/mcp" \
+curl -sS "$BASE/api/mcp" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
@@ -413,7 +413,7 @@ without the `W/` prefix matches too.
 
 Responses are compressed (`br`, `zstd`, `gzip` or `deflate`, by the request's
 `Accept-Encoding`). The SSE stream `GET /api/v1/events` and the MCP endpoint
-`POST /mcp` are never compressed, so their responses are not held in a
+`POST /api/mcp` are never compressed, so their responses are not held in a
 compressor's buffer.
 
 ---

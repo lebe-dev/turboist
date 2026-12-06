@@ -40,7 +40,7 @@ type Handlers struct {
 	Passkeys        *PasskeysHandler
 	Backup          *BackupHandler
 	// MCP is optional. When set, the stateless MCP endpoint is mounted at
-	// /mcp with the same setup check and authentication as the API.
+	// /api/mcp with the same setup check and authentication as the API.
 	MCP *mcpserver.Handler
 }
 

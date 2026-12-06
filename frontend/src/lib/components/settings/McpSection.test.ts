@@ -13,7 +13,7 @@ import { configStore } from '$lib/stores/config.svelte';
 import McpSection from './McpSection.svelte';
 
 const INSTANCE = 'https://todo.example.com';
-const ENDPOINT = `${INSTANCE}/mcp`;
+const ENDPOINT = `${INSTANCE}/api/mcp`;
 
 function setConfig(mcpEnabled: boolean): void {
 	configStore.value = { mcpEnabled } as unknown as ConfigResponse;

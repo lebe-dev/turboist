@@ -15,7 +15,7 @@ func MountMCP(app *fiber.App, deps httpapi.Deps, handler *mcpserver.Handler) {
 	if handler == nil {
 		return
 	}
-	app.All("/mcp",
+	app.All("/api/mcp",
 		httpapi.SetupCheckMiddleware(deps.UserRepo),
 		httpapi.APIAuthMiddleware(deps.JWTIssuer, deps.APITokenRepo, deps.APITokenSalt),
 		handler.FiberHandler(func(c fiber.Ctx) (mcpserver.AuthInfo, bool) {

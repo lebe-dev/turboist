@@ -53,14 +53,14 @@ func (r mcpToolResult) text(t *testing.T) string {
 	return r.Content[0].Text
 }
 
-// mcpPost sends one JSON-RPC message to /mcp.
+// mcpPost sends one JSON-RPC message to /api/mcp.
 func mcpPost(t *testing.T, app *fiber.App, token string, payload any) (*http.Response, []byte) {
 	t.Helper()
 	body, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatalf("marshal rpc request: %v", err)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", mcpAccept)
 	if token != "" {
@@ -166,7 +166,7 @@ func errorCode(t *testing.T, text string) string {
 	return envelope.Error.Code
 }
 
-// setupUnconfiguredMCPApp mounts /mcp on an instance that has no admin user.
+// setupUnconfiguredMCPApp mounts /api/mcp on an instance that has no admin user.
 func setupUnconfiguredMCPApp(t *testing.T) *fiber.App {
 	t.Helper()
 	d, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
@@ -472,8 +472,29 @@ func TestMCP_NilHandlerRegistersNoRoute(t *testing.T) {
 	app := httpapi.NewApp(httpapi.Deps{})
 	handlers.MountMCP(app, httpapi.Deps{}, nil)
 	for _, route := range app.GetRoutes(true) {
-		if route.Path == "/mcp" {
+		if route.Path == "/api/mcp" {
 			t.Fatalf("route %s %s registered with a nil handler", route.Method, route.Path)
 		}
+	}
+}
+
+func TestMCP_OldPathNotMounted(t *testing.T) {
+	e := setupAPIEnv(t)
+	body, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "initialize",
+	})
+	if err != nil {
+		t.Fatalf("marshal rpc request: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", mcpAccept)
+	req.Header.Set("Authorization", "Bearer "+e.token(t))
+
+	resp, respBody := doReq(t, e.app, req)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("POST /mcp status: got %d, want 404; body: %s", resp.StatusCode, respBody)
 	}
 }

@@ -142,7 +142,7 @@ func NewApp(deps Deps) *fiber.App {
 // Paths that bypass the compressor; see skipCompression.
 const (
 	eventStreamPath = "/api/v1/events"
-	mcpPath         = "/mcp"
+	mcpPath         = "/api/mcp"
 )
 
 // skipCompression keeps streaming endpoints out of the compressor: compression
