@@ -2,8 +2,8 @@
 
 ## 1. Backend Routing and Compression Bypass
 
-- [ ] 1.1 Change the route path in `MountMCP` (`internal/httpapi/handlers/mcp.go`) and the `Handlers.MCP` comment (`internal/httpapi/handlers/mount.go`) from `/mcp` to `/api/mcp`, and update `internal/httpapi/handlers/mcp_test.go` (including a check that `/mcp` is not mounted as MCP) and `internal/mcpserver/auth_test.go`; verify with `go test ./internal/httpapi/handlers/... ./internal/mcpserver/...`
-- [ ] 1.2 Change `mcpPath` in `internal/httpapi/server.go` from `/mcp` to `/api/mcp` and update `internal/httpapi/compress_test.go` to test `/api/mcp` compression bypass; verify with `go test ./internal/httpapi/...`
+- [x] 1.1 Change the route path in `MountMCP` (`internal/httpapi/handlers/mcp.go`) and the `Handlers.MCP` comment (`internal/httpapi/handlers/mount.go`) from `/mcp` to `/api/mcp`, and update `internal/httpapi/handlers/mcp_test.go` (including a check that `/mcp` is not mounted as MCP) and `internal/mcpserver/auth_test.go`; verify with `go test ./internal/httpapi/handlers/... ./internal/mcpserver/...`
+- [x] 1.2 Change `mcpPath` in `internal/httpapi/server.go` from `/mcp` to `/api/mcp` and update `internal/httpapi/compress_test.go` to test `/api/mcp` compression bypass; verify with `go test ./internal/httpapi/...`
 
 ## 2. Configuration and Documentation
 
@@ -12,4 +12,4 @@
 
 ## 3. Verification
 
-- [ ] 3.1 Run `just test-backend` and `just lint-backend` and verify all backend tests and linters pass
+- [x] 3.1 Run `just test-backend` and `just lint-backend` and verify all backend tests and linters pass
