@@ -33,6 +33,7 @@ The server runs migrations on every start. The schema is created on first boot: 
 |---|---|---|---|
 | System | `GET /healthz`, `GET /version`, `GET /api/config` | none | Liveness, build info, public runtime configuration for the SPA |
 | OpenAPI | `GET /api/v1/openapi.json` | API token or JWT | The generated OpenAPI 3.1 document |
+| MCP | `POST /mcp` | API token or JWT | Opt-in MCP tool catalog over Streamable HTTP (see [MCP](../mcp.md)) |
 | Auth | `POST /auth/setup`, `/auth/login`, `/auth/login/otp`, `/auth/passkey/login/{begin,finish}`, `/auth/refresh` | none | Setup, sign-in, TOTP second step, passkey sign-in, token rotation |
 | Session | `POST /auth/logout`, `/auth/logout-all`, `/auth/logout-others`, `GET /auth/me`, `/auth/totp/*` | JWT | Session lifecycle, current user, TOTP enrollment |
 | Account | `/api/v1/sessions`, `/api/v1/api-tokens`, `/api/v1/passkeys`, `/api/v1/backup`, `/api/v1/restore` | JWT | Device sessions, long-lived API tokens, passkeys, export and restore |

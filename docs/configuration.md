@@ -35,7 +35,7 @@ Load from `.env` if present (copy `.env.example` to get started):
 | `INBOX_PROCESSING_TIMEOUT` | - | Timeout of a single model request, Go duration. Default `60s`. |
 | `LINK_TITLES_RENDERER_URL` | - | Optional "URL → Markdown" service asked for a page title when the page itself has none (see [Link titles](link-titles.md)). The link is appended, or substituted for `{url}`. Example: `https://markdown.new/`. Empty disables the fallback. The feature itself is switched on in Settings. |
 | `LINK_TITLES_RENDERER_TIMEOUT` | - | Timeout of one renderer request, Go duration. Default `30s`. |
-| `MCP_ENABLED` | - | `true` mounts `/mcp` and exposes the API surface reachable with the caller's API token as MCP tools. Default `false`, which leaves `/mcp` unrouted. A value that is not a boolean is a startup error. |
+| `MCP_ENABLED` | - | `true` mounts `/mcp` and exposes the API operations as MCP tools filtered by the caller's token scopes. Default `false`, which leaves `/mcp` unrouted. A value that is not a boolean is a startup error. See [MCP](mcp.md). |
 
 Google Calendar OAuth credentials are not configured through environment variables. The client id and secret are entered per user in **Settings → Calendars** and stored encrypted in the database with a key derived from `JWT_SECRET`; the redirect URI is `<BASE_URL>/api/v1/calendars/google/callback`.
 
