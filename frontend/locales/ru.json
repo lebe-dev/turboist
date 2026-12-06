@@ -511,6 +511,24 @@
 				"read": "чтение",
 				"write": "запись",
 				"emptyError": "Выберите хотя бы одно право"
+			},
+			"mcp": {
+				"heading": "MCP-сервер",
+				"description": "Подключайте MCP-клиенты к Turboist по протоколу Model Context Protocol.",
+				"statusEnabled": "Включён",
+				"statusDisabled": "Отключён",
+				"disabledHint": "MCP-сервер выключен. Укажите MCP_ENABLED=true в окружении сервера и перезапустите его.",
+				"endpointLabel": "Адрес",
+				"endpointHint": "Адрес Streamable HTTP в корне сервера. Клиенты отправляют сюда POST-запросы с телом JSON-RPC 2.0.",
+				"authLabel": "Аутентификация",
+				"authDescription": "Запросы отправляются методом POST с заголовком Authorization: Bearer.",
+				"authTokensHint": "Создайте токен в разделе API-токенов выше. Токен с полным доступом подходит для всех инструментов, а токен с правами открывает только выданные разрешения.",
+				"configLabel": "Конфигурация клиента",
+				"configDescription": "Пример конфигурации для MCP-клиента с поддержкой Streamable HTTP.",
+				"copy": "Скопировать",
+				"copied": "Скопировано",
+				"copyEndpointLabel": "Скопировать адрес",
+				"copyConfigLabel": "Скопировать конфигурацию"
 			}
 		},
 		"backup": {
