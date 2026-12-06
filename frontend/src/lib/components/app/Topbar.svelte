@@ -302,9 +302,10 @@
 		{/if}
 		{#if onBugAdd}
 			<Button
+				variant="ghost"
 				size="icon-sm"
 				onclick={() => onBugAdd?.()}
-				class="hidden md:inline-flex"
+				class="hidden text-muted-foreground hover:text-foreground md:inline-flex"
 				aria-label={$t('project.createBugAriaLabel')}
 				title={$t('project.createBugAriaLabel')}
 			>
