@@ -140,6 +140,14 @@ class ThemeColorsTest {
     }
 
     @Test
+    fun `the bug control is a cherry red of its own`() {
+        // Filing a bug is not one more ordinary capture, so its control is kept
+        // off the accent: a deeper cherry in daylight, a step lighter at night.
+        assertEquals(0xFFBE123CuL.toLong(), TurboistLightAccents.bugButton.toLongArgb())
+        assertEquals(0xFFE11D48uL.toLong(), TurboistDarkAccents.bugButton.toLongArgb())
+    }
+
+    @Test
     fun `the queued-write badge is a tint of the page, not a second surface`() {
         listOf(TurboistLightAccents, TurboistDarkAccents).forEach { accents ->
             assertTrue(

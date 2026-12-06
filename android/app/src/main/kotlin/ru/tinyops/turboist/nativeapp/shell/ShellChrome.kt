@@ -25,6 +25,13 @@ class ShellChrome {
      * no list to pick from. The shell shows a button for it in the top bar.
      */
     var beginSelection: (() -> Unit)? by mutableStateOf(null)
+
+    /**
+     * Opens capture already tagged as a bug, or `null` when the bug shortcut is
+     * not being offered. The shell draws it in the Today bar rather than in the
+     * capture button's corner.
+     */
+    var todayBug: (() -> Unit)? by mutableStateOf(null)
 }
 
 /** The shell's chrome, or `null` when a screen is composed without a shell around it. */

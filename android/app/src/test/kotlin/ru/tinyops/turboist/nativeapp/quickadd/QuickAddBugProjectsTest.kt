@@ -166,4 +166,22 @@ class QuickAddBugProjectsTest {
             assertTrue(presenter.state.value.otherProjects.isEmpty())
             assertTrue(presenter.state.value.recentProjects.isEmpty())
         }
+
+    @Test
+    fun `opening for a bug files it into the Turboist project`() =
+        runTest {
+            workspace.value =
+                workspace.value.copy(
+                    projects =
+                        workspace.value.projects +
+                            project(5, "Turboist", type = ProjectType.SOFTWARE),
+                )
+            val presenter = presenter()
+
+            presenter.open(QuickAddRequest(bug = true))
+            runCurrent()
+
+            assertEquals(5L, presenter.state.value.draft.projectLocalId)
+            assertEquals("Turboist", presenter.state.value.projectTitle)
+        }
 }

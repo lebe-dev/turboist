@@ -451,6 +451,10 @@ private fun ShellScaffold(
                     // controls: it is a fact about what is on screen, and
                     // drawing it in the bar means it never pushes the list.
                     screens.harpoon(harpoonable, onJump)
+                    // The bug shortcut belongs to the day, not to the capture
+                    // button's corner: it is filed far less often than ordinary
+                    // work and should not sit in the way of adding a task.
+                    TodayBugButton(chrome.todayBug.takeUnless { chrome.selectionActive })
                 }
                 val colors =
                     TopAppBarDefaults.topAppBarColors(
@@ -560,6 +564,9 @@ const val QUICK_SWITCHER_BUTTON_TAG: String = "quick-switcher-button"
 
 /** Tags the top bar button that starts picking several tasks. */
 const val SELECT_TASKS_BUTTON_TAG: String = "select-tasks-button"
+
+/** Tags the top bar button that opens capture already tagged as a bug. */
+const val TODAY_BUG_BUTTON_TAG: String = "today-bug-button"
 
 /** The task or project on screen, as the quick switcher remembers it; `null` for anything else. */
 private fun visitingRef(

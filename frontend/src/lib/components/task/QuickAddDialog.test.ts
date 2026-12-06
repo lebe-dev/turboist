@@ -597,6 +597,23 @@ describe('QuickAddDialog bug projects', () => {
 		await fireEvent.click(screen.getByTestId('quick-add-bug'));
 	}
 
+	it('files a bug into the Turboist project when no place is named', async () => {
+		projectsStore.setItems([
+			project(1, 'Toolbox', 'software'),
+			project(7, 'Turboist', 'software'),
+			project(2, 'Garden', 'generic')
+		]);
+		const onSubmit = vi.fn();
+		render(QuickAddDialog, {
+			props: { open: true, defaultTitle: 'Crash', defaultBug: true, onSubmit }
+		});
+		const dialog = await screen.findByRole('dialog');
+
+		await fireEvent.submit(dialog.querySelector('form')!);
+		await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+		expect(onSubmit.mock.calls[0][1].projectId).toBe(7);
+	});
+
 	it('narrows the projects offered on the Today row to software ones', async () => {
 		todayProjectsStore.set([1, 2]);
 		render(QuickAddDialog, { props: { open: true, defaultTitle: 'Crash on save' } });

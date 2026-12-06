@@ -252,11 +252,19 @@ class QuickAddPresenter(
     fun open(request: QuickAddRequest = QuickAddRequest()) {
         val draft = QuickAddDraft.from(request)
         val bugNames = state.value.bugLabelNames
-        val prefilled =
-            if (request.bug && bugNames.isNotEmpty()) {
-                draft.copy(labelNames = (draft.labelNames + bugNames).distinct(), priority = Priority.HIGH)
+        // A bug is about this product, so the shortcut files it into the project
+        // that stands for the product unless the request already names a place.
+        val placed =
+            if (request.bug) {
+                draft.copy(projectLocalId = draft.projectLocalId ?: bugProjectId())
             } else {
                 draft
+            }
+        val prefilled =
+            if (request.bug && bugNames.isNotEmpty()) {
+                placed.copy(labelNames = (placed.labelNames + bugNames).distinct(), priority = Priority.HIGH)
+            } else {
+                placed
             }
         editing.value =
             Editing(
@@ -264,9 +272,13 @@ class QuickAddPresenter(
                 draft = prefilled,
                 opened = prefilled,
                 offerTodayProjects = request.todayProjects,
-                priorityBeforeBug = if (request.bug && bugNames.isNotEmpty()) draft.priority else null,
+                priorityBeforeBug = if (request.bug && bugNames.isNotEmpty()) placed.priority else null,
             ).withDayPartGuess()
     }
+
+    /** The project the bug shortcut files into when the request names none. */
+    private fun bugProjectId(): Long? =
+        offeredProjects.firstOrNull { it.title.trim().equals(BUG_PROJECT_TITLE, ignoreCase = true) }?.localId
 
     /**
      * Answers every way of closing the sheet by accident — a swipe, a tap outside,
@@ -771,5 +783,8 @@ class QuickAddPresenter(
         const val SUGGESTION_PAUSE_MILLIS = 300L
 
         const val SUGGESTION_CANDIDATES = 8
+
+        /** The project the bug shortcut files into when the request names no place. */
+        const val BUG_PROJECT_TITLE = "Turboist"
     }
 }

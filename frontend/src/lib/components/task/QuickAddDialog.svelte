@@ -20,6 +20,7 @@
 	import DayPartPicker from './DayPartPicker.svelte';
 	import LabelPicker from '$lib/components/label/LabelPicker.svelte';
 	import { shiftDayKey, weekRangeKeys } from '$lib/utils/format';
+	import { findBugProjectId } from '$lib/utils/bugProject';
 	import { matchProjectSuggestions } from '$lib/utils/projectSuggestions';
 	import {
 		buildQuickAddSubmissions,
@@ -85,6 +86,12 @@
 
 	const isWrap = $derived(wrap !== null);
 
+	function initialProjectId(): number | null {
+		if (defaultProjectId) return defaultProjectId;
+		if (!defaultBug) return null;
+		return findBugProjectId(projectsStore.items);
+	}
+
 	function initialLabelIds(): number[] {
 		const base = defaultLabelIds.map(Number);
 		if (defaultBug) {
@@ -92,8 +99,9 @@
 				if (!base.includes(id)) base.push(id);
 			}
 		}
-		if (!defaultProjectId || defaultParentId !== null) return base;
-		const project = projectsStore.items.find((p) => p.id === defaultProjectId);
+		const projectForLabels = initialProjectId();
+		if (!projectForLabels || defaultParentId !== null) return base;
+		const project = projectsStore.items.find((p) => p.id === projectForLabels);
 		if (!project || project.labels.length === 0) return base;
 		const result = [...base];
 		for (const l of project.labels) {
@@ -112,8 +120,7 @@
 	let dayPart = $state<DayPart>(defaultDayPart);
 	// svelte-ignore state_referenced_locally
 	let dueDate = $state<string>(defaultDueDate ?? '');
-	// svelte-ignore state_referenced_locally
-	let projectId = $state<string>(defaultProjectId ? String(defaultProjectId) : '');
+	let projectId = $state<string>(initialProjectId()?.toString() ?? '');
 	let labelIds = $state<number[]>(initialLabelIds());
 	let labelsChanged = $state(false);
 	// svelte-ignore state_referenced_locally
@@ -367,7 +374,7 @@
 		dayPart = defaultDayPart;
 		dueDate = defaultDueDate ?? '';
 		recurrenceRule = null;
-		projectId = defaultProjectId ? String(defaultProjectId) : '';
+		projectId = initialProjectId()?.toString() ?? '';
 		labelIds = initialLabelIds();
 		labelsChanged = false;
 		parentId = defaultParentId;
@@ -382,7 +389,7 @@
 			titles = defaultTitle;
 			description = defaultDescription;
 			dueDate = defaultDueDate ?? '';
-			projectId = defaultProjectId ? String(defaultProjectId) : '';
+			projectId = initialProjectId()?.toString() ?? '';
 			labelIds = initialLabelIds();
 			labelsChanged = false;
 			priority = defaultBug ? 'high' : defaultPriority;
@@ -419,9 +426,9 @@
 		if (titleLines.length === 0 || submitting || todayLockConflict) return;
 		submitting = true;
 		try {
-			// The dialog always starts on Inbox and never applies a rule on its own:
-			// only a clicked project chip changes the destination, so passing null
-			// here keeps the rules advisory in this UI.
+			// The dialog applies no project rules on its own: the destination comes
+			// from the caller (a project page, or the bug shortcut) or from a clicked
+			// project chip, and nothing moves on the strength of a rule alone.
 			const draft: QuickAddDraft = {
 				title: titles,
 				description,

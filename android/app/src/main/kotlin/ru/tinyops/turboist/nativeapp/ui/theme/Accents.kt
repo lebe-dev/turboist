@@ -45,6 +45,8 @@ import androidx.compose.ui.graphics.Color
  * @property announcementContainer what the announcement sits on: the same red,
  *   thinned until the text on it reads as plainly as on the page, but strong
  *   enough that the banner is noticed before the list under it.
+ * @property bugButton the filled control that files a bug: a cherry red, deeper
+ *   than the accent so filing a bug does not read as one more ordinary capture.
  */
 @Immutable
 data class TurboistAccents(
@@ -63,12 +65,15 @@ data class TurboistAccents(
     val pendingContainer: Color,
     val announcement: Color,
     val announcementContainer: Color,
+    val bugButton: Color,
 )
 
 // The Tailwind steps the web names, by their own names, so a change over there
 // can be followed here without decoding a hex value first.
 private val Red500 = Color(0xFFFB2C36)
 private val Red600 = Color(0xFFE7000B)
+private val Rose700 = Color(0xFFBE123C)
+private val Rose600 = Color(0xFFE11D48)
 private val Amber600 = Color(0xFFE17100)
 private val Amber500 = Color(0xFFFE9A00)
 private val Amber700 = Color(0xFFBB4D00)
@@ -109,6 +114,7 @@ val TurboistLightAccents: TurboistAccents =
         pendingContainer = Amber500.copy(alpha = PENDING_TINT_ALPHA),
         announcement = Red500,
         announcementContainer = Red500.copy(alpha = ANNOUNCEMENT_TINT_ALPHA_LIGHT),
+        bugButton = Rose700,
     )
 
 /**
@@ -124,6 +130,7 @@ val TurboistDarkAccents: TurboistAccents =
         recurring = Emerald400,
         pending = Amber300,
         announcementContainer = Red500.copy(alpha = ANNOUNCEMENT_TINT_ALPHA_DARK),
+        bugButton = Rose600,
     )
 
 /** The signals in force for the tree below the theme. */

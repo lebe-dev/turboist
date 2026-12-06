@@ -39,6 +39,7 @@
 	import type { TaskMoveInput } from '$lib/api/types';
 	import { describeError } from '$lib/utils/taskActions';
 	import { shiftDayKey } from '$lib/utils/format';
+	import { findBugProjectId } from '$lib/utils/bugProject';
 	import { nowStore } from '$lib/stores/now.svelte';
 	import type { TaskInput } from '$lib/api/types';
 	import { t, setLocale, isSupportedLocale } from '$lib/i18n';
@@ -402,6 +403,9 @@
 		settingsStore.bugButtonEnabled && settingsStore.bugLabelIds.length > 0
 	);
 
+	/** The project a bug is filed into: bugs are about this product. */
+	const bugProjectId = $derived(findBugProjectId(projectsStore.items));
+
 	$effect(() => {
 		const handler = (e: Event) => {
 			const detail = (e as CustomEvent<{ title?: string; description?: string; dueDate?: string; dayPart?: DayPart }>).detail;
@@ -659,6 +663,14 @@
 		}
 
 		return { projectId, contextId, labelIds, dueDate, parentId, parentTitle };
+	});
+
+	// The bug shortcut is hardcoded to the product's own project; everything else
+	// follows the screen or the follow-up that opened the sheet.
+	const quickAddProjectId = $derived.by(() => {
+		if (quickBug) return bugProjectId;
+		if (followUpOverride) return followUpOverride.projectId;
+		return quickAddDefaults.projectId;
 	});
 
 	// Quick add opens as a subtask of the task being viewed. Follow-up keeps its
@@ -994,7 +1006,7 @@
 		bind:open={quickOpen}
 		defaultTitle={quickAddPrefill?.title ?? ''}
 		defaultDescription={followUpOverride ? '' : (quickAddPrefill?.description ?? '')}
-		defaultProjectId={followUpOverride ? followUpOverride.projectId : quickAddDefaults.projectId}
+		defaultProjectId={quickAddProjectId}
 		defaultLabelIds={followUpOverride ? followUpOverride.labelIds : quickAddDefaults.labelIds}
 		defaultDueDate={followUpOverride ? '' : quickAddPrefill?.dueDate ?? quickAddDefaults.dueDate}
 		defaultPriority={followUpOverride?.priority ?? 'no-priority'}

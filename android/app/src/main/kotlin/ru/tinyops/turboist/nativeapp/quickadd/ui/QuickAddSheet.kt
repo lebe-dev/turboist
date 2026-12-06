@@ -17,7 +17,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.SwapVert
@@ -42,6 +41,7 @@ import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +80,7 @@ import ru.tinyops.turboist.nativeapp.quickadd.QuickAddPresenter
 import ru.tinyops.turboist.nativeapp.quickadd.QuickAddRequest
 import ru.tinyops.turboist.nativeapp.quickadd.QuickAddUiState
 import ru.tinyops.turboist.nativeapp.quickadd.QuickAddViewModel
+import ru.tinyops.turboist.nativeapp.shell.LocalShellChrome
 import ru.tinyops.turboist.nativeapp.ui.SnackbarAboveFab
 import java.time.LocalDate
 
@@ -107,9 +108,11 @@ data class QuickAddCallbacks(
  * The capture surface, drawn over whichever screen is on top.
  *
  * Writing something down is what this app is most often opened to do, so the way
- * in is on every screen and always in the same corner. The sheet it opens is the
- * only place in the app that creates a task from nothing — whether it was opened
- * by that button, by the launcher's own shortcut, or by another app sharing text.
+ * in is on every screen and always in the same corner. A bug is filed less often
+ * and leads the Today bar instead, out of the way of ordinary capture. The sheet
+ * it opens is the only place in the app that creates a task from nothing —
+ * whether it was opened by that button, by the launcher's own shortcut, or by
+ * another app sharing text.
  *
  * All of it works with no network: the task is in the replica and on the lists
  * the moment the sheet closes, and the queue reaches the server whenever the
@@ -133,21 +136,31 @@ fun QuickAddHost(
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.serveRequests() }
     }
 
+    // The button opens on the project on screen, if any: a task written down
+    // while looking at a project belongs to it far more often than to the inbox.
+    val open =
+        remember(presenter, projectLocalId, onToday) {
+            { presenter.open(QuickAddRequest(projectLocalId = projectLocalId, todayProjects = onToday)) }
+        }
+    val openBug =
+        remember(presenter, projectLocalId, onToday) {
+            {
+                presenter.open(
+                    QuickAddRequest(projectLocalId = projectLocalId, todayProjects = onToday, bug = true),
+                )
+            }
+        }
+
     QuickAddHost(
         state = state,
         today = today,
         messages = presenter.messages,
         callbacks = quickAddCallbacks(presenter),
-        // The button opens on the project on screen, if any: a task written down
-        // while looking at a project belongs to it far more often than to the inbox.
-        onOpen = { presenter.open(QuickAddRequest(projectLocalId = projectLocalId, todayProjects = onToday)) },
-        onOpenBug = {
-            presenter.open(
-                QuickAddRequest(projectLocalId = projectLocalId, todayProjects = onToday, bug = true),
-            )
-        },
+        onOpen = open,
+        onOpenBug = openBug,
         modifier = modifier,
         showButton = showButton,
+        onToday = onToday,
     )
 }
 
@@ -167,6 +180,7 @@ fun QuickAddHost(
     modifier: Modifier = Modifier,
     onOpenBug: () -> Unit = {},
     showButton: Boolean = true,
+    onToday: Boolean = false,
 ) {
     val snackbars = remember { SnackbarHostState() }
     val addedToInbox = stringResource(R.string.task_toast_addedToInbox)
@@ -187,39 +201,34 @@ fun QuickAddHost(
         }
     }
 
+    // The bug shortcut is filed against the day rather than stacked above the
+    // capture button, so it is handed to the shell, which draws it in the Today
+    // bar. The shell is absent when a check composes this surface on its own.
+    val chrome = LocalShellChrome.current
+    val bugOffered = onToday && showButton && state.bugButtonEnabled
+    LaunchedEffect(chrome, bugOffered, onOpenBug) {
+        chrome?.todayBug = if (bugOffered) onOpenBug else null
+    }
+    DisposableEffect(chrome) {
+        onDispose { chrome?.todayBug = null }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         // The button is drawn over whatever screen is on top, so a screen with a
         // control of its own in that corner asks for it to be left out. The sheet
         // is not conditional on it: a share from another app opens the sheet
         // without anyone having touched the button.
         if (showButton) {
-            Column(
+            FloatingActionButton(
+                onClick = onOpen,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (state.bugButtonEnabled) {
-                    FloatingActionButton(
-                        onClick = onOpenBug,
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.BugReport,
-                            contentDescription = stringResource(R.string.native_quickAdd_bugButton),
-                        )
-                    }
-                }
-                FloatingActionButton(
-                    onClick = onOpen,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = stringResource(R.string.task_addTask),
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = stringResource(R.string.task_addTask),
+                )
             }
         }
         // What was just written down is said above the button rather than across

@@ -1,6 +1,10 @@
 package ru.tinyops.turboist.nativeapp.quickadd.ui
 
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -18,9 +22,13 @@ import org.robolectric.annotation.Config
 import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.quickadd.QuickAddMessage
 import ru.tinyops.turboist.nativeapp.quickadd.QuickAddUiState
+import ru.tinyops.turboist.nativeapp.shell.LocalShellChrome
+import ru.tinyops.turboist.nativeapp.shell.ShellChrome
 import ru.tinyops.turboist.nativeapp.ui.theme.TurboistTheme
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -56,6 +64,39 @@ class QuickAddHostTest {
         compose.onNodeWithContentDescription(text(R.string.task_addTask)).performClick()
 
         assertEquals(1, opened, "the capture button still opens the sheet")
+    }
+
+    @Test
+    fun `the bug shortcut is offered to the shell only from Today`() {
+        val chrome = ShellChrome()
+        var opened = 0
+        var onToday by mutableStateOf(true)
+
+        compose.setContent {
+            TurboistTheme {
+                CompositionLocalProvider(LocalShellChrome provides chrome) {
+                    QuickAddHost(
+                        state = QuickAddUiState(bugButtonEnabled = true),
+                        today = LocalDate.of(2026, 11, 23),
+                        messages = flowOf(),
+                        callbacks = QuickAddCallbacks(),
+                        onOpen = {},
+                        onOpenBug = { opened++ },
+                        onToday = onToday,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val action = assertNotNull(chrome.todayBug, "the Today bar should offer the bug shortcut")
+        action.invoke()
+        assertEquals(1, opened)
+
+        onToday = false
+        compose.waitForIdle()
+
+        assertNull(chrome.todayBug, "the bug shortcut should leave the bar with Today")
     }
 
     private fun show(
