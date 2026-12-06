@@ -1,7 +1,27 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAuthStore } from '$lib/auth/store.svelte';
+import type { Project, ProjectScopeMode, ProjectType } from '$lib/api';
 import ApiTokensSection from './ApiTokensSection.svelte';
+
+function makeProject(id: number, title: string, projectType: ProjectType = 'generic'): Project {
+	return {
+		id,
+		contextId: 1,
+		title,
+		description: '',
+		color: 'blue',
+		status: 'open',
+		projectType,
+		isPinned: false,
+		pinnedAt: null,
+		isPrivate: false,
+		labels: [],
+		troikiCategory: null,
+		createdAt: '2026-01-01T00:00:00.000Z',
+		updatedAt: '2026-01-01T00:00:00.000Z'
+	};
+}
 
 function jsonResponse(body: unknown, status = 200): Response {
 	return new Response(JSON.stringify(body), {
@@ -20,7 +40,11 @@ interface CapturedRequest {
 	body: unknown;
 }
 
-function makeFetchMock(tokensListResponse: Response, captured: CapturedRequest[]): typeof fetch {
+function makeFetchMock(
+	tokensListResponse: Response,
+	captured: CapturedRequest[],
+	projectsList: Project[] = []
+): typeof fetch {
 	return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = typeof input === 'string' ? input : input.toString();
 		const method = (init?.method ?? 'GET').toUpperCase();
@@ -37,12 +61,30 @@ function makeFetchMock(tokensListResponse: Response, captured: CapturedRequest[]
 		if (url.endsWith('/api/v1/api-tokens') && method === 'GET') {
 			return tokensListResponse.clone();
 		}
+		if (url.includes('/api/v1/projects') && method === 'GET') {
+			return jsonResponse({
+				items: projectsList,
+				total: projectsList.length,
+				limit: 1000,
+				offset: 0
+			});
+		}
 		if (url.endsWith('/api/v1/api-tokens') && method === 'POST') {
-			const requested = body as { name: string; scopes: string[] };
+			const requested = body as {
+				name: string;
+				scopes: string[];
+				projectScopeMode?: ProjectScopeMode;
+				projectType?: ProjectType | null;
+				projectIds?: number[];
+			};
+			const mode = requested.projectScopeMode ?? 'all';
 			return jsonResponse({
 				id: 42,
 				name: requested.name,
 				scopes: requested.scopes,
+				projectScopeMode: mode,
+				projectType: mode === 'project_type' ? (requested.projectType ?? null) : null,
+				projectIds: mode === 'projects' ? (requested.projectIds ?? []) : [],
 				createdAt: '2026-01-01T00:00:00.000Z',
 				token: 'tok_secret_value'
 			});
@@ -125,7 +167,11 @@ describe('ApiTokensSection — scopes UI', () => {
 
 		await waitFor(() => expect(captured.some((r) => r.method === 'POST')).toBe(true));
 		const post = captured.find((r) => r.method === 'POST')!;
-		expect(post.body).toEqual({ name: 'my-token', scopes: ['*'] });
+		expect(post.body).toEqual({
+			name: 'my-token',
+			scopes: ['*'],
+			projectScopeMode: 'all'
+		});
 	});
 
 	it('"Tasks (read + write)" preset sets only tasks:read and tasks:write', async () => {
@@ -141,7 +187,8 @@ describe('ApiTokensSection — scopes UI', () => {
 		const post = captured.find((r) => r.method === 'POST')!;
 		expect(post.body).toEqual({
 			name: 'tasks-token',
-			scopes: ['tasks:read', 'tasks:write']
+			scopes: ['tasks:read', 'tasks:write'],
+			projectScopeMode: 'all'
 		});
 	});
 
@@ -219,6 +266,9 @@ describe('ApiTokensSection — token list badges', () => {
 				id: 1,
 				name: 'full-token',
 				scopes: ['*'],
+				projectScopeMode: 'all',
+				projectType: null,
+				projectIds: [],
 				createdAt: '2026-01-01T00:00:00.000Z'
 			}
 		];
@@ -239,6 +289,9 @@ describe('ApiTokensSection — token list badges', () => {
 				id: 2,
 				name: 'limited',
 				scopes: ['tasks:read', 'tasks:write', 'projects:read'],
+				projectScopeMode: 'all',
+				projectType: null,
+				projectIds: [],
 				createdAt: '2026-01-01T00:00:00.000Z'
 			}
 		];
@@ -255,5 +308,184 @@ describe('ApiTokensSection — token list badges', () => {
 		expect(within(li).getByText(/tasks.*read|задачи.*чтение/i)).toBeTruthy();
 		expect(within(li).getByText(/tasks.*write|задачи.*запись/i)).toBeTruthy();
 		expect(within(li).getByText(/projects.*read|проекты.*чтение/i)).toBeTruthy();
+	});
+
+	it('renders project scope badges for all, project_type, and projects modes including fallbacks', async () => {
+		const captured: CapturedRequest[] = [];
+		const projectsList = [makeProject(10, 'Alpha', 'software'), makeProject(20, 'Beta', 'generic')];
+		const tokens = [
+			{
+				id: 1,
+				name: 'tok-all',
+				scopes: ['tasks:read'],
+				projectScopeMode: 'all',
+				projectType: null,
+				projectIds: [],
+				createdAt: '2026-01-01T00:00:00.000Z'
+			},
+			{
+				id: 2,
+				name: 'tok-sw',
+				scopes: ['tasks:read'],
+				projectScopeMode: 'project_type',
+				projectType: 'software',
+				projectIds: [],
+				createdAt: '2026-01-01T00:00:00.000Z'
+			},
+			{
+				id: 3,
+				name: 'tok-gen',
+				scopes: ['tasks:read'],
+				projectScopeMode: 'project_type',
+				projectType: 'generic',
+				projectIds: [],
+				createdAt: '2026-01-01T00:00:00.000Z'
+			},
+			{
+				id: 4,
+				name: 'tok-proj',
+				scopes: ['tasks:read'],
+				projectScopeMode: 'projects',
+				projectType: null,
+				projectIds: [10, 20],
+				createdAt: '2026-01-01T00:00:00.000Z'
+			},
+			{
+				id: 5,
+				name: 'tok-deleted',
+				scopes: ['tasks:read'],
+				projectScopeMode: 'projects',
+				projectType: null,
+				projectIds: [999],
+				createdAt: '2026-01-01T00:00:00.000Z'
+			},
+			{
+				id: 6,
+				name: 'tok-empty',
+				scopes: ['tasks:read'],
+				projectScopeMode: 'projects',
+				projectType: null,
+				projectIds: [],
+				createdAt: '2026-01-01T00:00:00.000Z'
+			}
+		];
+		const fetchMock = makeFetchMock(jsonResponse(tokens), captured, projectsList);
+		setupAuth(fetchMock);
+		render(ApiTokensSection);
+
+		const tokAll = (await screen.findByText('tok-all')).closest('li')!;
+		expect(within(tokAll).getByText(/all projects|все проекты/i)).toBeTruthy();
+
+		const tokSw = screen.getByText('tok-sw').closest('li')!;
+		expect(within(tokSw).getByText(/software projects|проекты разработки/i)).toBeTruthy();
+
+		const tokGen = screen.getByText('tok-gen').closest('li')!;
+		expect(within(tokGen).getByText(/generic projects|общие проекты/i)).toBeTruthy();
+
+		const tokProj = screen.getByText('tok-proj').closest('li')!;
+		await waitFor(() => expect(within(tokProj).getByText('Alpha, Beta')).toBeTruthy());
+
+		const tokDeleted = screen.getByText('tok-deleted').closest('li')!;
+		expect(within(tokDeleted).getByText(/Project #999|Проект #999/i)).toBeTruthy();
+
+		const tokEmpty = screen.getByText('tok-empty').closest('li')!;
+		expect(within(tokEmpty).getByText(/0 projects \(no access\)|0 проектов \(нет доступа\)/i)).toBeTruthy();
+	});
+});
+
+describe('ApiTokensSection - project scope selector', () => {
+	let captured: CapturedRequest[];
+	const sampleProjects = [
+		makeProject(10, 'Alpha', 'software'),
+		makeProject(20, 'Beta', 'generic'),
+		makeProject(30, 'Gamma', 'software')
+	];
+
+	beforeEach(() => {
+		captured = [];
+	});
+
+	async function renderWithProjects() {
+		const fetchMock = makeFetchMock(emptyTokensList(), captured, sampleProjects);
+		setupAuth(fetchMock);
+		render(ApiTokensSection);
+		await waitFor(() =>
+			expect(captured.some((r) => r.method === 'GET' && r.url.includes('/api/v1/projects'))).toBe(true)
+		);
+	}
+
+	it('validates project_type selection and submits projectScopeMode + projectType', async () => {
+		await renderWithProjects();
+
+		await fireEvent.input(screen.getByPlaceholderText(/token name|имя токена/i), {
+			target: { value: 'sw-token' }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: /tasks \(read \+ write\)|задачи/i }));
+
+		const submitBtn = screen.getByRole('button', { name: /generate token|создать токен/i });
+		expect(isDisabled(submitBtn)).toBe(false);
+
+		await fireEvent.click(screen.getByRole('radio', { name: /by project type|по типу проекта/i }));
+		expect(isDisabled(submitBtn)).toBe(true);
+
+		await fireEvent.click(screen.getByRole('radio', { name: /^software$|^разработка$/i }));
+		expect(isDisabled(submitBtn)).toBe(false);
+
+		await fireEvent.click(submitBtn);
+
+		await waitFor(() => expect(captured.some((r) => r.method === 'POST')).toBe(true));
+		const post = captured.find((r) => r.method === 'POST')!;
+		expect(post.body).toEqual({
+			name: 'sw-token',
+			scopes: ['tasks:read', 'tasks:write'],
+			projectScopeMode: 'project_type',
+			projectType: 'software'
+		});
+
+		const matches = await screen.findAllByText('sw-token');
+		const createdLi = matches
+			.map((el) => el.closest('li'))
+			.find((li): li is HTMLLIElement => li !== null)!;
+		expect(within(createdLi).getByText(/software projects|проекты разработки/i)).toBeTruthy();
+	});
+
+	it('validates specific projects selection, supports search, and submits projectIds', async () => {
+		await renderWithProjects();
+
+		await fireEvent.input(screen.getByPlaceholderText(/token name|имя токена/i), {
+			target: { value: 'proj-token' }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: /tasks \(read \+ write\)|задачи/i }));
+
+		const submitBtn = screen.getByRole('button', { name: /generate token|создать токен/i });
+		await fireEvent.click(screen.getByRole('radio', { name: /specific projects|выбранные проекты/i }));
+		expect(isDisabled(submitBtn)).toBe(true);
+
+		const searchInput = screen.getByPlaceholderText(/search projects|поиск проектов/i);
+		await fireEvent.input(searchInput, { target: { value: 'alp' } });
+		expect(screen.queryByRole('checkbox', { name: 'Beta' })).toBeNull();
+
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'Alpha' }));
+		expect(isDisabled(submitBtn)).toBe(false);
+
+		await fireEvent.input(searchInput, { target: { value: '' } });
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'Gamma' }));
+
+		await fireEvent.click(submitBtn);
+
+		await waitFor(() => expect(captured.some((r) => r.method === 'POST')).toBe(true));
+		const post = captured.find((r) => r.method === 'POST')!;
+		expect(post.body).toEqual({
+			name: 'proj-token',
+			scopes: ['tasks:read', 'tasks:write'],
+			projectScopeMode: 'projects',
+			projectIds: [10, 30]
+		});
+
+		const matches = await screen.findAllByText('proj-token');
+		const createdLi = matches
+			.map((el) => el.closest('li'))
+			.find((li): li is HTMLLIElement => li !== null)!;
+		expect(within(createdLi).getByText('Alpha, Gamma')).toBeTruthy();
 	});
 });

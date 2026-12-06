@@ -60,10 +60,16 @@ func (r *ProjectRepo) ActivityStats(ctx context.Context, ranges []LabelUsageRang
 	 WHERE project_id IS NOT NULL
 	   AND status = ?
 	   AND completed_at IS NOT NULL
-	   AND completed_at >= ?
+	   AND completed_at >= ?`)
+	args = append(args, string(model.TaskStatusCompleted), model.FormatUTC(earliest))
+	if scopeCond, scopeArgs := taskProjectScopeCond(ctx, ""); scopeCond != "" {
+		sb.WriteString(`
+	   AND ` + scopeCond)
+		args = append(args, scopeArgs...)
+	}
+	sb.WriteString(`
 	 GROUP BY project_id
 	 ORDER BY project_id ASC`)
-	args = append(args, string(model.TaskStatusCompleted), model.FormatUTC(earliest))
 
 	rows, err := r.db.QueryContext(ctx, sb.String(), args...)
 	if err != nil {

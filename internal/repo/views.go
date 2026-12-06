@@ -109,6 +109,11 @@ func (r *TaskRepo) ListByProjectIDs(ctx context.Context, ids []int64) (map[int64
 		placeholders[i] = "?"
 		args[i] = v
 	}
+	where := "project_id IN (" + strings.Join(placeholders, ",") + ") AND id NOT IN (SELECT id FROM cancelled_subtree)"
+	if scopeCond, scopeArgs := taskProjectScopeCond(ctx, ""); scopeCond != "" {
+		where += " AND " + scopeCond
+		args = append(args, scopeArgs...)
+	}
 	rows, err := r.db.QueryContext(ctx,
 		`WITH RECURSIVE cancelled_subtree(id) AS (
 		     SELECT id FROM tasks WHERE status = 'cancelled'
@@ -116,8 +121,7 @@ func (r *TaskRepo) ListByProjectIDs(ctx context.Context, ids []int64) (map[int64
 		     SELECT t.id FROM tasks t JOIN cancelled_subtree cs ON t.parent_id = cs.id
 		 )
 		 SELECT `+taskColumns+` FROM tasks
-		 WHERE project_id IN (`+strings.Join(placeholders, ",")+`)
-		   AND id NOT IN (SELECT id FROM cancelled_subtree)
+		 WHERE `+where+`
 		 ORDER BY `+taskOrderBy, args...)
 	if err != nil {
 		return nil, logErr(ctx, op, fmt.Errorf("list tasks by project ids: %w", err))
@@ -225,6 +229,10 @@ func (r *TaskRepo) ListWeek(ctx context.Context, start, end time.Time, filter Ta
 	logQuery(ctx, op, start, end, filter)
 
 	whereExtra, extraArgs := filter.where()
+	if scopeCond, scopeArgs := taskProjectScopeCond(ctx, "t"); scopeCond != "" {
+		whereExtra += " AND " + scopeCond
+		extraArgs = append(extraArgs, scopeArgs...)
+	}
 	rootArgs := append([]any{model.FormatUTC(start), model.FormatUTC(end)}, extraArgs...)
 
 	// The recursive step walks week_tree first and looks each row's children up
@@ -310,14 +318,19 @@ func (r *TaskRepo) ListByTroikiCategory(ctx context.Context, cat model.TroikiCat
 	const op = "repo.tasks.ListByTroikiCategory"
 	logQuery(ctx, op, cat)
 	base := "FROM tasks t WHERE t.troiki_category = ? AND t.status = 'open'"
+	args := []any{string(cat)}
+	if scopeCond, scopeArgs := taskProjectScopeCond(ctx, "t"); scopeCond != "" {
+		base += " AND " + scopeCond
+		args = append(args, scopeArgs...)
+	}
 
 	var total int
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) `+base, string(cat)).Scan(&total); err != nil {
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) `+base, args...).Scan(&total); err != nil {
 		return nil, 0, logErr(ctx, op, fmt.Errorf("count troiki tasks: %w", err))
 	}
 
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT `+taskColumns+` `+base+` ORDER BY `+taskOrderBy, string(cat))
+		`SELECT `+taskColumns+` `+base+` ORDER BY `+taskOrderBy, args...)
 	if err != nil {
 		return nil, 0, logErr(ctx, op, fmt.Errorf("list troiki tasks: %w", err))
 	}
@@ -349,9 +362,13 @@ func (r *TaskRepo) ListByTroikiCategory(ctx context.Context, cat model.TroikiCat
 }
 
 func (r *TaskRepo) CountOpenByTroikiCategory(ctx context.Context, cat model.TroikiCategory) (int, error) {
-	return r.scalarCount(ctx,
-		`SELECT COUNT(*) FROM tasks WHERE troiki_category = ? AND status = 'open'`,
-		string(cat))
+	q := `SELECT COUNT(*) FROM tasks WHERE troiki_category = ? AND status = 'open'`
+	args := []any{string(cat)}
+	if scopeCond, scopeArgs := taskProjectScopeCond(ctx, ""); scopeCond != "" {
+		q += " AND " + scopeCond
+		args = append(args, scopeArgs...)
+	}
+	return r.scalarCount(ctx, q, args...)
 }
 
 func (r *TaskRepo) listWithBase(ctx context.Context, base string, filter TaskFilter, page Page, hydrate bool) ([]model.Task, int, error) {
@@ -370,6 +387,10 @@ func (r *TaskRepo) listWithBaseArgsOrdered(ctx context.Context, base string, bas
 	logQuery(ctx, op, base, baseArgs, filter, page)
 	page = page.Normalize()
 	whereExtra, extraArgs := filter.where()
+	if scopeCond, scopeArgs := taskProjectScopeCond(ctx, "t"); scopeCond != "" {
+		whereExtra += " AND " + scopeCond
+		extraArgs = append(extraArgs, scopeArgs...)
+	}
 	allArgs := append([]any{}, baseArgs...)
 	allArgs = append(allArgs, extraArgs...)
 

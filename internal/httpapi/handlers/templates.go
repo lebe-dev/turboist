@@ -24,13 +24,15 @@ const (
 // instantiate action that materializes a template into a project.
 type TemplateHandler struct {
 	templates *repo.TemplateRepo
+	tasks     *repo.TaskRepo
+	projects  *repo.ProjectRepo
 	svc       *service.TemplateService
 	baseURL   string
 }
 
 // NewTemplateHandler constructs a TemplateHandler.
-func NewTemplateHandler(templates *repo.TemplateRepo, svc *service.TemplateService, baseURL string) *TemplateHandler {
-	return &TemplateHandler{templates: templates, svc: svc, baseURL: baseURL}
+func NewTemplateHandler(templates *repo.TemplateRepo, tasks *repo.TaskRepo, projects *repo.ProjectRepo, svc *service.TemplateService, baseURL string) *TemplateHandler {
+	return &TemplateHandler{templates: templates, tasks: tasks, projects: projects, svc: svc, baseURL: baseURL}
 }
 
 // Register wires template routes onto r.
@@ -151,6 +153,18 @@ func (h *TemplateHandler) instantiate(c fiber.Ctx) error {
 	if req.ParentID != nil && *req.ParentID <= 0 {
 		logValidation(c, opTemplateInstantiate, "invalid parentId")
 		return httpapi.ErrValidation("parentId must be a positive id")
+	}
+	if httpapi.GetProjectScope(c).IsRestricted() {
+		if req.ProjectID > 0 {
+			if appErr := ensureProjectIDAllowed(c, h.projects, &req.ProjectID); appErr != nil {
+				return appErr
+			}
+		}
+		if req.ParentID != nil {
+			if _, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, *req.ParentID); appErr != nil {
+				return appErr
+			}
+		}
 	}
 	res, err := h.svc.Instantiate(c.Context(), id, req.ProjectID, req.ParentID)
 	if err != nil {

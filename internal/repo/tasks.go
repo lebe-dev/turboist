@@ -1127,31 +1127,55 @@ func collectDescendants(ctx context.Context, tx *sql.Tx, root int64) ([]int64, e
 // --- counters (limit checks) ---
 
 func (r *TaskRepo) CountWeek(ctx context.Context) (int, error) {
-	return r.scalarCount(ctx, `SELECT COUNT(*) FROM tasks t WHERE t.plan_state = 'week' AND t.status = 'open'`+topLevelOnly)
+	q := `SELECT COUNT(*) FROM tasks t WHERE t.plan_state = 'week' AND t.status = 'open'` + topLevelOnly
+	if scopeCond, scopeArgs := taskProjectScopeCond(ctx, "t"); scopeCond != "" {
+		return r.scalarCount(ctx, q+" AND "+scopeCond, scopeArgs...)
+	}
+	return r.scalarCount(ctx, q)
 }
 
 func (r *TaskRepo) CountBacklog(ctx context.Context) (int, error) {
-	return r.scalarCount(ctx, `SELECT COUNT(*) FROM tasks t WHERE t.plan_state = 'backlog' AND t.status = 'open'`+topLevelOnly)
+	q := `SELECT COUNT(*) FROM tasks t WHERE t.plan_state = 'backlog' AND t.status = 'open'` + topLevelOnly
+	if scopeCond, scopeArgs := taskProjectScopeCond(ctx, "t"); scopeCond != "" {
+		return r.scalarCount(ctx, q+" AND "+scopeCond, scopeArgs...)
+	}
+	return r.scalarCount(ctx, q)
 }
 
 func (r *TaskRepo) CountInbox(ctx context.Context) (int, error) {
-	return r.scalarCount(ctx, `SELECT COUNT(*) FROM tasks WHERE inbox_id IS NOT NULL AND status = 'open'`)
+	q := `SELECT COUNT(*) FROM tasks WHERE inbox_id IS NOT NULL AND status = 'open'`
+	if scopeCond, scopeArgs := taskProjectScopeCond(ctx, ""); scopeCond != "" {
+		return r.scalarCount(ctx, q+" AND "+scopeCond, scopeArgs...)
+	}
+	return r.scalarCount(ctx, q)
 }
 
 // CountOverdue counts open tasks whose due_at falls before todayStart. Mirrors
 // the ListOverdue window, used by the weekly summary to report carried-over work.
 func (r *TaskRepo) CountOverdue(ctx context.Context, todayStart time.Time) (int, error) {
-	return r.scalarCount(ctx,
-		`SELECT COUNT(*) FROM tasks WHERE status = 'open' AND due_at IS NOT NULL AND due_at < ?`,
-		model.FormatUTC(todayStart))
+	q := `SELECT COUNT(*) FROM tasks WHERE status = 'open' AND due_at IS NOT NULL AND due_at < ?`
+	args := []any{model.FormatUTC(todayStart)}
+	if scopeCond, scopeArgs := taskProjectScopeCond(ctx, ""); scopeCond != "" {
+		q += " AND " + scopeCond
+		args = append(args, scopeArgs...)
+	}
+	return r.scalarCount(ctx, q, args...)
 }
 
 func (r *TaskRepo) CountPinnedTasks(ctx context.Context) (int, error) {
-	return r.scalarCount(ctx, `SELECT COUNT(*) FROM tasks WHERE is_pinned = 1`)
+	q := `SELECT COUNT(*) FROM tasks WHERE is_pinned = 1`
+	if scopeCond, scopeArgs := taskProjectScopeCond(ctx, ""); scopeCond != "" {
+		return r.scalarCount(ctx, q+" AND "+scopeCond, scopeArgs...)
+	}
+	return r.scalarCount(ctx, q)
 }
 
 func (r *TaskRepo) CountPinnedProjects(ctx context.Context) (int, error) {
-	return r.scalarCount(ctx, `SELECT COUNT(*) FROM projects WHERE is_pinned = 1`)
+	q := `SELECT COUNT(*) FROM projects WHERE is_pinned = 1`
+	if scopeCond, scopeArgs := projectScopeCond(ctx, ""); scopeCond != "" {
+		return r.scalarCount(ctx, q+" AND "+scopeCond, scopeArgs...)
+	}
+	return r.scalarCount(ctx, q)
 }
 
 // TodayProjectIDs returns the distinct projects that have an open task due

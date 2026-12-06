@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"strings"
@@ -10,17 +11,19 @@ import (
 	"github.com/google/uuid"
 	"github.com/lebe-dev/turboist/internal/auth"
 	"github.com/lebe-dev/turboist/internal/logging"
+	"github.com/lebe-dev/turboist/internal/model"
 	"github.com/lebe-dev/turboist/internal/repo"
 )
 
 const (
-	localsClaimsKey      = "auth_claims"
-	localsRequestIDKey   = "request_id"
-	localsAuthMethodKey  = "auth_method"
-	localsUserIDKey      = "auth_user_id"
-	localsTokenScopesKey = "token_scopes"
-	localsTokenIDKey     = "auth_token_id"
-	localsTokenNameKey   = "auth_token_name"
+	localsClaimsKey       = "auth_claims"
+	localsRequestIDKey    = "request_id"
+	localsAuthMethodKey   = "auth_method"
+	localsUserIDKey       = "auth_user_id"
+	localsTokenScopesKey  = "token_scopes"
+	localsTokenIDKey      = "auth_token_id"
+	localsTokenNameKey    = "auth_token_name"
+	localsProjectScopeKey = "auth_project_scope"
 
 	AuthMethodJWT      = "jwt"
 	AuthMethodAPIToken = "api_token"
@@ -155,11 +158,16 @@ func AuthMiddleware(issuer *auth.JWTIssuer) fiber.Handler {
 	}
 }
 
+type apiTokenLookup interface {
+	GetByTokenHash(ctx context.Context, tokenHash string) (*model.APIToken, error)
+}
+
 // APIAuthMiddleware validates the Bearer token, accepting either a JWT access
 // token or a long-lived API token (HMAC-hashed lookup). On success it stores
-// the resolved user id and auth method in Locals so downstream handlers can
-// read them via GetUserID and require a specific method via RequireJWTAuth.
-func APIAuthMiddleware(issuer *auth.JWTIssuer, apiTokens *repo.APITokenRepo, salt []byte) fiber.Handler {
+// the resolved user id, auth method, and project scope in Locals and c.Context()
+// so downstream handlers can read them via GetUserID, GetProjectScope, and
+// auth.ProjectScopeFromContext.
+func APIAuthMiddleware(issuer *auth.JWTIssuer, apiTokens apiTokenLookup, salt []byte) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		ctx := c.Context()
 		header := c.Get("Authorization")
@@ -177,9 +185,12 @@ func APIAuthMiddleware(issuer *auth.JWTIssuer, apiTokens *repo.APITokenRepo, sal
 
 		claims, jwtErr := issuer.Verify(token)
 		if jwtErr == nil {
+			scope := model.ProjectScope{Mode: model.ProjectScopeAll, ProjectIDs: []int64{}}
 			c.Locals(localsClaimsKey, claims)
 			c.Locals(localsAuthMethodKey, AuthMethodJWT)
 			c.Locals(localsUserIDKey, claims.UserID)
+			c.Locals(localsProjectScopeKey, scope)
+			c.SetContext(auth.WithProjectScope(c.Context(), scope))
 			enrichLogger(c,
 				slog.Int64("user_id", claims.UserID),
 				slog.String("auth_method", AuthMethodJWT),
@@ -211,6 +222,8 @@ func APIAuthMiddleware(issuer *auth.JWTIssuer, apiTokens *repo.APITokenRepo, sal
 		c.Locals(localsTokenScopesKey, apiToken.Scopes)
 		c.Locals(localsTokenIDKey, apiToken.ID)
 		c.Locals(localsTokenNameKey, apiToken.Name)
+		c.Locals(localsProjectScopeKey, apiToken.ProjectScope)
+		c.SetContext(auth.WithProjectScope(c.Context(), apiToken.ProjectScope))
 		enrichLogger(c,
 			slog.Int64("user_id", apiToken.UserID),
 			slog.String("auth_method", AuthMethodAPIToken),
@@ -324,4 +337,25 @@ func GetUserID(c fiber.Ctx) int64 {
 func GetAuthMethod(c fiber.Ctx) string {
 	v, _ := c.Locals(localsAuthMethodKey).(string)
 	return v
+}
+
+// GetProjectScope returns the project scope attached to the current request,
+// or an unrestricted scope if no scope was stored.
+func GetProjectScope(c fiber.Ctx) model.ProjectScope {
+	if v, ok := c.Locals(localsProjectScopeKey).(model.ProjectScope); ok {
+		return v
+	}
+	return model.ProjectScope{Mode: model.ProjectScopeAll}
+}
+
+// RequireUnrestrictedProjectScope rejects requests whose project scope is
+// restricted (project_type or projects). JWT sessions and unrestricted tokens
+// pass through.
+func RequireUnrestrictedProjectScope() fiber.Handler {
+	return func(c fiber.Ctx) error {
+		if GetProjectScope(c).IsRestricted() {
+			return ErrForbidden("project access denied")
+		}
+		return c.Next()
+	}
 }

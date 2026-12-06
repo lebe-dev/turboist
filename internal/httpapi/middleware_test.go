@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/lebe-dev/turboist/internal/db"
 	"github.com/lebe-dev/turboist/internal/httpapi"
 	"github.com/lebe-dev/turboist/internal/logging"
+	"github.com/lebe-dev/turboist/internal/model"
 	"github.com/lebe-dev/turboist/internal/repo"
 )
 
@@ -879,5 +881,255 @@ func TestGetTokenScopes_FromAPIToken(t *testing.T) {
 	}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("scopes: got %v, want %v", got, want)
+	}
+}
+
+type stubAPITokenLookup struct {
+	tokens map[string]*model.APIToken
+}
+
+func (s *stubAPITokenLookup) GetByTokenHash(_ context.Context, tokenHash string) (*model.APIToken, error) {
+	if tok, ok := s.tokens[tokenHash]; ok {
+		return tok, nil
+	}
+	return nil, repo.ErrNotFound
+}
+
+func assertProjectScopeEqual(t *testing.T, got, want model.ProjectScope) {
+	t.Helper()
+	if got.Mode != want.Mode {
+		t.Errorf("Mode: got %q, want %q", got.Mode, want.Mode)
+	}
+	switch {
+	case got.ProjectType == nil && want.ProjectType == nil:
+	case got.ProjectType == nil || want.ProjectType == nil:
+		t.Errorf("ProjectType: got %v, want %v", got.ProjectType, want.ProjectType)
+	case *got.ProjectType != *want.ProjectType:
+		t.Errorf("ProjectType: got %q, want %q", *got.ProjectType, *want.ProjectType)
+	}
+	if !slices.Equal(got.ProjectIDs, want.ProjectIDs) {
+		t.Errorf("ProjectIDs: got %v, want %v", got.ProjectIDs, want.ProjectIDs)
+	}
+}
+
+func TestGetProjectScope_NoMiddleware(t *testing.T) {
+	app := fiber.New()
+	var got model.ProjectScope
+	app.Get("/", func(c fiber.Ctx) error {
+		got = httpapi.GetProjectScope(c)
+		return c.SendStatus(fiber.StatusOK)
+	})
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	resp := doRequest(t, app, req)
+	defer func() { _ = resp.Body.Close() }()
+	if got.Mode != model.ProjectScopeAll {
+		t.Errorf("GetProjectScope without middleware: got mode %q, want %q", got.Mode, model.ProjectScopeAll)
+	}
+}
+
+func TestAPIAuthMiddleware_ProjectScope_APIToken(t *testing.T) {
+	software := model.ProjectTypeSoftware
+	cases := []struct {
+		name  string
+		scope model.ProjectScope
+	}{
+		{
+			name:  "all",
+			scope: model.ProjectScope{Mode: model.ProjectScopeAll, ProjectIDs: []int64{}},
+		},
+		{
+			name:  "project_type",
+			scope: model.ProjectScope{Mode: model.ProjectScopeProjectType, ProjectType: &software, ProjectIDs: []int64{}},
+		},
+		{
+			name:  "projects",
+			scope: model.ProjectScope{Mode: model.ProjectScopeProjects, ProjectIDs: []int64{10, 20}},
+		},
+	}
+
+	salt := []byte("test-api-token-salt-32-bytes-pad!")
+	issuer := auth.NewJWTIssuer(testSecret)
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rawToken, err := auth.GenerateAPIToken()
+			if err != nil {
+				t.Fatalf("gen token: %v", err)
+			}
+			hash := auth.HashAPIToken(rawToken, salt)
+			lookup := &stubAPITokenLookup{
+				tokens: map[string]*model.APIToken{
+					hash: {
+						ID:           1,
+						UserID:       42,
+						Name:         "scoped",
+						TokenHash:    hash,
+						Scopes:       []string{"*"},
+						ProjectScope: tc.scope,
+					},
+				},
+			}
+
+			var gotLocals model.ProjectScope
+			var gotCtx model.ProjectScope
+			var okCtx bool
+
+			app := fiber.New()
+			app.Use(httpapi.RequestIDMiddleware(slog.New(slog.NewTextHandler(io.Discard, nil))))
+			app.Use(httpapi.APIAuthMiddleware(issuer, lookup, salt))
+			app.Get("/p", func(c fiber.Ctx) error {
+				gotLocals = httpapi.GetProjectScope(c)
+				gotCtx, okCtx = auth.ProjectScopeFromContext(c.Context())
+				return c.SendStatus(fiber.StatusOK)
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "/p", nil)
+			req.Header.Set("Authorization", "Bearer "+rawToken)
+			resp := doRequest(t, app, req)
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status: got %d, want 200", resp.StatusCode)
+			}
+			assertProjectScopeEqual(t, gotLocals, tc.scope)
+			if !okCtx {
+				t.Fatal("ProjectScopeFromContext: expected ok=true")
+			}
+			assertProjectScopeEqual(t, gotCtx, tc.scope)
+		})
+	}
+}
+
+func TestAPIAuthMiddleware_ProjectScope_JWT(t *testing.T) {
+	issuer := auth.NewJWTIssuer(testSecret)
+	tok, _, err := issuer.Issue(7, 1)
+	if err != nil {
+		t.Fatalf("issue token: %v", err)
+	}
+
+	var gotLocals model.ProjectScope
+	var gotCtx model.ProjectScope
+	var okCtx bool
+
+	app := fiber.New()
+	app.Use(httpapi.RequestIDMiddleware(slog.New(slog.NewTextHandler(io.Discard, nil))))
+	app.Use(httpapi.APIAuthMiddleware(issuer, nil, nil))
+	app.Get("/p", func(c fiber.Ctx) error {
+		gotLocals = httpapi.GetProjectScope(c)
+		gotCtx, okCtx = auth.ProjectScopeFromContext(c.Context())
+		return c.SendStatus(fiber.StatusOK)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/p", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp := doRequest(t, app, req)
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", resp.StatusCode)
+	}
+	want := model.ProjectScope{Mode: model.ProjectScopeAll, ProjectIDs: []int64{}}
+	assertProjectScopeEqual(t, gotLocals, want)
+	if !okCtx {
+		t.Fatal("ProjectScopeFromContext: expected ok=true")
+	}
+	assertProjectScopeEqual(t, gotCtx, want)
+}
+
+func TestRequireUnrestrictedProjectScope(t *testing.T) {
+	issuer := auth.NewJWTIssuer(testSecret)
+	jwtTok, _, err := issuer.Issue(1, 1)
+	if err != nil {
+		t.Fatalf("issue jwt: %v", err)
+	}
+	salt := []byte("test-api-token-salt-32-bytes-pad!")
+	software := model.ProjectTypeSoftware
+
+	makeToken := func(scope model.ProjectScope) (string, *stubAPITokenLookup) {
+		raw, err := auth.GenerateAPIToken()
+		if err != nil {
+			t.Fatalf("gen token: %v", err)
+		}
+		hash := auth.HashAPIToken(raw, salt)
+		return raw, &stubAPITokenLookup{
+			tokens: map[string]*model.APIToken{
+				hash: {
+					ID:           1,
+					UserID:       1,
+					Name:         "test",
+					TokenHash:    hash,
+					Scopes:       []string{"*"},
+					ProjectScope: scope,
+				},
+			},
+		}
+	}
+
+	allTok, allLookup := makeToken(model.ProjectScope{Mode: model.ProjectScopeAll, ProjectIDs: []int64{}})
+	typeTok, typeLookup := makeToken(model.ProjectScope{Mode: model.ProjectScopeProjectType, ProjectType: &software, ProjectIDs: []int64{}})
+	projTok, projLookup := makeToken(model.ProjectScope{Mode: model.ProjectScopeProjects, ProjectIDs: []int64{5}})
+
+	cases := []struct {
+		name       string
+		bearer     string
+		lookup     *stubAPITokenLookup
+		wantStatus int
+		wantCode   string
+	}{
+		{
+			name:       "jwt_allowed",
+			bearer:     jwtTok,
+			lookup:     nil,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "all_token_allowed",
+			bearer:     allTok,
+			lookup:     allLookup,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "project_type_token_forbidden",
+			bearer:     typeTok,
+			lookup:     typeLookup,
+			wantStatus: http.StatusForbidden,
+			wantCode:   httpapi.CodeForbidden,
+		},
+		{
+			name:       "projects_token_forbidden",
+			bearer:     projTok,
+			lookup:     projLookup,
+			wantStatus: http.StatusForbidden,
+			wantCode:   httpapi.CodeForbidden,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app := fiber.New(fiber.Config{ErrorHandler: func(c fiber.Ctx, err error) error {
+				var ae *httpapi.AppError
+				if errors.As(err, &ae) {
+					return c.Status(ae.HTTPStatus).SendString(ae.Code)
+				}
+				return c.Status(500).SendString(err.Error())
+			}})
+			app.Use(httpapi.RequestIDMiddleware(slog.New(slog.NewTextHandler(io.Discard, nil))))
+			app.Use(httpapi.APIAuthMiddleware(issuer, tc.lookup, salt))
+			app.Get("/p", httpapi.RequireUnrestrictedProjectScope(), func(c fiber.Ctx) error {
+				return c.SendStatus(fiber.StatusOK)
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "/p", nil)
+			req.Header.Set("Authorization", "Bearer "+tc.bearer)
+			resp := doRequest(t, app, req)
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != tc.wantStatus {
+				t.Fatalf("status: got %d, want %d", resp.StatusCode, tc.wantStatus)
+			}
+			if tc.wantCode != "" {
+				body, _ := io.ReadAll(resp.Body)
+				if string(body) != tc.wantCode {
+					t.Errorf("code: got %q, want %q", string(body), tc.wantCode)
+				}
+			}
+		})
 	}
 }

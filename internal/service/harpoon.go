@@ -123,19 +123,23 @@ func (s *HarpoonService) Detach(ctx context.Context, userID int64, ref model.Har
 
 // hydrate resolves titles for each stored ref. References whose target no
 // longer exists are dropped; if any were dropped the cleaned set is persisted.
+// Disallowed references under a restricted project scope are omitted from the
+// returned slots without pruning them from persisted settings.
 func (s *HarpoonService) hydrate(ctx context.Context, userID int64, settings *model.UserSettings) ([]HarpoonSlot, error) {
 	slots := make([]HarpoonSlot, 0, len(settings.Harpoon))
 	alive := make([]model.HarpoonRef, 0, len(settings.Harpoon))
 	for _, ref := range settings.Harpoon {
-		title, err := s.title(ctx, ref)
+		title, allowed, err := s.titleAndAllowed(ctx, ref)
 		if err != nil {
 			if errors.Is(err, repo.ErrNotFound) {
 				continue // self-heal: drop reference to a deleted entity
 			}
 			return nil, err
 		}
-		slots = append(slots, HarpoonSlot{Kind: ref.Kind, ID: ref.ID, Title: title})
 		alive = append(alive, ref)
+		if allowed {
+			slots = append(slots, HarpoonSlot{Kind: ref.Kind, ID: ref.ID, Title: title})
+		}
 	}
 
 	if len(alive) != len(settings.Harpoon) {
@@ -151,20 +155,43 @@ func (s *HarpoonService) hydrate(ctx context.Context, userID int64, settings *mo
 // title resolves the current title of ref, returning repo.ErrNotFound when the
 // target does not exist or the kind is unknown.
 func (s *HarpoonService) title(ctx context.Context, ref model.HarpoonRef) (string, error) {
+	title, _, err := s.titleAndAllowed(ctx, ref)
+	return title, err
+}
+
+func (s *HarpoonService) titleAndAllowed(ctx context.Context, ref model.HarpoonRef) (string, bool, error) {
+	scope, hasScope := model.ProjectScopeFromContext(ctx)
+	restricted := hasScope && scope.IsRestricted()
 	switch ref.Kind {
 	case model.HarpoonKindTask:
 		t, err := s.tasks.Get(ctx, ref.ID)
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
-		return t.Title, nil
+		if !restricted {
+			return t.Title, true, nil
+		}
+		if t.ProjectID == nil {
+			return t.Title, false, nil
+		}
+		p, err := s.projects.Get(ctx, *t.ProjectID)
+		if err != nil {
+			if errors.Is(err, repo.ErrNotFound) {
+				return t.Title, false, nil
+			}
+			return "", false, err
+		}
+		return t.Title, scope.AllowsProject(p.ID, p.Type), nil
 	case model.HarpoonKindProject:
 		p, err := s.projects.Get(ctx, ref.ID)
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
-		return p.Title, nil
+		if !restricted {
+			return p.Title, true, nil
+		}
+		return p.Title, scope.AllowsProject(p.ID, p.Type), nil
 	default:
-		return "", repo.ErrNotFound
+		return "", false, repo.ErrNotFound
 	}
 }

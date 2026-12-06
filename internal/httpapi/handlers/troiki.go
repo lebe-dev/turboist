@@ -19,19 +19,21 @@ const (
 
 // TroikiHandler exposes the Troiki view, start, and category-assignment endpoints.
 type TroikiHandler struct {
-	svc     *service.TroikiService
-	baseURL string
+	svc      *service.TroikiService
+	projects *repo.ProjectRepo
+	baseURL  string
 }
 
-func NewTroikiHandler(svc *service.TroikiService, baseURL string) *TroikiHandler {
-	return &TroikiHandler{svc: svc, baseURL: baseURL}
+func NewTroikiHandler(svc *service.TroikiService, projects *repo.ProjectRepo, baseURL string) *TroikiHandler {
+	return &TroikiHandler{svc: svc, projects: projects, baseURL: baseURL}
 }
 
 // Register wires routes onto the authenticated /api/v1 group.
 func (h *TroikiHandler) Register(r fiber.Router) {
+	unrestricted := httpapi.RequireUnrestrictedProjectScope()
 	r.Get("/troiki", httpapi.RequireScope("troiki:read"), h.view)
-	r.Post("/troiki/start", httpapi.RequireScope("troiki:write"), h.start)
-	r.Post("/troiki/reset", httpapi.RequireScope("troiki:write"), h.reset)
+	r.Post("/troiki/start", unrestricted, httpapi.RequireScope("troiki:write"), h.start)
+	r.Post("/troiki/reset", unrestricted, httpapi.RequireScope("troiki:write"), h.reset)
 	r.Post("/projects/:id/troiki", httpapi.RequireScope("projects:write"), h.setProjectCategory)
 }
 
@@ -131,6 +133,9 @@ func (h *TroikiHandler) setProjectCategory(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, opTroikiSetCategory, slog.Int64("project_id", id))
+	if appErr := ensureProjectIDAllowed(c, h.projects, &id); appErr != nil {
+		return appErr
+	}
 	var req SetTroikiCategoryRequest
 	if err := c.Bind().JSON(&req); err != nil {
 		logValidation(c, opTroikiSetCategory, "invalid body")

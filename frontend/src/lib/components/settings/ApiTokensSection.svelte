@@ -10,10 +10,15 @@
 	import {
 		getApiClient,
 		apiTokens,
+		projects,
 		SCOPE_RESOURCES,
 		type APIToken,
-		type APITokenWithSecret
+		type APITokenWithSecret,
+		type Project,
+		type ProjectScopeMode,
+		type ProjectType
 	} from '$lib/api';
+	import type { CreateAPITokenOptions } from '$lib/api/endpoints/api-tokens';
 	import { describeError } from '$lib/utils/taskActions';
 	import { Input } from '$lib/components/ui/input';
 	import { Button } from '$lib/components/ui/button';
@@ -43,9 +48,29 @@
 	let fullAccess = $state(false);
 	let scopesState = $state<ScopeState>(makeEmptyScopes());
 
+	let availableProjects = $state<Project[]>([]);
+	let projectScopeMode = $state<ProjectScopeMode>('all');
+	let selectedProjectType = $state<ProjectType | null>(null);
+	let selectedProjectIds = $state<number[]>([]);
+	let projectSearch = $state('');
+
+	const projectsById = $derived(new Map(availableProjects.map((p) => [p.id, p])));
+
+	const filteredProjects = $derived.by(() => {
+		const q = projectSearch.trim().toLowerCase();
+		if (!q) return availableProjects;
+		return availableProjects.filter((p) => p.title.toLowerCase().includes(q));
+	});
+
 	const hasAnyScope = $derived(
 		fullAccess ||
 			SCOPE_RESOURCES.some((r) => scopesState[r.resource].read || scopesState[r.resource].write)
+	);
+
+	const isProjectScopeValid = $derived(
+		projectScopeMode === 'all' ||
+			(projectScopeMode === 'project_type' && selectedProjectType !== null) ||
+			(projectScopeMode === 'projects' && selectedProjectIds.length > 0)
 	);
 
 	function normalizeScopes(): string[] {
@@ -99,10 +124,28 @@
 		}
 	}
 
+	function setProjectScopeMode(mode: ProjectScopeMode) {
+		projectScopeMode = mode;
+	}
+
+	function toggleProject(id: number, checked: boolean) {
+		if (checked) {
+			if (!selectedProjectIds.includes(id)) {
+				selectedProjectIds = [...selectedProjectIds, id];
+			}
+		} else {
+			selectedProjectIds = selectedProjectIds.filter((pid) => pid !== id);
+		}
+	}
+
 	function resetForm() {
 		newName = '';
 		fullAccess = false;
 		scopesState = makeEmptyScopes();
+		projectScopeMode = 'all';
+		selectedProjectType = null;
+		selectedProjectIds = [];
+		projectSearch = '';
 	}
 
 	onMount(async () => {
@@ -113,13 +156,25 @@
 		const client = getApiClient();
 		if (!client) return;
 		loading = true;
-		try {
-			tokens = await apiTokens.list(client);
-		} catch (err) {
-			toast.error(describeError(err, $t('settings.api.loadFailed')));
-		} finally {
-			loading = false;
-		}
+		await Promise.all([
+			(async () => {
+				try {
+					tokens = await apiTokens.list(client);
+				} catch (err) {
+					toast.error(describeError(err, $t('settings.api.loadFailed')));
+				} finally {
+					loading = false;
+				}
+			})(),
+			(async () => {
+				try {
+					const page = await projects.list(client, { limit: 1000 });
+					availableProjects = page.items;
+				} catch {
+					// Projects list is optional for displaying tokens; missing names fall back to IDs
+				}
+			})()
+		]);
 	}
 
 	async function onGenerate() {
@@ -130,17 +185,34 @@
 			toast.error($t('settings.api.scopes.emptyError'));
 			return;
 		}
+		if (projectScopeMode === 'project_type' && !selectedProjectType) {
+			toast.error($t('settings.api.projectScope.typeRequired'));
+			return;
+		}
+		if (projectScopeMode === 'projects' && selectedProjectIds.length === 0) {
+			toast.error($t('settings.api.projectScope.projectsRequired'));
+			return;
+		}
 		const client = getApiClient();
 		if (!client) return;
+		const options: CreateAPITokenOptions =
+			projectScopeMode === 'project_type'
+				? { projectScopeMode: 'project_type', projectType: selectedProjectType }
+				: projectScopeMode === 'projects'
+					? { projectScopeMode: 'projects', projectIds: selectedProjectIds }
+					: { projectScopeMode: 'all' };
 		creating = true;
 		try {
-			const created = await apiTokens.create(client, name, scopes);
+			const created = await apiTokens.create(client, name, scopes, options);
 			createdToken = created;
 			tokens = [
 				{
 					id: created.id,
 					name: created.name,
 					scopes: created.scopes,
+					projectScopeMode: created.projectScopeMode,
+					projectType: created.projectType,
+					projectIds: created.projectIds,
 					createdAt: created.createdAt
 				},
 				...tokens
@@ -202,6 +274,36 @@
 		const resourceLabel = $t(`settings.api.scopes.resources.${resource}`);
 		const actionLabel = action === 'write' ? $t('settings.api.scopes.write') : $t('settings.api.scopes.read');
 		return `${resourceLabel}: ${actionLabel}`;
+	}
+
+	function projectScopeBadgeLabel(tk: APIToken): string {
+		if (tk.projectScopeMode === 'project_type') {
+			return tk.projectType === 'software'
+				? $t('settings.api.projectScope.badges.software')
+				: $t('settings.api.projectScope.badges.generic');
+		}
+		if (tk.projectScopeMode === 'projects') {
+			const ids = tk.projectIds ?? [];
+			if (ids.length === 0) {
+				return $t('settings.api.projectScope.badges.emptyProjects');
+			}
+			const resolved = ids.map((id) => {
+				const proj = projectsById.get(id);
+				return proj
+					? proj.title
+					: $t('settings.api.projectScope.badges.unknownProject', { values: { id } });
+			});
+			if (resolved.length <= 3) {
+				return resolved.join(', ');
+			}
+			return $t('settings.api.projectScope.badges.moreProjects', {
+				values: {
+					names: resolved.slice(0, 2).join(', '),
+					count: resolved.length - 2
+				}
+			});
+		}
+		return $t('settings.api.projectScope.badges.all');
 	}
 </script>
 
@@ -336,11 +438,137 @@
 			</div>
 		</div>
 
+		<div class="flex flex-col gap-2">
+			<span class="text-xs font-medium text-muted-foreground">
+				{$t('settings.api.projectScope.title')}
+			</span>
+			<div
+				class="flex flex-wrap gap-2"
+				role="radiogroup"
+				aria-label={$t('settings.api.projectScope.title')}
+			>
+				<Button
+					type="button"
+					role="radio"
+					aria-checked={projectScopeMode === 'all'}
+					variant={projectScopeMode === 'all' ? 'default' : 'outline'}
+					size="sm"
+					onclick={() => setProjectScopeMode('all')}
+					disabled={creating}
+				>
+					{$t('settings.api.projectScope.modes.all')}
+				</Button>
+				<Button
+					type="button"
+					role="radio"
+					aria-checked={projectScopeMode === 'project_type'}
+					variant={projectScopeMode === 'project_type' ? 'default' : 'outline'}
+					size="sm"
+					onclick={() => setProjectScopeMode('project_type')}
+					disabled={creating}
+				>
+					{$t('settings.api.projectScope.modes.projectType')}
+				</Button>
+				<Button
+					type="button"
+					role="radio"
+					aria-checked={projectScopeMode === 'projects'}
+					variant={projectScopeMode === 'projects' ? 'default' : 'outline'}
+					size="sm"
+					onclick={() => setProjectScopeMode('projects')}
+					disabled={creating}
+				>
+					{$t('settings.api.projectScope.modes.projects')}
+				</Button>
+			</div>
+
+			{#if projectScopeMode === 'project_type'}
+				<div class="flex flex-col gap-1.5 rounded-md border border-border bg-muted/20 p-3">
+					<span class="text-xs font-medium text-muted-foreground">
+						{$t('settings.api.projectScope.typeLabel')}
+					</span>
+					<div
+						class="flex flex-wrap gap-2"
+						role="radiogroup"
+						aria-label={$t('settings.api.projectScope.typeLabel')}
+					>
+						<Button
+							type="button"
+							role="radio"
+							aria-checked={selectedProjectType === 'generic'}
+							variant={selectedProjectType === 'generic' ? 'default' : 'outline'}
+							size="sm"
+							onclick={() => (selectedProjectType = 'generic')}
+							disabled={creating}
+						>
+							{$t('settings.api.projectScope.types.generic')}
+						</Button>
+						<Button
+							type="button"
+							role="radio"
+							aria-checked={selectedProjectType === 'software'}
+							variant={selectedProjectType === 'software' ? 'default' : 'outline'}
+							size="sm"
+							onclick={() => (selectedProjectType = 'software')}
+							disabled={creating}
+						>
+							{$t('settings.api.projectScope.types.software')}
+						</Button>
+					</div>
+					{#if selectedProjectType === null}
+						<p class="text-xs text-muted-foreground">
+							{$t('settings.api.projectScope.typeRequired')}
+						</p>
+					{/if}
+				</div>
+			{:else if projectScopeMode === 'projects'}
+				<div class="flex flex-col gap-2 rounded-md border border-border bg-muted/20 p-3">
+					<Input
+						type="text"
+						placeholder={$t('settings.api.projectScope.searchPlaceholder')}
+						bind:value={projectSearch}
+						disabled={creating}
+						class="sm:max-w-xs"
+					/>
+					{#if availableProjects.length === 0}
+						<p class="text-xs text-muted-foreground">
+							{$t('settings.api.projectScope.noProjects')}
+						</p>
+					{:else if filteredProjects.length === 0}
+						<p class="text-xs text-muted-foreground">
+							{$t('settings.api.projectScope.noMatchingProjects')}
+						</p>
+					{:else}
+						<ul class="flex max-h-44 flex-col gap-1 overflow-y-auto rounded-md border border-border bg-background p-2">
+							{#each filteredProjects as proj (proj.id)}
+								<li>
+									<label class="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-muted/40">
+										<Checkbox
+											checked={selectedProjectIds.includes(proj.id)}
+											disabled={creating}
+											aria-label={proj.title}
+											onCheckedChange={(v) => toggleProject(proj.id, v === true)}
+										/>
+										<span class="truncate text-sm">{proj.title}</span>
+									</label>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					{#if selectedProjectIds.length === 0}
+						<p class="text-xs text-muted-foreground">
+							{$t('settings.api.projectScope.projectsRequired')}
+						</p>
+					{/if}
+				</div>
+			{/if}
+		</div>
+
 		<div>
 			<Button
 				type="submit"
 				variant="secondary"
-				disabled={creating || newName.trim() === '' || !hasAnyScope}
+				disabled={creating || newName.trim() === '' || !hasAnyScope || !isProjectScopeValid}
 			>
 				<PlusIcon class="size-4" />
 				{creating ? $t('settings.api.generating') : $t('settings.api.generate')}
@@ -363,8 +591,8 @@
 						<span class="text-xs text-muted-foreground">
 							{$t('settings.api.created')}: {formatDate(tk.createdAt)}
 						</span>
-						{#if tk.scopes && tk.scopes.length > 0}
-							<div class="flex flex-wrap gap-1">
+						<div class="flex flex-wrap gap-1">
+							{#if tk.scopes && tk.scopes.length > 0}
 								{#if tk.scopes.includes('*')}
 									<Badge variant="default">{$t('settings.api.scopes.fullBadge')}</Badge>
 								{:else}
@@ -372,8 +600,9 @@
 										<Badge variant="secondary">{scopeBadgeLabel(scope)}</Badge>
 									{/each}
 								{/if}
-							</div>
-						{/if}
+							{/if}
+							<Badge variant="outline">{projectScopeBadgeLabel(tk)}</Badge>
+						</div>
 					</div>
 					<button
 						type="button"

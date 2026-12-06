@@ -6,6 +6,8 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+
+	"github.com/lebe-dev/turboist/internal/model"
 )
 
 func TestAPITokenRepo_CRUD(t *testing.T) {
@@ -137,6 +139,293 @@ func TestAPITokenRepo_BackwardCompat_DefaultWildcard(t *testing.T) {
 	want := []string{"*"}
 	if !reflect.DeepEqual(tok.Scopes, want) {
 		t.Errorf("legacy scopes default: got %v, want %v", tok.Scopes, want)
+	}
+	if tok.ProjectScope.Mode != model.ProjectScopeAll {
+		t.Errorf("legacy project scope mode: got %q, want %q", tok.ProjectScope.Mode, model.ProjectScopeAll)
+	}
+	if tok.ProjectScope.ProjectType != nil {
+		t.Errorf("legacy project scope type: got %v, want nil", tok.ProjectScope.ProjectType)
+	}
+	if tok.ProjectScope.ProjectIDs == nil || len(tok.ProjectScope.ProjectIDs) != 0 {
+		t.Errorf("legacy project scope IDs: got %#v, want non-nil empty slice", tok.ProjectScope.ProjectIDs)
+	}
+	if tok.ProjectScope.IsRestricted() {
+		t.Errorf("legacy token must not be restricted")
+	}
+}
+
+func seedProjectsForTokenTest(t *testing.T, db *sql.DB) (*ProjectRepo, []model.Project) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := NewUserRepo(db).Create(ctx, "admin", "h"); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	c, err := NewContextRepo(db).Create(ctx, "work", "blue", false)
+	if err != nil {
+		t.Fatalf("seed context: %v", err)
+	}
+	pr := NewProjectRepo(db, NewProjectLabelsRepo(db))
+	p1, err := pr.Create(ctx, CreateProject{ContextID: c.ID, Title: "alpha", Color: "blue", Type: model.ProjectTypeGeneric})
+	if err != nil {
+		t.Fatalf("seed p1: %v", err)
+	}
+	p2, err := pr.Create(ctx, CreateProject{ContextID: c.ID, Title: "beta", Color: "green", Type: model.ProjectTypeSoftware})
+	if err != nil {
+		t.Fatalf("seed p2: %v", err)
+	}
+	p3, err := pr.Create(ctx, CreateProject{ContextID: c.ID, Title: "gamma", Color: "red", Type: model.ProjectTypeSoftware})
+	if err != nil {
+		t.Fatalf("seed p3: %v", err)
+	}
+	return pr, []model.Project{*p1, *p2, *p3}
+}
+
+func TestAPITokenRepo_ProjectScope_All(t *testing.T) {
+	db := setupTestDB(t)
+	if _, err := NewUserRepo(db).Create(context.Background(), "admin", "h"); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	r := NewAPITokenRepo(db)
+	ctx := context.Background()
+
+	created, err := r.CreateWithProjectScope(ctx, 1, "all-tok", "hash-all", []string{"*"}, model.ProjectScope{
+		Mode: model.ProjectScopeAll,
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	check := func(label string, tok model.APIToken) {
+		t.Helper()
+		if tok.ProjectScope.Mode != model.ProjectScopeAll {
+			t.Errorf("%s: mode = %q, want %q", label, tok.ProjectScope.Mode, model.ProjectScopeAll)
+		}
+		if tok.ProjectScope.ProjectType != nil {
+			t.Errorf("%s: project_type = %v, want nil", label, tok.ProjectScope.ProjectType)
+		}
+		if tok.ProjectScope.ProjectIDs == nil || len(tok.ProjectScope.ProjectIDs) != 0 {
+			t.Errorf("%s: project_ids = %#v, want non-nil empty", label, tok.ProjectScope.ProjectIDs)
+		}
+		if tok.ProjectScope.IsRestricted() {
+			t.Errorf("%s: IsRestricted() = true, want false", label)
+		}
+		if !tok.ProjectScope.AllowsProject(1, model.ProjectTypeGeneric) || !tok.ProjectScope.AllowsProject(2, model.ProjectTypeSoftware) {
+			t.Errorf("%s: expected AllowsProject true for all types", label)
+		}
+	}
+
+	check("create", *created)
+	byHash, err := r.GetByTokenHash(ctx, "hash-all")
+	if err != nil {
+		t.Fatalf("get by hash: %v", err)
+	}
+	check("GetByTokenHash", *byHash)
+	list, err := r.ListByUser(ctx, 1)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("list len = %d, want 1", len(list))
+	}
+	check("ListByUser", list[0])
+}
+
+func TestAPITokenRepo_ProjectScope_ProjectType(t *testing.T) {
+	db := setupTestDB(t)
+	if _, err := NewUserRepo(db).Create(context.Background(), "admin", "h"); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	r := NewAPITokenRepo(db)
+	ctx := context.Background()
+
+	pt := model.ProjectTypeSoftware
+	created, err := r.CreateWithProjectScope(ctx, 1, "sw-tok", "hash-sw", []string{"*"}, model.ProjectScope{
+		Mode:        model.ProjectScopeProjectType,
+		ProjectType: &pt,
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	check := func(label string, tok model.APIToken) {
+		t.Helper()
+		if tok.ProjectScope.Mode != model.ProjectScopeProjectType {
+			t.Errorf("%s: mode = %q, want %q", label, tok.ProjectScope.Mode, model.ProjectScopeProjectType)
+		}
+		if tok.ProjectScope.ProjectType == nil || *tok.ProjectScope.ProjectType != model.ProjectTypeSoftware {
+			t.Errorf("%s: project_type = %v, want %q", label, tok.ProjectScope.ProjectType, model.ProjectTypeSoftware)
+		}
+		if tok.ProjectScope.ProjectIDs == nil || len(tok.ProjectScope.ProjectIDs) != 0 {
+			t.Errorf("%s: project_ids = %#v, want non-nil empty", label, tok.ProjectScope.ProjectIDs)
+		}
+		if !tok.ProjectScope.IsRestricted() {
+			t.Errorf("%s: IsRestricted() = false, want true", label)
+		}
+		if !tok.ProjectScope.AllowsProject(10, model.ProjectTypeSoftware) {
+			t.Errorf("%s: expected software project to be allowed", label)
+		}
+		if tok.ProjectScope.AllowsProject(10, model.ProjectTypeGeneric) {
+			t.Errorf("%s: expected generic project to be denied", label)
+		}
+	}
+
+	check("create", *created)
+	byHash, err := r.GetByTokenHash(ctx, "hash-sw")
+	if err != nil {
+		t.Fatalf("get by hash: %v", err)
+	}
+	check("GetByTokenHash", *byHash)
+	list, err := r.ListByUser(ctx, 1)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("list len = %d, want 1", len(list))
+	}
+	check("ListByUser", list[0])
+}
+
+func TestAPITokenRepo_ProjectScope_Projects(t *testing.T) {
+	db := setupTestDB(t)
+	_, projects := seedProjectsForTokenTest(t, db)
+	r := NewAPITokenRepo(db)
+	ctx := context.Background()
+
+	// Pass unsorted and duplicate IDs to verify sorted, deduplicated persistence.
+	created, err := r.CreateWithProjectScope(ctx, 1, "proj-tok", "hash-proj", []string{"*"}, model.ProjectScope{
+		Mode:       model.ProjectScopeProjects,
+		ProjectIDs: []int64{projects[2].ID, projects[0].ID, projects[2].ID},
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	wantIDs := []int64{projects[0].ID, projects[2].ID}
+	check := func(label string, tok model.APIToken) {
+		t.Helper()
+		if tok.ProjectScope.Mode != model.ProjectScopeProjects {
+			t.Errorf("%s: mode = %q, want %q", label, tok.ProjectScope.Mode, model.ProjectScopeProjects)
+		}
+		if tok.ProjectScope.ProjectType != nil {
+			t.Errorf("%s: project_type = %v, want nil", label, tok.ProjectScope.ProjectType)
+		}
+		if !reflect.DeepEqual(tok.ProjectScope.ProjectIDs, wantIDs) {
+			t.Errorf("%s: project_ids = %v, want %v", label, tok.ProjectScope.ProjectIDs, wantIDs)
+		}
+		if !tok.ProjectScope.IsRestricted() {
+			t.Errorf("%s: IsRestricted() = false, want true", label)
+		}
+		if !tok.ProjectScope.AllowsProject(projects[0].ID, model.ProjectTypeGeneric) {
+			t.Errorf("%s: expected project %d allowed", label, projects[0].ID)
+		}
+		if tok.ProjectScope.AllowsProject(projects[1].ID, model.ProjectTypeSoftware) {
+			t.Errorf("%s: expected project %d denied", label, projects[1].ID)
+		}
+	}
+
+	check("create", *created)
+	byHash, err := r.GetByTokenHash(ctx, "hash-proj")
+	if err != nil {
+		t.Fatalf("get by hash: %v", err)
+	}
+	check("GetByTokenHash", *byHash)
+	list, err := r.ListByUser(ctx, 1)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("list len = %d, want 1", len(list))
+	}
+	check("ListByUser", list[0])
+}
+
+func TestAPITokenRepo_ProjectScope_DeleteProjects_FailClosed(t *testing.T) {
+	db := setupTestDB(t)
+	pr, projects := seedProjectsForTokenTest(t, db)
+	r := NewAPITokenRepo(db)
+	ctx := context.Background()
+
+	created, err := r.CreateWithProjectScope(ctx, 1, "proj-tok", "hash-proj", []string{"*"}, model.ProjectScope{
+		Mode:       model.ProjectScopeProjects,
+		ProjectIDs: []int64{projects[0].ID, projects[1].ID},
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Delete one referenced project; the other remains.
+	if err := pr.Delete(ctx, projects[0].ID); err != nil {
+		t.Fatalf("delete p0: %v", err)
+	}
+	afterOne, err := r.GetByTokenHash(ctx, "hash-proj")
+	if err != nil {
+		t.Fatalf("get after one delete: %v", err)
+	}
+	if !reflect.DeepEqual(afterOne.ProjectScope.ProjectIDs, []int64{projects[1].ID}) {
+		t.Fatalf("after deleting p0: got %v, want [%d]", afterOne.ProjectScope.ProjectIDs, projects[1].ID)
+	}
+
+	// Delete the remaining referenced project; token must stay in projects mode with empty IDs (fail-closed).
+	if err := pr.Delete(ctx, projects[1].ID); err != nil {
+		t.Fatalf("delete p1: %v", err)
+	}
+
+	checkFailClosed := func(label string, tok model.APIToken) {
+		t.Helper()
+		if tok.ProjectScope.Mode != model.ProjectScopeProjects {
+			t.Errorf("%s: mode = %q, want %q", label, tok.ProjectScope.Mode, model.ProjectScopeProjects)
+		}
+		if tok.ProjectScope.ProjectIDs == nil || len(tok.ProjectScope.ProjectIDs) != 0 {
+			t.Errorf("%s: project_ids = %#v, want non-nil empty slice", label, tok.ProjectScope.ProjectIDs)
+		}
+		if !tok.ProjectScope.IsRestricted() {
+			t.Errorf("%s: IsRestricted() = false, want true", label)
+		}
+		for _, p := range projects {
+			if tok.ProjectScope.AllowsProject(p.ID, p.Type) {
+				t.Errorf("%s: AllowsProject(%d) = true, want false", label, p.ID)
+			}
+		}
+	}
+
+	got, err := r.Get(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	checkFailClosed("Get", *got)
+
+	byHash, err := r.GetByTokenHash(ctx, "hash-proj")
+	if err != nil {
+		t.Fatalf("get by hash: %v", err)
+	}
+	checkFailClosed("GetByTokenHash", *byHash)
+
+	list, err := r.ListByUser(ctx, 1)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("list len = %d, want 1", len(list))
+	}
+	checkFailClosed("ListByUser", list[0])
+}
+
+func TestAPITokenRepo_ProjectScope_CreateTransactionalRollback(t *testing.T) {
+	db := setupTestDB(t)
+	_, projects := seedProjectsForTokenTest(t, db)
+	r := NewAPITokenRepo(db)
+	ctx := context.Background()
+
+	// Reference one valid project and one non-existent project ID to trigger FK failure.
+	if _, err := r.CreateWithProjectScope(ctx, 1, "bad-tok", "hash-bad", []string{"*"}, model.ProjectScope{
+		Mode:       model.ProjectScopeProjects,
+		ProjectIDs: []int64{projects[0].ID, 99999},
+	}); err == nil {
+		t.Fatalf("expected error for non-existent project ID")
+	}
+
+	if _, err := r.GetByTokenHash(ctx, "hash-bad"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected token insert to roll back, got err=%v", err)
 	}
 }
 

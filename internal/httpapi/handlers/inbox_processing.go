@@ -54,11 +54,12 @@ func NewInboxProcessingHandler(
 }
 
 func (h *InboxProcessingHandler) Register(r fiber.Router) {
-	r.Get("/inbox/processing", httpapi.RequireScope(auth.ScopeSettingsRead), h.status)
-	r.Post("/inbox/processing/run", httpapi.RequireScope(auth.ScopeTasksWrite), h.run)
-	r.Post("/inbox/processing/preview", httpapi.RequireScope(auth.ScopeSettingsRead), h.preview)
-	r.Get("/inbox/processing/log", httpapi.RequireScope(auth.ScopeTasksRead), h.log)
-	r.Post("/inbox/processing/log/:id/revert", httpapi.RequireScope(auth.ScopeTasksWrite), h.revert)
+	unrestricted := httpapi.RequireUnrestrictedProjectScope()
+	r.Get("/inbox/processing", unrestricted, httpapi.RequireScope(auth.ScopeSettingsRead), h.status)
+	r.Post("/inbox/processing/run", unrestricted, httpapi.RequireScope(auth.ScopeTasksWrite), h.run)
+	r.Post("/inbox/processing/preview", unrestricted, httpapi.RequireScope(auth.ScopeSettingsRead), h.preview)
+	r.Get("/inbox/processing/log", unrestricted, httpapi.RequireScope(auth.ScopeTasksRead), h.log)
+	r.Post("/inbox/processing/log/:id/revert", unrestricted, httpapi.RequireScope(auth.ScopeTasksWrite), h.revert)
 	r.Put("/app-settings/inbox-processing", httpapi.RequireScope(auth.ScopeSettingsWrite), h.putSettings)
 }
 

@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lebe-dev/turboist/internal/auth"
+	"github.com/lebe-dev/turboist/internal/model"
 )
 
 // permissionsToolName always appears in tools/list and is always callable: a
@@ -91,12 +92,14 @@ func (h *Handler) permissionsHandler(a AuthInfo, availableTools int) mcp.ToolHan
 		effective := slices.Clone(auth.ValidScopes)
 		if a.Method != AuthMethodJWT {
 			granted = sortedCopy(a.Scopes)
-			if a.FullAccess() {
+			if slices.Contains(a.Scopes, auth.ScopeWildcard) {
 				effective = slices.Clone(auth.ValidScopes)
 			} else {
 				effective = sortedCopy(a.Scopes)
 			}
 		}
+
+		scopeMode, projectType, projectIDs := resolveProjectScopeOutput(a)
 
 		out := tokenPermissions{
 			AuthMethod:          a.Method,
@@ -104,6 +107,9 @@ func (h *Handler) permissionsHandler(a AuthInfo, availableTools int) mcp.ToolHan
 			FullAccess:          a.FullAccess(),
 			GrantedScopes:       granted,
 			EffectiveScopes:     effective,
+			ProjectScopeMode:    scopeMode,
+			ProjectType:         projectType,
+			ProjectIDs:          projectIDs,
 			AvailableToolsCount: availableTools,
 		}
 		raw, err := json.Marshal(out)
@@ -112,6 +118,24 @@ func (h *Handler) permissionsHandler(a AuthInfo, availableTools int) mcp.ToolHan
 		}
 		return textResult(string(raw), false), nil
 	}
+}
+
+func resolveProjectScopeOutput(a AuthInfo) (model.ProjectScopeMode, *model.ProjectType, []int64) {
+	mode := a.ProjectScope.Mode
+	if a.Method == AuthMethodJWT || mode == "" {
+		return model.ProjectScopeAll, nil, []int64{}
+	}
+	var projectType *model.ProjectType
+	if mode == model.ProjectScopeProjectType && a.ProjectScope.ProjectType != nil {
+		pt := *a.ProjectScope.ProjectType
+		projectType = &pt
+	}
+	projectIDs := []int64{}
+	if mode == model.ProjectScopeProjects && len(a.ProjectScope.ProjectIDs) > 0 {
+		projectIDs = slices.Clone(a.ProjectScope.ProjectIDs)
+		slices.Sort(projectIDs)
+	}
+	return mode, projectType, projectIDs
 }
 
 // toolHandler dispatches one catalog tool through the mounted API.
@@ -259,10 +283,13 @@ func sortedCopy(values []string) []string {
 
 // tokenPermissions is the get_token_permissions output.
 type tokenPermissions struct {
-	AuthMethod          string   `json:"authMethod"`
-	TokenName           string   `json:"tokenName"`
-	FullAccess          bool     `json:"fullAccess"`
-	GrantedScopes       []string `json:"grantedScopes"`
-	EffectiveScopes     []string `json:"effectiveScopes"`
-	AvailableToolsCount int      `json:"availableToolsCount"`
+	AuthMethod          string                 `json:"authMethod"`
+	TokenName           string                 `json:"tokenName"`
+	FullAccess          bool                   `json:"fullAccess"`
+	GrantedScopes       []string               `json:"grantedScopes"`
+	EffectiveScopes     []string               `json:"effectiveScopes"`
+	ProjectScopeMode    model.ProjectScopeMode `json:"projectScopeMode"`
+	ProjectType         *model.ProjectType     `json:"projectType"`
+	ProjectIDs          []int64                `json:"projectIds"`
+	AvailableToolsCount int                    `json:"availableToolsCount"`
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/lebe-dev/turboist/internal/auth"
 	"github.com/lebe-dev/turboist/internal/httpapi"
+	"github.com/lebe-dev/turboist/internal/model"
 	"github.com/lebe-dev/turboist/internal/repo"
 )
 
@@ -556,5 +557,82 @@ func TestSyncChanges_DanglingUpsertServedAsTombstone(t *testing.T) {
 	}
 	if got.Data != nil {
 		t.Errorf("data: got %s, want it absent", got.Data)
+	}
+}
+
+func TestSync_ProjectScope(t *testing.T) {
+	e := setupAPIEnv(t)
+	ctx := context.Background()
+	c, err := e.ctxs.Create(ctx, "Work", "blue", false)
+	if err != nil {
+		t.Fatalf("create context: %v", err)
+	}
+	p, err := e.projects.Create(ctx, repo.CreateProject{ContextID: c.ID, Title: "Proj", Color: "red"})
+	if err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+
+	issueScoped := func(name string, scope model.ProjectScope) string {
+		plain, err := auth.GenerateAPIToken()
+		if err != nil {
+			t.Fatalf("generate api token: %v", err)
+		}
+		hash := auth.HashAPIToken(plain, e.apiTokenSalt)
+		if _, err := e.apiTokens.CreateWithProjectScope(ctx, 1, name, hash, []string{"*"}, scope); err != nil {
+			t.Fatalf("create api token: %v", err)
+		}
+		return plain
+	}
+
+	sw := model.ProjectTypeSoftware
+	allTok := issueScoped("all", model.ProjectScope{Mode: model.ProjectScopeAll})
+	typeTok := issueScoped("type", model.ProjectScope{Mode: model.ProjectScopeProjectType, ProjectType: &sw})
+	projTok := issueScoped("proj", model.ProjectScope{Mode: model.ProjectScopeProjects, ProjectIDs: []int64{p.ID}})
+
+	routes := []struct {
+		name string
+		path string
+	}{
+		{"changes", "/api/v1/sync/changes?since=0"},
+		{"snapshot", "/api/v1/sync/snapshot"},
+	}
+
+	creds := []struct {
+		name    string
+		req     func(path string) *http.Request
+		allowed bool
+	}{
+		{"jwt", func(path string) *http.Request { return e.authedReq(t, http.MethodGet, path, nil) }, true},
+		{"all_token", func(path string) *http.Request { return tokenReq(http.MethodGet, path, allTok, nil) }, true},
+		{"project_type_token", func(path string) *http.Request { return tokenReq(http.MethodGet, path, typeTok, nil) }, false},
+		{"projects_token", func(path string) *http.Request { return tokenReq(http.MethodGet, path, projTok, nil) }, false},
+	}
+
+	for _, cred := range creds {
+		for _, rt := range routes {
+			t.Run(cred.name+"/"+rt.name, func(t *testing.T) {
+				resp, body := doReq(t, e.app, cred.req(rt.path))
+				if cred.allowed {
+					if resp.StatusCode != http.StatusOK {
+						t.Fatalf("status: got %d, want 200; body: %s", resp.StatusCode, body)
+					}
+					return
+				}
+				if resp.StatusCode != http.StatusForbidden {
+					t.Fatalf("status: got %d, want 403; body: %s", resp.StatusCode, body)
+				}
+				var errResp struct {
+					Error struct {
+						Code string `json:"code"`
+					} `json:"error"`
+				}
+				if err := json.Unmarshal(body, &errResp); err != nil {
+					t.Fatalf("decode error: %v", err)
+				}
+				if errResp.Error.Code != httpapi.CodeForbidden {
+					t.Errorf("error code: got %q, want %q", errResp.Error.Code, httpapi.CodeForbidden)
+				}
+			})
+		}
 	}
 }

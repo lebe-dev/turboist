@@ -60,6 +60,18 @@ func (h *SectionHandler) reorder(c fiber.Ctx) error {
 		logValidation(c, opSectionReorder, "negative position", slog.Int("position", req.Position))
 		return httpapi.ErrValidation("position must be non-negative")
 	}
+	if httpapi.GetProjectScope(c).IsRestricted() {
+		sec, err := h.sections.Get(c.Context(), id)
+		if err != nil {
+			if errors.Is(err, repo.ErrNotFound) {
+				return httpapi.ErrNotFound(msgSectionNotFound)
+			}
+			return httpapi.ErrInternal(msgGetSection).WithCause(err)
+		}
+		if appErr := ensureProjectIDAllowed(c, h.projects, &sec.ProjectID); appErr != nil {
+			return appErr
+		}
+	}
 	s, err := h.sections.Reorder(c.Context(), id, req.Position)
 	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
@@ -83,6 +95,9 @@ func (h *SectionHandler) get(c fiber.Ctx) error {
 		}
 		return httpapi.ErrInternal(msgGetSection).WithCause(err)
 	}
+	if appErr := ensureProjectIDAllowed(c, h.projects, &s.ProjectID); appErr != nil {
+		return appErr
+	}
 	return c.JSON(dto.SectionFromModel(*s))
 }
 
@@ -92,6 +107,16 @@ func (h *SectionHandler) patch(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, opSectionPatch, slog.Int64("section_id", id))
+	sec, err := h.sections.Get(c.Context(), id)
+	if err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			return httpapi.ErrNotFound(msgSectionNotFound)
+		}
+		return httpapi.ErrInternal(msgGetSection).WithCause(err)
+	}
+	if appErr := ensureProjectIDAllowed(c, h.projects, &sec.ProjectID); appErr != nil {
+		return appErr
+	}
 	var req dto.PatchSectionRequest
 	if err := c.Bind().JSON(&req); err != nil {
 		logValidation(c, opSectionPatch, msgInvalidBody)
@@ -114,6 +139,16 @@ func (h *SectionHandler) delete(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, "handler.Section.Delete", slog.Int64("section_id", id))
+	sec, err := h.sections.Get(c.Context(), id)
+	if err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			return httpapi.ErrNotFound(msgSectionNotFound)
+		}
+		return httpapi.ErrInternal(msgGetSection).WithCause(err)
+	}
+	if appErr := ensureProjectIDAllowed(c, h.projects, &sec.ProjectID); appErr != nil {
+		return appErr
+	}
 	if err := h.sections.Delete(c.Context(), id); err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgSectionNotFound)
@@ -129,11 +164,15 @@ func (h *SectionHandler) listTasks(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if _, err := h.sections.Get(c.Context(), id); err != nil {
+	sec, err := h.sections.Get(c.Context(), id)
+	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgSectionNotFound)
 		}
 		return httpapi.ErrInternal(msgGetSection).WithCause(err)
+	}
+	if appErr := ensureProjectIDAllowed(c, h.projects, &sec.ProjectID); appErr != nil {
+		return appErr
 	}
 	pp := dto.ParsePageParams(c.Query("limit"), c.Query("offset"))
 	items, total, err := h.tasks.ListBySection(c.Context(), id, repo.TaskFilter{}, repo.Page{Limit: pp.Limit, Offset: pp.Offset})
@@ -163,6 +202,9 @@ func (h *SectionHandler) createTask(c fiber.Ctx) error {
 	proj, err := h.projects.Get(c.Context(), sec.ProjectID)
 	if err != nil {
 		return httpapi.ErrInternal("get project for section").WithCause(err)
+	}
+	if appErr := ensureProjectAllowed(c, proj); appErr != nil {
+		return appErr
 	}
 	var req dto.CreateTaskRequest
 	if err := c.Bind().JSON(&req); err != nil {

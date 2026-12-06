@@ -18,11 +18,13 @@ import (
 //	POST   /api/v1/harpoon/attach   -> add a reference, returns the pair
 //	POST   /api/v1/harpoon/detach   -> remove a reference, returns the pair
 type HarpoonHandler struct {
-	harpoon *service.HarpoonService
+	harpoon  *service.HarpoonService
+	tasks    *repo.TaskRepo
+	projects *repo.ProjectRepo
 }
 
-func NewHarpoonHandler(harpoon *service.HarpoonService) *HarpoonHandler {
-	return &HarpoonHandler{harpoon: harpoon}
+func NewHarpoonHandler(harpoon *service.HarpoonService, tasks *repo.TaskRepo, projects *repo.ProjectRepo) *HarpoonHandler {
+	return &HarpoonHandler{harpoon: harpoon, tasks: tasks, projects: projects}
 }
 
 func (h *HarpoonHandler) Register(r fiber.Router) {
@@ -96,6 +98,9 @@ func (h *HarpoonHandler) attach(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, op, slog.String("kind", string(ref.Kind)), slog.Int64("id", ref.ID))
+	if appErr := h.ensureRefAllowed(c, ref); appErr != nil {
+		return appErr
+	}
 	slots, err := h.harpoon.Attach(c.Context(), userID, ref)
 	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
@@ -118,10 +123,28 @@ func (h *HarpoonHandler) detach(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, op, slog.String("kind", string(ref.Kind)), slog.Int64("id", ref.ID))
+	if appErr := h.ensureRefAllowed(c, ref); appErr != nil {
+		return appErr
+	}
 	slots, err := h.harpoon.Detach(c.Context(), userID, ref)
 	if err != nil {
 		return httpapi.ErrInternal("detach harpoon").WithCause(err)
 	}
 	logMutation(c, op, slog.String("kind", string(ref.Kind)), slog.Int64("id", ref.ID))
 	return c.JSON(harpoonToResp(slots))
+}
+
+func (h *HarpoonHandler) ensureRefAllowed(c fiber.Ctx, ref model.HarpoonRef) *httpapi.AppError {
+	if !httpapi.GetProjectScope(c).IsRestricted() {
+		return nil
+	}
+	switch ref.Kind {
+	case model.HarpoonKindProject:
+		return ensureProjectIDAllowed(c, h.projects, &ref.ID)
+	case model.HarpoonKindTask:
+		_, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, ref.ID)
+		return appErr
+	default:
+		return httpapi.ErrForbidden(msgProjectAccessDenied)
+	}
 }

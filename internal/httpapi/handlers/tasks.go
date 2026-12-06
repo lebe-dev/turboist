@@ -94,6 +94,9 @@ func (h *TaskHandler) get(c fiber.Ctx) error {
 		}
 		return httpapi.ErrInternal(msgGetTask).WithCause(err)
 	}
+	if appErr := ensureTaskAllowed(c, h.projects, t); appErr != nil {
+		return appErr
+	}
 	out := dto.TaskFromModel(*t, h.baseURL)
 	if t.ParentID != nil {
 		if parent, err := h.tasks.Get(c.Context(), *t.ParentID); err == nil {
@@ -127,6 +130,9 @@ func (h *TaskHandler) patch(c fiber.Ctx) error {
 			return httpapi.ErrNotFound(msgTaskNotFound)
 		}
 		return httpapi.ErrInternal(msgGetTask).WithCause(err)
+	}
+	if appErr := ensureTaskAllowed(c, h.projects, t); appErr != nil {
+		return appErr
 	}
 	var req dto.PatchTaskRequest
 	if err := c.Bind().JSON(&req); err != nil {
@@ -348,6 +354,9 @@ func (h *TaskHandler) delete(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, "handler.Task.Delete", slog.Int64("task_id", id))
+	if _, appErr := ensureTaskIDAllowed(c, h.tasks, h.projects, id); appErr != nil {
+		return appErr
+	}
 	if err := h.tasks.Delete(c.Context(), id); err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgTaskNotFound)
@@ -363,11 +372,15 @@ func (h *TaskHandler) listSubtasks(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if _, err := h.tasks.Get(c.Context(), parentID); err != nil {
+	parent, err := h.tasks.Get(c.Context(), parentID)
+	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgTaskNotFound)
 		}
 		return httpapi.ErrInternal(msgGetTask).WithCause(err)
+	}
+	if appErr := ensureTaskAllowed(c, h.projects, parent); appErr != nil {
+		return appErr
 	}
 	items, err := h.tasks.ListSubtasks(c.Context(), parentID)
 	if err != nil {
@@ -395,6 +408,9 @@ func (h *TaskHandler) templateDraft(c fiber.Ctx) error {
 			return httpapi.ErrNotFound(msgTaskNotFound)
 		}
 		return httpapi.ErrInternal(msgGetTask).WithCause(err)
+	}
+	if appErr := ensureTaskAllowed(c, h.projects, root); appErr != nil {
+		return appErr
 	}
 	descendants, err := h.flattenSubtree(c.Context(), id)
 	if err != nil {
@@ -439,6 +455,9 @@ func (h *TaskHandler) createSubtask(c fiber.Ctx) error {
 			return httpapi.ErrNotFound("parent task not found")
 		}
 		return httpapi.ErrInternal("get parent task").WithCause(err)
+	}
+	if appErr := ensureTaskAllowed(c, h.projects, parent); appErr != nil {
+		return appErr
 	}
 	if parent.InboxID != nil {
 		logValidation(c, opTaskCreateSubtask, "subtask in inbox")
@@ -493,6 +512,9 @@ func (h *TaskHandler) duplicate(c fiber.Ctx) error {
 			return httpapi.ErrNotFound(msgTaskNotFound)
 		}
 		return httpapi.ErrInternal(msgGetTask).WithCause(err)
+	}
+	if appErr := ensureTaskAllowed(c, h.projects, src); appErr != nil {
+		return appErr
 	}
 	var req dto.DuplicateTaskRequest
 	if len(c.Body()) > 0 {
@@ -621,6 +643,9 @@ func (h *TaskHandler) decompose(c fiber.Ctx) error {
 			return httpapi.ErrNotFound(msgTaskNotFound)
 		}
 		return httpapi.ErrInternal(msgGetTask).WithCause(err)
+	}
+	if appErr := ensureTaskAllowed(c, h.projects, src); appErr != nil {
+		return appErr
 	}
 	subs, err := h.tasks.ListSubtasks(c.Context(), id)
 	if err != nil {

@@ -131,6 +131,9 @@ func (h *ProjectHandler) get(c fiber.Ctx) error {
 		}
 		return httpapi.ErrInternal(msgGetProject).WithCause(err)
 	}
+	if appErr := ensureProjectAllowed(c, p); appErr != nil {
+		return appErr
+	}
 	return c.JSON(dto.ProjectFromModel(*p))
 }
 
@@ -164,6 +167,9 @@ func (h *ProjectHandler) bundle(c fiber.Ctx) error {
 			return httpapi.ErrNotFound(msgProjectNotFound)
 		}
 		return httpapi.ErrInternal(msgGetProject).WithCause(err)
+	}
+	if appErr := ensureProjectAllowed(c, p); appErr != nil {
+		return appErr
 	}
 
 	var (
@@ -212,6 +218,10 @@ func (h *ProjectHandler) createForContext(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, opProjectCreate, slog.Int64("context_id", contextID))
+	scope := httpapi.GetProjectScope(c)
+	if scope.Mode == model.ProjectScopeProjects {
+		return httpapi.ErrForbidden(msgProjectAccessDenied)
+	}
 	if _, err := h.contexts.Get(c.Context(), contextID); err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgContextNotFound)
@@ -239,6 +249,9 @@ func (h *ProjectHandler) createForContext(c fiber.Ctx) error {
 			return httpapi.ErrValidation(msgInvalidProjectType)
 		}
 		projectType = pt
+	}
+	if scope.Mode == model.ProjectScopeProjectType && (scope.ProjectType == nil || projectType != *scope.ProjectType) {
+		return httpapi.ErrForbidden(msgProjectAccessDenied)
 	}
 	labelIDs, appErr := h.resolveLabels(c, req.Labels)
 	if appErr != nil {
@@ -273,6 +286,16 @@ func (h *ProjectHandler) patch(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, opProjectPatch, slog.Int64("project_id", id))
+	existing, err := h.projects.Get(c.Context(), id)
+	if err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			return httpapi.ErrNotFound(msgProjectNotFound)
+		}
+		return httpapi.ErrInternal(msgGetProject).WithCause(err)
+	}
+	if appErr := ensureProjectAllowed(c, existing); appErr != nil {
+		return appErr
+	}
 	var req dto.PatchProjectRequest
 	if err := c.Bind().JSON(&req); err != nil {
 		logValidation(c, opProjectPatch, msgInvalidBody)
@@ -290,6 +313,12 @@ func (h *ProjectHandler) patch(c fiber.Ctx) error {
 			return httpapi.ErrValidation(msgInvalidProjectType)
 		}
 		projectType = &pt
+	}
+	if projectType != nil {
+		scope := httpapi.GetProjectScope(c)
+		if scope.IsRestricted() && !scope.AllowsProject(id, *projectType) {
+			return httpapi.ErrForbidden(msgProjectAccessDenied)
+		}
 	}
 	if req.ContextID != nil {
 		if *req.ContextID <= 0 {
@@ -342,6 +371,16 @@ func (h *ProjectHandler) delete(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, "handler.Project.Delete", slog.Int64("project_id", id))
+	p, err := h.projects.Get(c.Context(), id)
+	if err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			return httpapi.ErrNotFound(msgProjectNotFound)
+		}
+		return httpapi.ErrInternal(msgGetProject).WithCause(err)
+	}
+	if appErr := ensureProjectAllowed(c, p); appErr != nil {
+		return appErr
+	}
 	if err := h.projects.Delete(c.Context(), id); err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgProjectNotFound)
@@ -357,11 +396,15 @@ func (h *ProjectHandler) listSections(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if _, err := h.projects.Get(c.Context(), id); err != nil {
+	p, err := h.projects.Get(c.Context(), id)
+	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgProjectNotFound)
 		}
 		return httpapi.ErrInternal(msgGetProject).WithCause(err)
+	}
+	if appErr := ensureProjectAllowed(c, p); appErr != nil {
+		return appErr
 	}
 	pp := dto.ParsePageParams(c.Query("limit"), c.Query("offset"))
 	items, total, err := h.sections.ListByProject(c.Context(), id, repo.Page{Limit: pp.Limit, Offset: pp.Offset})
@@ -381,11 +424,15 @@ func (h *ProjectHandler) createSection(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, opProjectCreateSection, slog.Int64("project_id", id))
-	if _, err := h.projects.Get(c.Context(), id); err != nil {
+	p, err := h.projects.Get(c.Context(), id)
+	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgProjectNotFound)
 		}
 		return httpapi.ErrInternal(msgGetProject).WithCause(err)
+	}
+	if appErr := ensureProjectAllowed(c, p); appErr != nil {
+		return appErr
 	}
 	var req dto.CreateSectionRequest
 	if err := c.Bind().JSON(&req); err != nil {
@@ -409,11 +456,15 @@ func (h *ProjectHandler) listTasks(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if _, err := h.projects.Get(c.Context(), id); err != nil {
+	p, err := h.projects.Get(c.Context(), id)
+	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgProjectNotFound)
 		}
 		return httpapi.ErrInternal(msgGetProject).WithCause(err)
+	}
+	if appErr := ensureProjectAllowed(c, p); appErr != nil {
+		return appErr
 	}
 	pp := dto.ParsePageParams(c.Query("limit"), c.Query("offset"))
 	filter := repo.TaskFilter{}
@@ -462,6 +513,9 @@ func (h *ProjectHandler) createTask(c fiber.Ctx) error {
 		}
 		return httpapi.ErrInternal(msgGetProject).WithCause(err)
 	}
+	if appErr := ensureProjectAllowed(c, p); appErr != nil {
+		return appErr
+	}
 	var req dto.CreateTaskRequest
 	if err := c.Bind().JSON(&req); err != nil {
 		logValidation(c, opProjectCreateTask, msgInvalidBody)
@@ -504,13 +558,23 @@ func (h *ProjectHandler) setStatus(c fiber.Ctx, status model.ProjectStatus) erro
 		return err
 	}
 	logEntry(c, "handler.Project.SetStatus", slog.Int64("project_id", id), slog.String("status", string(status)))
+	p, err := h.projects.Get(c.Context(), id)
+	if err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			return httpapi.ErrNotFound(msgProjectNotFound)
+		}
+		return httpapi.ErrInternal(msgGetProject).WithCause(err)
+	}
+	if appErr := ensureProjectAllowed(c, p); appErr != nil {
+		return appErr
+	}
 	if err := h.projects.UpdateStatus(c.Context(), id, status); err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgProjectNotFound)
 		}
 		return httpapi.ErrInternal("update project status").WithCause(err)
 	}
-	p, err := h.projects.Get(c.Context(), id)
+	p, err = h.projects.Get(c.Context(), id)
 	if err != nil {
 		return httpapi.ErrInternal(msgGetProject).WithCause(err)
 	}
@@ -530,6 +594,9 @@ func (h *ProjectHandler) pin(c fiber.Ctx) error {
 			return httpapi.ErrNotFound(msgProjectNotFound)
 		}
 		return httpapi.ErrInternal(msgGetProject).WithCause(err)
+	}
+	if appErr := ensureProjectAllowed(c, p); appErr != nil {
+		return appErr
 	}
 	if p.Status != model.ProjectStatusOpen {
 		logValidation(c, opProjectPin, "not open", slog.String("status", string(p.Status)))
@@ -558,13 +625,23 @@ func (h *ProjectHandler) unpin(c fiber.Ctx) error {
 		return err
 	}
 	logEntry(c, "handler.Project.Unpin", slog.Int64("project_id", id))
+	p, err := h.projects.Get(c.Context(), id)
+	if err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			return httpapi.ErrNotFound(msgProjectNotFound)
+		}
+		return httpapi.ErrInternal(msgGetProject).WithCause(err)
+	}
+	if appErr := ensureProjectAllowed(c, p); appErr != nil {
+		return appErr
+	}
 	if err := h.pinSvc.UnpinProject(c.Context(), id); err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgProjectNotFound)
 		}
 		return httpapi.ErrInternal("unpin project").WithCause(err)
 	}
-	p, err := h.projects.Get(c.Context(), id)
+	p, err = h.projects.Get(c.Context(), id)
 	if err != nil {
 		return httpapi.ErrInternal(msgGetProject).WithCause(err)
 	}

@@ -26,6 +26,8 @@ const (
 
 // TaskBulkHandler handles bulk operations on tasks.
 type TaskBulkHandler struct {
+	tasks       *repo.TaskRepo
+	projects    *repo.ProjectRepo
 	completeSvc *service.CompleteService
 	moveSvc     *service.MoveService
 	groupSvc    *service.GroupService
@@ -33,8 +35,27 @@ type TaskBulkHandler struct {
 	baseURL     string
 }
 
-func NewTaskBulkHandler(completeSvc *service.CompleteService, moveSvc *service.MoveService, groupSvc *service.GroupService, taskSvc *service.TaskService, baseURL string) *TaskBulkHandler {
-	return &TaskBulkHandler{completeSvc: completeSvc, moveSvc: moveSvc, groupSvc: groupSvc, taskSvc: taskSvc, baseURL: baseURL}
+func NewTaskBulkHandler(tasks *repo.TaskRepo, projects *repo.ProjectRepo, completeSvc *service.CompleteService, moveSvc *service.MoveService, groupSvc *service.GroupService, taskSvc *service.TaskService, baseURL string) *TaskBulkHandler {
+	return &TaskBulkHandler{tasks: tasks, projects: projects, completeSvc: completeSvc, moveSvc: moveSvc, groupSvc: groupSvc, taskSvc: taskSvc, baseURL: baseURL}
+}
+
+func (h *TaskBulkHandler) ensureBulkTaskIDsAllowed(c fiber.Ctx, ids []int64) *httpapi.AppError {
+	if !httpapi.GetProjectScope(c).IsRestricted() {
+		return nil
+	}
+	for _, id := range ids {
+		t, err := h.tasks.Get(c.Context(), id)
+		if err != nil {
+			if errors.Is(err, repo.ErrNotFound) {
+				continue
+			}
+			return httpapi.ErrInternal(msgGetTask).WithCause(err)
+		}
+		if appErr := ensureTaskAllowed(c, h.projects, t); appErr != nil {
+			return appErr
+		}
+	}
+	return nil
 }
 
 func (h *TaskBulkHandler) Register(r fiber.Router) {
@@ -85,6 +106,9 @@ func (h *TaskBulkHandler) bulkComplete(c fiber.Ctx) error {
 		logValidation(c, opTaskBulkComplete, msgTooManyIDs, slog.Int("count", len(req.IDs)))
 		return httpapi.ErrValidation(msgTooManyIDs)
 	}
+	if appErr := h.ensureBulkTaskIDsAllowed(c, req.IDs); appErr != nil {
+		return appErr
+	}
 
 	resp := bulkResponse{
 		Succeeded: make([]int64, 0),
@@ -125,6 +149,17 @@ func (h *TaskBulkHandler) bulkMove(c fiber.Ctx) error {
 		logValidation(c, opTaskBulkMove, msgInvalidPlacement)
 		return httpapi.ErrForbiddenPlacement(msgInvalidTaskPlacement)
 	}
+	if appErr := ensureProjectIDAllowed(c, h.projects, target.ProjectID); appErr != nil {
+		return appErr
+	}
+	if target.ParentID != nil {
+		if appErr := h.ensureBulkTaskIDsAllowed(c, []int64{*target.ParentID}); appErr != nil {
+			return appErr
+		}
+	}
+	if appErr := h.ensureBulkTaskIDsAllowed(c, req.IDs); appErr != nil {
+		return appErr
+	}
 
 	resp := bulkResponse{
 		Succeeded: make([]int64, 0),
@@ -163,6 +198,9 @@ func (h *TaskBulkHandler) bulkPriority(c fiber.Ctx) error {
 	if !p.IsValid() {
 		logValidation(c, opTaskBulkPriority, msgInvalidPriority)
 		return httpapi.ErrValidation(msgInvalidPriority)
+	}
+	if appErr := h.ensureBulkTaskIDsAllowed(c, req.IDs); appErr != nil {
+		return appErr
 	}
 
 	resp := bulkResponse{
@@ -204,6 +242,12 @@ func (h *TaskBulkHandler) groupTasks(c fiber.Ctx) error {
 	if err := placement.Validate(); err != nil {
 		logValidation(c, opTaskGroup, msgInvalidPlacement)
 		return httpapi.ErrForbiddenPlacement(msgInvalidTaskPlacement)
+	}
+	if appErr := ensureProjectIDAllowed(c, h.projects, placement.ProjectID); appErr != nil {
+		return appErr
+	}
+	if appErr := h.ensureBulkTaskIDsAllowed(c, req.ChildIDs); appErr != nil {
+		return appErr
 	}
 
 	create, appErr := buildTaskCreate(req.CreateTaskRequest, placement)

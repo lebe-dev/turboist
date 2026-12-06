@@ -5435,6 +5435,19 @@ components:
       properties:
         name:
           type: string
+        projectIds:
+          items:
+            format: int64
+            type: integer
+          type:
+          - array
+          - "null"
+        projectScopeMode:
+          type: string
+        projectType:
+          type:
+          - "null"
+          - string
         scopes:
           items:
             type: string
@@ -5451,6 +5464,19 @@ components:
           type: integer
         name:
           type: string
+        projectIds:
+          items:
+            format: int64
+            type: integer
+          type:
+          - array
+          - "null"
+        projectScopeMode:
+          type: string
+        projectType:
+          type:
+          - "null"
+          - string
         scopes:
           items:
             type: string
@@ -5469,6 +5495,19 @@ components:
           type: integer
         name:
           type: string
+        projectIds:
+          items:
+            format: int64
+            type: integer
+          type:
+          - array
+          - "null"
+        projectScopeMode:
+          type: string
+        projectType:
+          type:
+          - "null"
+          - string
         scopes:
           items:
             type: string

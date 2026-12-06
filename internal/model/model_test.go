@@ -150,3 +150,63 @@ func TestSessionIsActive(t *testing.T) {
 		t.Error("expected inactive (revoked)")
 	}
 }
+
+func TestProjectScopeModeIsValid(t *testing.T) {
+	for _, m := range []ProjectScopeMode{ProjectScopeAll, ProjectScopeProjectType, ProjectScopeProjects} {
+		if !m.IsValid() {
+			t.Errorf("expected %q valid", m)
+		}
+	}
+	if ProjectScopeMode("other").IsValid() {
+		t.Error("unexpected valid")
+	}
+	if ProjectScopeMode("").IsValid() {
+		t.Error("empty must be invalid")
+	}
+}
+
+func TestProjectScopeHelpers(t *testing.T) {
+	if (ProjectScope{}).IsRestricted() {
+		t.Error("zero-value scope must not be restricted")
+	}
+	if (ProjectScope{Mode: ProjectScopeAll}).IsRestricted() {
+		t.Error("all scope must not be restricted")
+	}
+	if !(ProjectScope{Mode: ProjectScopeProjectType}).IsRestricted() {
+		t.Error("project_type scope must be restricted")
+	}
+	if !(ProjectScope{Mode: ProjectScopeProjects}).IsRestricted() {
+		t.Error("projects scope must be restricted")
+	}
+
+	if !(ProjectScope{}).AllowsProject(1, ProjectTypeGeneric) {
+		t.Error("zero-value scope must allow any project")
+	}
+	if !(ProjectScope{Mode: ProjectScopeAll}).AllowsProject(1, ProjectTypeSoftware) {
+		t.Error("all scope must allow any project")
+	}
+
+	sw := ProjectTypeSoftware
+	typeScope := ProjectScope{Mode: ProjectScopeProjectType, ProjectType: &sw}
+	if !typeScope.AllowsProject(1, ProjectTypeSoftware) {
+		t.Error("expected software project to be allowed")
+	}
+	if typeScope.AllowsProject(1, ProjectTypeGeneric) {
+		t.Error("expected generic project to be denied")
+	}
+	if (ProjectScope{Mode: ProjectScopeProjectType}).AllowsProject(1, ProjectTypeGeneric) {
+		t.Error("expected nil ProjectType to deny")
+	}
+
+	idsScope := ProjectScope{Mode: ProjectScopeProjects, ProjectIDs: []int64{10, 20}}
+	if !idsScope.AllowsProject(10, ProjectTypeGeneric) {
+		t.Error("expected project 10 to be allowed")
+	}
+	if idsScope.AllowsProject(30, ProjectTypeGeneric) {
+		t.Error("expected project 30 to be denied")
+	}
+
+	if (ProjectScope{Mode: ProjectScopeMode("unknown")}).AllowsProject(1, ProjectTypeGeneric) {
+		t.Error("expected unknown mode to deny")
+	}
+}

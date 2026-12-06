@@ -9,7 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gofiber/fiber/v3"
 	"github.com/lebe-dev/turboist/internal/auth"
+	"github.com/lebe-dev/turboist/internal/httpapi"
+	"github.com/lebe-dev/turboist/internal/httpapi/handlers"
+	"github.com/lebe-dev/turboist/internal/repo"
 )
 
 func TestAPITokensHandler_CreateReturnsTokenOnce(t *testing.T) {
@@ -251,4 +255,275 @@ func scopesFromJSON(v any) []string {
 		out = append(out, s)
 	}
 	return out
+}
+
+func int64sFromJSON(v any) []int64 {
+	arr, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]int64, 0, len(arr))
+	for _, x := range arr {
+		n, _ := x.(float64)
+		out = append(out, int64(n))
+	}
+	return out
+}
+
+func setupAPITokensAppWithProjects(t *testing.T, env *apiEnv) *fiber.App {
+	t.Helper()
+	deps := httpapi.Deps{
+		JWTIssuer:    env.jwt,
+		APITokenRepo: env.apiTokens,
+		APITokenSalt: env.apiTokenSalt,
+	}
+	app := httpapi.NewApp(deps)
+	api := httpapi.RegisterRoutes(app, deps)
+	handlers.NewAPITokensHandler(env.apiTokens, env.apiTokenSalt).
+		WithProjectRepo(env.projects).
+		Register(api.Group("/api-tokens", httpapi.RequireJWTAuth()))
+	return app
+}
+
+func TestAPITokensHandler_ProjectScopeDefaultAll(t *testing.T) {
+	env := setupAPIEnv(t)
+	app := setupAPITokensAppWithProjects(t, env)
+
+	resp, err := app.Test(env.authedReq(t, http.MethodPost, "/api/v1/api-tokens/", map[string]any{
+		"name":   "default-all",
+		"scopes": []string{"tasks:read"},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status: got %d, want %d", resp.StatusCode, http.StatusCreated)
+	}
+	var body map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := body["projectScopeMode"].(string); got != "all" {
+		t.Errorf("projectScopeMode: got %q, want %q", got, "all")
+	}
+	if pt, exists := body["projectType"]; !exists || pt != nil {
+		t.Errorf("projectType: got %v (exists=%v), want nil", pt, exists)
+	}
+	if got := int64sFromJSON(body["projectIds"]); got == nil || len(got) != 0 {
+		t.Errorf("projectIds: got %#v, want empty non-nil []int64", got)
+	}
+
+	listResp, err := app.Test(env.authedReq(t, http.MethodGet, "/api/v1/api-tokens/", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listResp.StatusCode != http.StatusOK {
+		t.Fatalf("list status: got %d, want %d", listResp.StatusCode, http.StatusOK)
+	}
+	var list []map[string]any
+	if err := json.NewDecoder(listResp.Body).Decode(&list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("list len: got %d, want 1", len(list))
+	}
+	if got, _ := list[0]["projectScopeMode"].(string); got != "all" {
+		t.Errorf("list projectScopeMode: got %q, want %q", got, "all")
+	}
+	if pt, exists := list[0]["projectType"]; !exists || pt != nil {
+		t.Errorf("list projectType: got %v (exists=%v), want nil", pt, exists)
+	}
+	if got := int64sFromJSON(list[0]["projectIds"]); got == nil || len(got) != 0 {
+		t.Errorf("list projectIds: got %#v, want empty non-nil []int64", got)
+	}
+}
+
+func TestAPITokensHandler_ProjectScopeProjectType(t *testing.T) {
+	env := setupAPIEnv(t)
+	app := setupAPITokensAppWithProjects(t, env)
+
+	for _, pt := range []string{"software", "generic"} {
+		t.Run(pt, func(t *testing.T) {
+			resp, err := app.Test(env.authedReq(t, http.MethodPost, "/api/v1/api-tokens/", map[string]any{
+				"name":             "type-" + pt,
+				"scopes":           []string{"tasks:read"},
+				"projectScopeMode": "project_type",
+				"projectType":      pt,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("status: got %d, want %d", resp.StatusCode, http.StatusCreated)
+			}
+			var body map[string]any
+			if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := body["projectScopeMode"].(string); got != "project_type" {
+				t.Errorf("projectScopeMode: got %q, want %q", got, "project_type")
+			}
+			if got, _ := body["projectType"].(string); got != pt {
+				t.Errorf("projectType: got %q, want %q", got, pt)
+			}
+			if got := int64sFromJSON(body["projectIds"]); got == nil || len(got) != 0 {
+				t.Errorf("projectIds: got %#v, want empty non-nil []int64", got)
+			}
+		})
+	}
+
+	listResp, err := app.Test(env.authedReq(t, http.MethodGet, "/api/v1/api-tokens/", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []map[string]any
+	if err := json.NewDecoder(listResp.Body).Decode(&list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("list len: got %d, want 2", len(list))
+	}
+	for _, item := range list {
+		if got, _ := item["projectScopeMode"].(string); got != "project_type" {
+			t.Errorf("list projectScopeMode: got %q, want %q", got, "project_type")
+		}
+		if got, _ := item["projectType"].(string); got != "software" && got != "generic" {
+			t.Errorf("list projectType: got %q", got)
+		}
+		if got := int64sFromJSON(item["projectIds"]); got == nil || len(got) != 0 {
+			t.Errorf("list projectIds: got %#v, want empty non-nil []int64", got)
+		}
+	}
+}
+
+func TestAPITokensHandler_ProjectScopeProjects(t *testing.T) {
+	env := setupAPIEnv(t)
+	app := setupAPITokensAppWithProjects(t, env)
+
+	ctx := context.Background()
+	c, err := env.ctxs.Create(ctx, "Work", "blue", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p1, err := env.projects.Create(ctx, repo.CreateProject{ContextID: c.ID, Title: "P1", Color: "blue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := env.projects.Create(ctx, repo.CreateProject{ContextID: c.ID, Title: "P2", Color: "red"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := app.Test(env.authedReq(t, http.MethodPost, "/api/v1/api-tokens/", map[string]any{
+		"name":             "proj-scoped",
+		"scopes":           []string{"tasks:read"},
+		"projectScopeMode": "projects",
+		"projectIds":       []int64{p2.ID, p1.ID, p2.ID},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status: got %d, want %d", resp.StatusCode, http.StatusCreated)
+	}
+	var body map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	wantIDs := []int64{p1.ID, p2.ID}
+	if got, _ := body["projectScopeMode"].(string); got != "projects" {
+		t.Errorf("projectScopeMode: got %q, want %q", got, "projects")
+	}
+	if pt, exists := body["projectType"]; !exists || pt != nil {
+		t.Errorf("projectType: got %v (exists=%v), want nil", pt, exists)
+	}
+	if got := int64sFromJSON(body["projectIds"]); !reflect.DeepEqual(got, wantIDs) {
+		t.Errorf("projectIds: got %v, want %v", got, wantIDs)
+	}
+
+	listResp, err := app.Test(env.authedReq(t, http.MethodGet, "/api/v1/api-tokens/", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []map[string]any
+	if err := json.NewDecoder(listResp.Body).Decode(&list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("list len: got %d, want 1", len(list))
+	}
+	if got, _ := list[0]["projectScopeMode"].(string); got != "projects" {
+		t.Errorf("list projectScopeMode: got %q, want %q", got, "projects")
+	}
+	if pt, exists := list[0]["projectType"]; !exists || pt != nil {
+		t.Errorf("list projectType: got %v (exists=%v), want nil", pt, exists)
+	}
+	if got := int64sFromJSON(list[0]["projectIds"]); !reflect.DeepEqual(got, wantIDs) {
+		t.Errorf("list projectIds: got %v, want %v", got, wantIDs)
+	}
+}
+
+func TestAPITokensHandler_ProjectScopeValidation(t *testing.T) {
+	env := setupAPIEnv(t)
+	app := setupAPITokensAppWithProjects(t, env)
+
+	ctx := context.Background()
+	c, err := env.ctxs.Create(ctx, "Work", "blue", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p1, err := env.projects.Create(ctx, repo.CreateProject{ContextID: c.ID, Title: "P1", Color: "blue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name    string
+		payload map[string]any
+	}{
+		{"unknown mode", map[string]any{
+			"name": "n", "scopes": []string{"*"}, "projectScopeMode": "unknown",
+		}},
+		{"project_type missing projectType", map[string]any{
+			"name": "n", "scopes": []string{"*"}, "projectScopeMode": "project_type",
+		}},
+		{"project_type invalid projectType", map[string]any{
+			"name": "n", "scopes": []string{"*"}, "projectScopeMode": "project_type", "projectType": "invalid",
+		}},
+		{"projects empty projectIds", map[string]any{
+			"name": "n", "scopes": []string{"*"}, "projectScopeMode": "projects", "projectIds": []int64{},
+		}},
+		{"projects zero projectId", map[string]any{
+			"name": "n", "scopes": []string{"*"}, "projectScopeMode": "projects", "projectIds": []int64{0},
+		}},
+		{"projects negative projectId", map[string]any{
+			"name": "n", "scopes": []string{"*"}, "projectScopeMode": "projects", "projectIds": []int64{-5},
+		}},
+		{"projects non-existent projectId", map[string]any{
+			"name": "n", "scopes": []string{"*"}, "projectScopeMode": "projects", "projectIds": []int64{999999},
+		}},
+		{"all with projectType", map[string]any{
+			"name": "n", "scopes": []string{"*"}, "projectScopeMode": "all", "projectType": "software",
+		}},
+		{"all with projectIds", map[string]any{
+			"name": "n", "scopes": []string{"*"}, "projectScopeMode": "all", "projectIds": []int64{p1.ID},
+		}},
+		{"project_type with projectIds", map[string]any{
+			"name": "n", "scopes": []string{"*"}, "projectScopeMode": "project_type", "projectType": "software", "projectIds": []int64{p1.ID},
+		}},
+		{"projects with projectType", map[string]any{
+			"name": "n", "scopes": []string{"*"}, "projectScopeMode": "projects", "projectType": "generic", "projectIds": []int64{p1.ID},
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, err := app.Test(env.authedReq(t, http.MethodPost, "/api/v1/api-tokens/", tc.payload))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != http.StatusUnprocessableEntity {
+				t.Errorf("status: got %d, want 422", resp.StatusCode)
+			}
+		})
+	}
 }

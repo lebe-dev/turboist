@@ -22,12 +22,20 @@ import (
 // All routes require a JWT session; API-token authentication is rejected by
 // the RequireJWTAuth middleware applied to the subgroup in main.go.
 type APITokensHandler struct {
-	repo *repo.APITokenRepo
-	salt []byte
+	repo     *repo.APITokenRepo
+	projects *repo.ProjectRepo
+	salt     []byte
 }
 
 func NewAPITokensHandler(r *repo.APITokenRepo, salt []byte) *APITokensHandler {
 	return &APITokensHandler{repo: r, salt: salt}
+}
+
+// WithProjectRepo configures the project repository used to verify project IDs
+// when creating a project-scoped API token.
+func (h *APITokensHandler) WithProjectRepo(projects *repo.ProjectRepo) *APITokensHandler {
+	h.projects = projects
+	return h
 }
 
 func (h *APITokensHandler) Register(r fiber.Router) {
@@ -44,31 +52,56 @@ const (
 )
 
 type apiTokenResp struct {
-	ID        int64    `json:"id"`
-	Name      string   `json:"name"`
-	Scopes    []string `json:"scopes"`
-	CreatedAt string   `json:"createdAt"`
+	ID               int64                  `json:"id"`
+	Name             string                 `json:"name"`
+	Scopes           []string               `json:"scopes"`
+	ProjectScopeMode model.ProjectScopeMode `json:"projectScopeMode"`
+	ProjectType      *model.ProjectType     `json:"projectType"`
+	ProjectIDs       []int64                `json:"projectIds"`
+	CreatedAt        string                 `json:"createdAt"`
 }
 
 type apiTokenCreateResp struct {
-	ID        int64    `json:"id"`
-	Name      string   `json:"name"`
-	Scopes    []string `json:"scopes"`
-	Token     string   `json:"token"`
-	CreatedAt string   `json:"createdAt"`
+	ID               int64                  `json:"id"`
+	Name             string                 `json:"name"`
+	Scopes           []string               `json:"scopes"`
+	ProjectScopeMode model.ProjectScopeMode `json:"projectScopeMode"`
+	ProjectType      *model.ProjectType     `json:"projectType"`
+	ProjectIDs       []int64                `json:"projectIds"`
+	Token            string                 `json:"token"`
+	CreatedAt        string                 `json:"createdAt"`
 }
 
 type apiTokenCreateReq struct {
-	Name   string   `json:"name"`
-	Scopes []string `json:"scopes"`
+	Name             string                 `json:"name"`
+	Scopes           []string               `json:"scopes"`
+	ProjectScopeMode model.ProjectScopeMode `json:"projectScopeMode"`
+	ProjectType      *model.ProjectType     `json:"projectType"`
+	ProjectIDs       []int64                `json:"projectIds"`
+}
+
+func normalizeProjectScopeResponse(ps model.ProjectScope) (model.ProjectScopeMode, *model.ProjectType, []int64) {
+	mode := ps.Mode
+	if mode == "" {
+		mode = model.ProjectScopeAll
+	}
+	ids := ps.ProjectIDs
+	if ids == nil {
+		ids = []int64{}
+	}
+	return mode, ps.ProjectType, ids
 }
 
 func toAPITokenResp(t *model.APIToken) apiTokenResp {
+	mode, projectType, projectIDs := normalizeProjectScopeResponse(t.ProjectScope)
 	return apiTokenResp{
-		ID:        t.ID,
-		Name:      t.Name,
-		Scopes:    t.Scopes,
-		CreatedAt: model.FormatUTC(t.CreatedAt),
+		ID:               t.ID,
+		Name:             t.Name,
+		Scopes:           t.Scopes,
+		ProjectScopeMode: mode,
+		ProjectType:      projectType,
+		ProjectIDs:       projectIDs,
+		CreatedAt:        model.FormatUTC(t.CreatedAt),
 	}
 }
 
@@ -96,31 +129,51 @@ func (h *APITokensHandler) create(c fiber.Ctx) error {
 		logValidation(c, opAPITokenCreate, "invalid scopes", slog.String("err", err.Error()))
 		return httpapi.ErrUnprocessable(err.Error())
 	}
+	scope, err := auth.ValidateProjectScope(req.ProjectScopeMode, req.ProjectType, req.ProjectIDs)
+	if err != nil {
+		logValidation(c, opAPITokenCreate, "invalid project scope", slog.String("err", err.Error()))
+		return httpapi.ErrUnprocessable(err.Error())
+	}
+	if scope.Mode == model.ProjectScopeProjects && h.projects != nil {
+		for _, pid := range scope.ProjectIDs {
+			if _, err := h.projects.Get(c.Context(), pid); err != nil {
+				if errors.Is(err, repo.ErrNotFound) {
+					logValidation(c, opAPITokenCreate, "unknown project id", slog.Int64("project_id", pid))
+					return httpapi.ErrUnprocessable("unknown project_id")
+				}
+				return httpapi.ErrInternal("check project existence").WithCause(err)
+			}
+		}
+	}
 
 	plain, err := auth.GenerateAPIToken()
 	if err != nil {
 		return httpapi.ErrInternal("generate token").WithCause(err)
 	}
 	hash := auth.HashAPIToken(plain, h.salt)
-	created, err := h.repo.Create(c.Context(), userID, name, hash, req.Scopes)
+	created, err := h.repo.CreateWithProjectScope(c.Context(), userID, name, hash, req.Scopes, scope)
 	if err != nil {
 		if errors.Is(err, repo.ErrConflict) {
 			return httpapi.ErrConflict("token already exists")
 		}
 		return httpapi.ErrInternal("create api token").WithCause(err)
 	}
-	// Never log the plaintext token value — only the row id.
+	// Never log the plaintext token value - only the row id.
 	logMutation(c, opAPITokenCreate,
 		slog.Int64("token_id", created.ID),
 		slog.Int64("user_id", userID),
 		slog.String("name", created.Name),
 	)
+	mode, projectType, projectIDs := normalizeProjectScopeResponse(created.ProjectScope)
 	return c.Status(fiber.StatusCreated).JSON(apiTokenCreateResp{
-		ID:        created.ID,
-		Name:      created.Name,
-		Scopes:    created.Scopes,
-		Token:     plain,
-		CreatedAt: model.FormatUTC(created.CreatedAt),
+		ID:               created.ID,
+		Name:             created.Name,
+		Scopes:           created.Scopes,
+		ProjectScopeMode: mode,
+		ProjectType:      projectType,
+		ProjectIDs:       projectIDs,
+		Token:            plain,
+		CreatedAt:        model.FormatUTC(created.CreatedAt),
 	})
 }
 
