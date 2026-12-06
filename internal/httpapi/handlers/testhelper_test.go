@@ -20,6 +20,7 @@ import (
 	"github.com/lebe-dev/turboist/internal/db"
 	"github.com/lebe-dev/turboist/internal/httpapi"
 	"github.com/lebe-dev/turboist/internal/httpapi/handlers"
+	"github.com/lebe-dev/turboist/internal/mcpserver"
 	"github.com/lebe-dev/turboist/internal/repo"
 	"github.com/lebe-dev/turboist/internal/service"
 	calendarsvc "github.com/lebe-dev/turboist/internal/service/calendar"
@@ -27,6 +28,7 @@ import (
 	"github.com/lebe-dev/turboist/internal/service/inboxproc"
 	"github.com/lebe-dev/turboist/internal/service/linktitle"
 	passkeysvc "github.com/lebe-dev/turboist/internal/service/passkey"
+	"github.com/valyala/fasthttp"
 )
 
 const testBaseURL = "http://test"
@@ -54,6 +56,7 @@ type apiEnv struct {
 	inboxProc    *repo.InboxProcessingRepo
 	processor    *inboxproc.Processor
 	previewFetch *previewFetcher
+	mcp          *mcpserver.Handler
 }
 
 // previewFetcher stands in for the direct fetcher the preview endpoint uses.
@@ -226,6 +229,13 @@ func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier
 	calendarHandler.RegisterPublic(app)
 	calendarHandler.Register(api.Group("/calendars"))
 
+	catalog := testMCPCatalog(t)
+	var apiHandler fasthttp.RequestHandler
+	dispatcher := mcpserver.NewDispatcher(catalog, func() fasthttp.RequestHandler { return apiHandler })
+	mcpHandler := mcpserver.NewHandler(catalog, dispatcher)
+	handlers.MountMCP(app, deps, mcpHandler)
+	apiHandler = app.Handler()
+
 	return &apiEnv{
 		app:          app,
 		db:           d,
@@ -248,7 +258,27 @@ func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier
 		inboxProc:    inboxProc,
 		processor:    processor,
 		previewFetch: previewFetch,
+		mcp:          mcpHandler,
 	}
+}
+
+// testMCPCatalog builds the tool catalog once for the whole test binary: it is
+// immutable, and rebuilding it for every fixture would only slow the suite.
+var (
+	testMCPCatalogOnce sync.Once
+	testMCPCatalogVal  *mcpserver.Catalog
+	testMCPCatalogErr  error
+)
+
+func testMCPCatalog(t *testing.T) *mcpserver.Catalog {
+	t.Helper()
+	testMCPCatalogOnce.Do(func() {
+		testMCPCatalogVal, testMCPCatalogErr = mcpserver.BuildCatalog(handlers.Operations())
+	})
+	if testMCPCatalogErr != nil {
+		t.Fatalf("build mcp catalog: %v", testMCPCatalogErr)
+	}
+	return testMCPCatalogVal
 }
 
 // newTestPasskeyService builds the WebAuthn service the wired app uses. The RP

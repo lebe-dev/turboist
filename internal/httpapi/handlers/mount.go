@@ -3,6 +3,7 @@ package handlers
 import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/lebe-dev/turboist/internal/httpapi"
+	"github.com/lebe-dev/turboist/internal/mcpserver"
 )
 
 // Handlers is every handler the server mounts. TOTP and Passkeys are optional:
@@ -38,6 +39,9 @@ type Handlers struct {
 	Sessions        *SessionsHandler
 	Passkeys        *PasskeysHandler
 	Backup          *BackupHandler
+	// MCP is optional. When set, the stateless MCP endpoint is mounted at
+	// /mcp with the same setup check and authentication as the API.
+	MCP *mcpserver.Handler
 }
 
 // Mount wires every API route onto app: the public endpoints, /auth and the
@@ -52,6 +56,7 @@ func Mount(app *fiber.App, deps httpapi.Deps, h Handlers) fiber.Router {
 	api := httpapi.RegisterRoutes(app, deps)
 	RegisterOpenAPI(api, deps.Version)
 	h.Events.Register(api)
+	MountMCP(app, deps, h.MCP)
 
 	authGroup := app.Group("/auth")
 	h.Auth.RegisterAuth(authGroup, deps.JWTIssuer)

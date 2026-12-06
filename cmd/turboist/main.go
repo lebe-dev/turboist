@@ -18,6 +18,7 @@ import (
 	"github.com/lebe-dev/turboist/internal/httpapi"
 	"github.com/lebe-dev/turboist/internal/httpapi/handlers"
 	"github.com/lebe-dev/turboist/internal/logging"
+	"github.com/lebe-dev/turboist/internal/mcpserver"
 	"github.com/lebe-dev/turboist/internal/obs"
 	"github.com/lebe-dev/turboist/internal/repo"
 	"github.com/lebe-dev/turboist/internal/service"
@@ -27,6 +28,7 @@ import (
 	"github.com/lebe-dev/turboist/internal/service/linktitle"
 	passkeysvc "github.com/lebe-dev/turboist/internal/service/passkey"
 	totpsvc "github.com/lebe-dev/turboist/internal/service/totp"
+	"github.com/valyala/fasthttp"
 	"golang.org/x/time/rate"
 )
 
@@ -273,6 +275,19 @@ func main() {
 		deps.PasskeyRepo = webauthnRepo
 	}
 	app := httpapi.NewApp(deps)
+
+	// MCP tools mirror the API operation table. The catalog is built once; the
+	// dispatcher resolves the mounted handler lazily so it can be captured after
+	// every route, including the SPA catch-all, is registered.
+	catalog, err := mcpserver.BuildCatalog(handlers.Operations())
+	if err != nil {
+		log.Error("build mcp catalog", "err", err)
+		os.Exit(1)
+	}
+	var apiHandler fasthttp.RequestHandler
+	dispatcher := mcpserver.NewDispatcher(catalog, func() fasthttp.RequestHandler { return apiHandler })
+	mcpHandler := mcpserver.NewHandler(catalog, dispatcher).WithVersion(Version)
+
 	calendarSvc := calendarsvc.NewService(
 		calendarRepo,
 		userRepo,
@@ -328,6 +343,7 @@ func main() {
 		Sessions:        handlers.NewSessionsHandler(sessionRepo),
 		Passkeys:        passkeysHandler,
 		Backup:          handlers.NewBackupHandler(backupSvc),
+		MCP:             mcpHandler,
 	})
 
 	// Deployment-specific association files for the native passkey flow; a
@@ -339,6 +355,10 @@ func main() {
 		log.Error("register SPA", "err", err)
 		os.Exit(1)
 	}
+
+	// Capture the handler only after the catch-all is in place: an MCP tool call
+	// dispatches into the same app, and must not observe a partial route table.
+	apiHandler = app.Handler()
 
 	// graceful shutdown
 	quit := make(chan os.Signal, 1)
