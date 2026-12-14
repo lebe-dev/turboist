@@ -169,6 +169,7 @@ enum class OutboxOpKind(val stored: String) {
     HARPOON_ATTACH(OpNames.HARPOON_ATTACH),
     HARPOON_DETACH(OpNames.HARPOON_DETACH),
     TODAY_LOCK(OpNames.TODAY_LOCK),
+    WEEK_LOCK(OpNames.WEEK_LOCK),
     ;
 
     /**
@@ -249,6 +250,7 @@ object OpNames {
     const val TROIKI_START = "troiki.start"
     const val TROIKI_RESET = "troiki.reset"
     const val TODAY_LOCK = "today.lock"
+    const val WEEK_LOCK = "week.lock"
     const val HARPOON_ATTACH = "harpoon.attach"
     const val HARPOON_DETACH = "harpoon.detach"
 }
@@ -709,6 +711,7 @@ data class PatchProjectOp(
     val isPrivate: Boolean? = null,
     val projectType: String? = null,
     val todayLockExempt: Boolean? = null,
+    val weekLockExempt: Boolean? = null,
 ) : OutboxOp {
     override val kind: OutboxOpKind get() = OutboxOpKind.PROJECT_PATCH
 }
@@ -1032,6 +1035,16 @@ data object LockTodayOp : OutboxOp {
     override val kind: OutboxOpKind get() = OutboxOpKind.TODAY_LOCK
 }
 
+/**
+ * Turns on the weekly focus lock. The server decides when it ends (its own next
+ * Monday 00:00) and keeps a running lock as it is, so the op carries nothing.
+ */
+@Serializable
+@SerialName(OpNames.WEEK_LOCK)
+data object LockWeekOp : OutboxOp {
+    override val kind: OutboxOpKind get() = OutboxOpKind.WEEK_LOCK
+}
+
 // --- the endpoint mapping ---------------------------------------------------
 
 private const val TASKS = "api/v1/tasks"
@@ -1077,13 +1090,7 @@ fun OutboxOp.endpoint(): OpEndpoint =
         is DuplicateTaskOp -> OpEndpoint(OpMethod.POST, "$TASKS/{id}/duplicate", taskRef(taskLocalId))
         is DecomposeTaskOp -> OpEndpoint(OpMethod.POST, "$TASKS/{id}/decompose", taskRef(taskLocalId))
         is AddTaskRelationOp -> OpEndpoint(OpMethod.POST, "$TASKS/{id}/relations", taskRef(taskLocalId))
-        is RemoveTaskRelationOp ->
-            OpEndpoint(
-                OpMethod.DELETE,
-                "$TASKS/{id}/relations/{relationId}",
-                taskRef(taskLocalId),
-                relationRef(relationLocalId),
-            )
+        is RemoveTaskRelationOp -> removeRelationEndpoint()
         is BulkCompleteTasksOp -> OpEndpoint(OpMethod.POST, "$TASKS/bulk/complete")
         is BulkMoveTasksOp -> OpEndpoint(OpMethod.POST, "$TASKS/bulk/move")
         is BulkTaskPriorityOp -> OpEndpoint(OpMethod.POST, "$TASKS/bulk/priority")
@@ -1121,7 +1128,16 @@ fun OutboxOp.endpoint(): OpEndpoint =
         is AttachHarpoonOp -> OpEndpoint(OpMethod.POST, "api/v1/harpoon/attach")
         is DetachHarpoonOp -> OpEndpoint(OpMethod.POST, "api/v1/harpoon/detach")
         LockTodayOp -> OpEndpoint(OpMethod.POST, "api/v1/today/lock")
+        LockWeekOp -> OpEndpoint(OpMethod.POST, "api/v1/week/lock")
     }
+
+private fun RemoveTaskRelationOp.removeRelationEndpoint(): OpEndpoint =
+    OpEndpoint(
+        OpMethod.DELETE,
+        "$TASKS/{id}/relations/{relationId}",
+        taskRef(taskLocalId),
+        relationRef(relationLocalId),
+    )
 
 /**
  * A task is created under whatever it belongs to, so the destination picks the

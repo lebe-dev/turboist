@@ -184,6 +184,7 @@
     <string name="native_unsent_reason_invalid">Сервер не принял параметры этого изменения.</string>
     <string name="native_unsent_reason_conflict">Это уже было изменено в другом месте.</string>
     <string name="native_unsent_reason_notAllowed">Этой сессии не разрешено вносить такое изменение.</string>
+    <string name="native_unsent_reason_weekLocked">Неделя заблокирована за запланированными проектами.</string>
     <string name="native_unsent_reason_unsendable">Это изменение не удалось превратить в запрос, поэтому оно не отправлялось.</string>
     <string name="native_unsent_reason_serverError">Сервер несколько раз завершился ошибкой на этом изменении.</string>
     <string name="native_unsent_reason_unknown">Сервер отклонил изменение.</string>
@@ -232,6 +233,7 @@
     <string name="native_unsent_op_statePatch">Изменение состояния интерфейса</string>
     <string name="native_unsent_op_troikiStart">Запуск плана на день</string>
     <string name="native_unsent_op_todayLock">Блокировка дня за его проектами</string>
+    <string name="native_unsent_op_weekLock">Блокировка недели за запланированными проектами</string>
     <string name="native_task_bulkMovedTodayLocked">Перенесено: %1$s; %2$s не взято на сегодня из-за фокус-блокировки</string>
     <string name="native_task_bulkCompletedTodayLocked">Выполнено: %1$s; %2$s осталось открытым — до полуночи завершать можно только задачи сегодняшних проектов</string>
     <string name="native_task_weekFull">Неделя заполнена. Сначала освободите в ней место.</string>

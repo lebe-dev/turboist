@@ -29,6 +29,7 @@ data class ProjectEdit(
     val labels: List<String>? = null,
     val isPrivate: Boolean? = null,
     val todayLockExempt: Boolean? = null,
+    val weekLockExempt: Boolean? = null,
     val type: ProjectType? = null,
 )
 
@@ -101,6 +102,7 @@ class ProjectWriteRepo(
                     contextLocalId = edit.contextLocalId ?: row.contextLocalId,
                     isPrivate = edit.isPrivate ?: row.isPrivate,
                     todayLockExempt = edit.todayLockExempt ?: row.todayLockExempt,
+                    weekLockExempt = edit.weekLockExempt ?: row.weekLockExempt,
                     type = edit.type ?: row.type,
                     updatedAt = at,
                 ),
@@ -117,6 +119,7 @@ class ProjectWriteRepo(
                         labels = edit.labels,
                         isPrivate = edit.isPrivate,
                         todayLockExempt = edit.todayLockExempt,
+                        weekLockExempt = edit.weekLockExempt,
                         projectType = edit.type?.wire,
                     ),
                     ReplicaEntityKind.PROJECT,

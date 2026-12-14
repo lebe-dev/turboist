@@ -85,6 +85,7 @@ fun ProjectDto.toProject(ids: ReplicaIds = ReplicaIds.Identity): Project =
         pinnedAt = WireTime.parseOrNull(pinnedAt),
         isPrivate = isPrivate,
         todayLockExempt = todayLockExempt,
+        weekLockExempt = weekLockExempt,
         troikiCategory = troikiCategory?.let(TroikiCategory::fromWireOrNull),
         labels = labels.map { it.toLabel(ids) },
         createdAt = time(createdAt),
