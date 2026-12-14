@@ -18,6 +18,7 @@ import (
 	"github.com/lebe-dev/turboist/internal/auth"
 	"github.com/lebe-dev/turboist/internal/db"
 	"github.com/lebe-dev/turboist/internal/httpapi"
+	"github.com/lebe-dev/turboist/internal/httpapi/dto"
 	"github.com/lebe-dev/turboist/internal/httpapi/handlers"
 	"github.com/lebe-dev/turboist/internal/mcpserver"
 	"github.com/lebe-dev/turboist/internal/model"
@@ -532,6 +533,29 @@ func TestMCP_TaskBlockedError(t *testing.T) {
 	}
 	if code := errorCode(t, result.text(t)); code != httpapi.CodeTaskBlocked {
 		t.Errorf("code: got %q, want %q", code, httpapi.CodeTaskBlocked)
+	}
+}
+
+// An MCP client that omits labels gets the project's labels, because the tool
+// dispatches to the same project task route.
+func TestMCP_CreateProjectTask_InheritsProjectLabels(t *testing.T) {
+	e := setupAPIEnv(t)
+	c := createTestContext(t, e, "Work")
+	createTestLabel(t, e, "garden")
+	p := createTestProjectWithLabels(t, e, c.ID, "Garden", []string{"garden"})
+
+	result := mcpCallTool(t, e.app, e.token(t), "post_projects_id_tasks", map[string]any{
+		"id": p.ID, "title": "Plant seeds",
+	})
+	if result.IsError {
+		t.Fatalf("post_projects_id_tasks: isError, body: %s", result.text(t))
+	}
+	var task dto.TaskDTO
+	if err := json.Unmarshal([]byte(result.text(t)), &task); err != nil {
+		t.Fatalf("parse task: %v; body: %s", err, result.text(t))
+	}
+	if len(task.Labels) != 1 || task.Labels[0].Name != "garden" {
+		t.Errorf("labels: got %v, want [garden]", task.Labels)
 	}
 }
 

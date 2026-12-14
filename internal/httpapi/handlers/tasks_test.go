@@ -695,6 +695,87 @@ func TestSubtaskCreate_ExplicitEmptyLabels_NoInheritance(t *testing.T) {
 	}
 }
 
+// A parent without labels keeps its subtask untagged even when the project
+// carries labels: the parent's set wins over the project.
+func TestSubtaskCreate_UntaggedParent_NoProjectInheritance(t *testing.T) {
+	e := setupAPIEnv(t)
+	ctx := createTestContext(t, e, "Work")
+	createTestLabel(t, e, "garden")
+	proj := createTestProjectWithLabels(t, e, ctx.ID, "Garden", []string{"garden"})
+
+	resp, body := doReq(t, e.app, e.authedReq(t, http.MethodPost,
+		fmt.Sprintf("/api/v1/projects/%d/tasks", proj.ID),
+		map[string]any{"title": "Parent", "labels": []string{}}))
+	if resp.StatusCode != 201 {
+		t.Fatalf("create parent: got %d; body: %s", resp.StatusCode, body)
+	}
+	var parent dto.TaskDTO
+	if err := json.Unmarshal(body, &parent); err != nil {
+		t.Fatalf("parse parent: %v", err)
+	}
+	if len(parent.Labels) != 0 {
+		t.Fatalf("parent labels: got %v, want none", parent.Labels)
+	}
+
+	resp2, body2 := doReq(t, e.app, e.authedReq(t, http.MethodPost,
+		fmt.Sprintf("/api/v1/tasks/%d/subtasks", parent.ID),
+		map[string]any{"title": "Child"}))
+	if resp2.StatusCode != 201 {
+		t.Fatalf("create subtask: got %d; body: %s", resp2.StatusCode, body2)
+	}
+	var child dto.TaskDTO
+	if err := json.Unmarshal(body2, &child); err != nil {
+		t.Fatalf("parse child: %v", err)
+	}
+	if len(child.Labels) != 0 {
+		t.Errorf("labels: got %v, want none", child.Labels)
+	}
+}
+
+// --- project task label inheritance ---
+
+func TestCreateTask_InProject_InheritsProjectLabels(t *testing.T) {
+	e := setupAPIEnv(t)
+	ctx := createTestContext(t, e, "Work")
+	createTestLabel(t, e, "garden")
+	proj := createTestProjectWithLabels(t, e, ctx.ID, "Garden", []string{"garden"})
+
+	resp, body := doReq(t, e.app, e.authedReq(t, http.MethodPost,
+		fmt.Sprintf("/api/v1/projects/%d/tasks", proj.ID),
+		map[string]any{"title": "Plant seeds"}))
+	if resp.StatusCode != 201 {
+		t.Fatalf("create task: got %d, want 201; body: %s", resp.StatusCode, body)
+	}
+	var result dto.TaskDTO
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatalf("parse task: %v", err)
+	}
+	if len(result.Labels) != 1 || result.Labels[0].Name != "garden" {
+		t.Errorf("labels: got %v, want [garden]", result.Labels)
+	}
+}
+
+func TestCreateTask_InProject_ExplicitEmptyLabels_NoInheritance(t *testing.T) {
+	e := setupAPIEnv(t)
+	ctx := createTestContext(t, e, "Work")
+	createTestLabel(t, e, "garden")
+	proj := createTestProjectWithLabels(t, e, ctx.ID, "Garden", []string{"garden"})
+
+	resp, body := doReq(t, e.app, e.authedReq(t, http.MethodPost,
+		fmt.Sprintf("/api/v1/projects/%d/tasks", proj.ID),
+		map[string]any{"title": "Plant seeds", "labels": []string{}}))
+	if resp.StatusCode != 201 {
+		t.Fatalf("create task: got %d, want 201; body: %s", resp.StatusCode, body)
+	}
+	var result dto.TaskDTO
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatalf("parse task: %v", err)
+	}
+	if len(result.Labels) != 0 {
+		t.Errorf("labels: got %v, want none", result.Labels)
+	}
+}
+
 // --- task creation in all containers ---
 
 func TestCreateTask_InAllContainers(t *testing.T) {
