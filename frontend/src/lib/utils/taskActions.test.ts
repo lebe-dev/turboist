@@ -24,6 +24,7 @@ vi.mock('$lib/api/endpoints/tasks', async (importOriginal) => {
 
 import { toast } from 'svelte-sonner';
 import { tasks as tasksApi } from '$lib/api/endpoints/tasks';
+import { appSettingsStore } from '$lib/stores/appSettings.svelte';
 import {
 	describeCompleteError,
 	describeError,
@@ -32,6 +33,7 @@ import {
 	isBlocked,
 	type ListMutator,
 	moveTaskToProject,
+	removeTaskLabel,
 	taskToJson,
 	toggleComplete,
 	tomorrowDuplicateDue,
@@ -472,6 +474,107 @@ describe('updateTaskFields', () => {
 		await updateTaskFields(subtree[0], mutator, { dueAt }, { belongs: () => false });
 
 		expect(removed).toEqual([2, 3, 1]);
+		spy.mockRestore();
+	});
+});
+
+describe('removeTaskLabel', () => {
+	function label(id: number, name: string): Label {
+		return {
+			id,
+			name,
+			color: 'blue',
+			description: '',
+			isFavourite: false,
+			isPrivate: false,
+			createdAt: '2026-10-01T09:00:00.000Z',
+			updatedAt: '2026-10-01T09:00:00.000Z'
+		};
+	}
+
+	const home = label(1, 'home');
+	const work = label(2, 'work');
+	const urgent = label(3, 'urgent');
+
+	function task(extra: Partial<Task> = {}): Task {
+		return {
+			id: 7,
+			status: 'open',
+			labels: [home, work, urgent],
+			blockedByCount: 0,
+			relationCount: 0,
+			...extra
+		} as Task;
+	}
+
+	const mutator = (): ListMutator => ({ replace: vi.fn(), remove: vi.fn() });
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		appSettingsStore.setValue({
+			autoLabels: [],
+			projectSuggestions: [],
+			inboxProcessing: { prompt: '', paused: false }
+		});
+	});
+
+	it('sends the remaining names and keeps every other label', async () => {
+		const current = task();
+		const spy = vi.spyOn(tasksApi, 'update').mockResolvedValue(current);
+		const list = mutator();
+
+		await removeTaskLabel(current, work, list);
+
+		expect(tasksApi.update).toHaveBeenCalledWith(expect.anything(), 7, {
+			labels: ['home', 'urgent']
+		});
+		expect(list.replace).toHaveBeenCalledWith(current);
+		expect(toast.error).not.toHaveBeenCalled();
+		spy.mockRestore();
+	});
+
+	it('records a removed auto-label so the rule does not reapply it', async () => {
+		appSettingsStore.setValue({
+			autoLabels: [{ mask: 'urgent', labelIds: [urgent.id], ignoreCase: true }],
+			projectSuggestions: [],
+			inboxProcessing: { prompt: '', paused: false }
+		});
+		const current = task();
+		const spy = vi.spyOn(tasksApi, 'update').mockResolvedValue(current);
+
+		await removeTaskLabel(current, urgent, mutator());
+
+		expect(tasksApi.update).toHaveBeenCalledWith(expect.anything(), 7, {
+			labels: ['home', 'work'],
+			removedAutoLabels: ['urgent']
+		});
+		spy.mockRestore();
+	});
+
+	it('removes a label from a completed task as well', async () => {
+		const current = task({ status: 'completed', completedAt: '2026-10-02T10:00:00.000Z' });
+		const spy = vi.spyOn(tasksApi, 'update').mockResolvedValue(current);
+		const list = mutator();
+
+		await removeTaskLabel(current, home, list);
+
+		expect(tasksApi.update).toHaveBeenCalledWith(expect.anything(), 7, {
+			labels: ['work', 'urgent']
+		});
+		expect(list.replace).toHaveBeenCalledWith(current);
+		spy.mockRestore();
+	});
+
+	it('keeps the label and reports an error when the request fails', async () => {
+		const spy = vi
+			.spyOn(tasksApi, 'update')
+			.mockRejectedValue(new ApiError('internal_error', 'server exploded', 500));
+		const list = mutator();
+
+		await removeTaskLabel(task(), work, list);
+
+		expect(toast.error).toHaveBeenCalledWith('server exploded');
+		expect(list.replace).not.toHaveBeenCalled();
 		spy.mockRestore();
 	});
 });

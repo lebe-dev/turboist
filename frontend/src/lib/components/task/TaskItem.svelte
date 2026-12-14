@@ -27,7 +27,7 @@
 	import { settingsStore } from '$lib/stores/settings.svelte';
 	import { taskSelectionStore } from '$lib/stores/taskSelection.svelte';
 	import { isOverdue } from '$lib/utils/format';
-	import { isBlocked, type ListMutator } from '$lib/utils/taskActions';
+	import { isBlocked, removeTaskLabel, type ListMutator } from '$lib/utils/taskActions';
 	import LabelChips from './LabelChips.svelte';
 	import DateBadge from './DateBadge.svelte';
 	import PostponeBadge from './PostponeBadge.svelte';
@@ -556,7 +556,13 @@
 					</span>
 				{/if}
 				{#if task.labels.length > 0}
-					<LabelChips labels={task.labels} />
+					<LabelChips
+						labels={task.labels}
+						onRemove={mutator
+							? (label) =>
+									void removeTaskLabel(task, label, mutator, belongs ? { belongs } : {})
+							: undefined}
+					/>
 				{:else if showNoLabels}
 					<span
 						class="cursor-help text-red-500"

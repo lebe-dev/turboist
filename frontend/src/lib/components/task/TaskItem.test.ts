@@ -1,7 +1,32 @@
-import { render, screen } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
-import type { Task } from '$lib/api/types';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
+import type { Label, Task } from '$lib/api/types';
+
+vi.mock('$lib/api/client', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$lib/api/client')>()),
+	getApiClient: () => ({})
+}));
+vi.mock('$lib/api/endpoints/tasks', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('$lib/api/endpoints/tasks')>();
+	return { ...actual, tasks: { ...actual.tasks, update: vi.fn() } };
+});
+
+import { tasks as tasksApi } from '$lib/api/endpoints/tasks';
 import TaskItem from './TaskItem.svelte';
+
+function label(overrides: Partial<Label> = {}): Label {
+	return {
+		id: 1,
+		name: 'home',
+		color: 'blue',
+		description: '',
+		isFavourite: false,
+		isPrivate: false,
+		createdAt: '2026-10-01T09:00:00.000Z',
+		updatedAt: '2026-10-01T09:00:00.000Z',
+		...overrides
+	};
+}
 
 function task(overrides: Partial<Task> = {}): Task {
 	return {
@@ -146,5 +171,29 @@ describe('TaskItem missing-labels marker', () => {
 			props: { task: task({ status: 'completed', completedAt: '2026-09-13T10:00:00.000Z' }) }
 		});
 		expect(screen.queryByTestId('task-no-labels')).toBeNull();
+	});
+});
+
+describe('TaskItem label removal', () => {
+	it('removes a label through the row mutator', async () => {
+		const home = label();
+		const updated = task({ labels: [] });
+		vi.mocked(tasksApi.update).mockResolvedValue(updated);
+		const mutator = { replace: vi.fn(), remove: vi.fn() };
+		render(TaskItem, { props: { task: task({ labels: [home] }), mutator } });
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Remove tag home' }));
+
+		await waitFor(() =>
+			expect(tasksApi.update).toHaveBeenCalledWith(expect.anything(), 7, { labels: [] })
+		);
+		expect(mutator.replace).toHaveBeenCalledWith(updated);
+	});
+
+	it('keeps chips static when the row has no mutator', () => {
+		render(TaskItem, { props: { task: task({ labels: [label()] }) } });
+
+		expect(screen.getByText('home')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Remove tag home' })).toBeNull();
 	});
 });
