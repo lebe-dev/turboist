@@ -186,7 +186,7 @@ internal fun AttributeBar(
         }
         SubmitButton(
             lines = draft.titleLines.size,
-            enabled = draft.canSubmit && !state.submitting && !state.todayLockConflict,
+            enabled = draft.canSubmit && !state.submitting && !state.lockConflict,
             description = submitDescription,
             onClick = onSubmit,
         )

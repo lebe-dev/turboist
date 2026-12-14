@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.map
 import ru.tinyops.turboist.core.database.dao.LabelDao
 import ru.tinyops.turboist.core.database.dao.ProjectDao
 import ru.tinyops.turboist.core.database.dao.SettingsDao
+import ru.tinyops.turboist.core.database.dao.TaskDao
 import ru.tinyops.turboist.core.database.dao.TaskViewDao
 import ru.tinyops.turboist.core.database.entity.LabelRow
 import ru.tinyops.turboist.core.database.entity.toDomain
@@ -44,6 +45,10 @@ data class QuickAddWorkspace(
     val todayProjectLocalIds: List<Long> = emptyList(),
     /** When the Today focus lock ends, in epoch milliseconds, or `null` when none was ever turned on. */
     val todayLockUntil: Long? = null,
+    /** When the weekly focus lock ends, in epoch milliseconds, or `null` when none was ever turned on. */
+    val weekLockUntil: Long? = null,
+    /** Projects allowed under an active weekly lock (week-planned or weekLockExempt). */
+    val weekAllowedProjectIds: Set<Long> = emptySet(),
     /** The names of each project's labels, by project local id; a project with none is absent. */
     val projectLabelNames: Map<Long, List<String>> = emptyMap(),
     /** The names of the labels the bug shortcut applies, from the replicated settings; empty hides the shortcut. */
@@ -55,6 +60,7 @@ data class QuickAddWorkspace(
 /** The replicated user preferences capture reads. */
 private data class CapturePrefs(
     val todayLockUntil: Long?,
+    val weekLockUntil: Long?,
     val bugLabelIds: List<Long>,
     val bugButtonEnabled: Boolean,
 )
@@ -73,6 +79,7 @@ class QuickAddRepository
         private val projects: ProjectDao,
         private val labels: LabelDao,
         private val settings: SettingsDao,
+        private val tasks: TaskDao,
         private val views: TaskViewDao,
         private val clock: DayClock,
     ) {
@@ -81,9 +88,9 @@ class QuickAddRepository
                 combine(projects.observeAll(), projects.observeLabelLinks(), ::Pair),
                 labels.observeAll(),
                 observeAppSettings(),
-                observeTodayProjectIds(),
+                combine(observeTodayProjectIds(), tasks.observeWeekProjectLocalIds(), ::Pair),
                 observeCapturePrefs(),
-            ) { (projectRows, links), labelRows, appSettings, todayIds, prefs ->
+            ) { (projectRows, links), labelRows, appSettings, (todayIds, weekIds), prefs ->
                 val names = labelRows.associate { it.localId to it.name }
                 QuickAddWorkspace(
                     projects = projectRows.map { it.toDomain() }.filter(::isOffered).sortedWith(PICKER_ORDER),
@@ -91,6 +98,8 @@ class QuickAddRepository
                     appSettings = appSettings,
                     todayProjectLocalIds = todayIds,
                     todayLockUntil = prefs.todayLockUntil,
+                    weekLockUntil = prefs.weekLockUntil,
+                    weekAllowedProjectIds = weekIds.toSet(),
                     bugLabelNames =
                         prefs.bugLabelIds.mapNotNull { id -> labelRows.firstOrNull { it.serverId == id }?.name },
                     bugButtonEnabled = prefs.bugButtonEnabled,
@@ -115,11 +124,11 @@ class QuickAddRepository
         /** The replicated preferences capture reads; an unreadable document counts as none set. */
         private fun observeCapturePrefs(): Flow<CapturePrefs> =
             settings.observeUserSettings().map { row ->
-                val payload = row?.payload ?: return@map CapturePrefs(null, emptyList(), false)
+                val payload = row?.payload ?: return@map CapturePrefs(null, null, emptyList(), false)
                 runCatching { TurboistJson.decodeFromString(UserSettingsDto.serializer(), payload) }
                     .map { it.toUserSettings() }
-                    .map { CapturePrefs(it.todayLockUntil, it.bugLabelIds, it.bugButtonEnabled) }
-                    .getOrElse { CapturePrefs(null, emptyList(), false) }
+                    .map { CapturePrefs(it.todayLockUntil, it.weekLockUntil, it.bugLabelIds, it.bugButtonEnabled) }
+                    .getOrElse { CapturePrefs(null, null, emptyList(), false) }
             }
 
         /**

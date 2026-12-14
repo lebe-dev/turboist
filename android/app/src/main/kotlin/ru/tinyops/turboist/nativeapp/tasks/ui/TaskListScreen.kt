@@ -27,6 +27,7 @@ import ru.tinyops.turboist.nativeapp.tasks.TaskListPresenter
 import ru.tinyops.turboist.nativeapp.tasks.TaskListUiState
 import ru.tinyops.turboist.nativeapp.tasks.TaskListViewModel
 import ru.tinyops.turboist.nativeapp.todaylock.ui.ProvideTodayLockActive
+import ru.tinyops.turboist.nativeapp.weeklock.ui.ProvideWeekLockActive
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -67,17 +68,31 @@ fun TaskListScreen(
     val blocked = stringResource(R.string.task_toast_blockedCannotComplete)
     val todayLocked = stringResource(R.string.task_toast_todayLocked)
     val todayLockedComplete = stringResource(R.string.task_toast_todayLockedComplete)
+    val weekLocked = stringResource(R.string.native_task_toast_weekLocked)
+    val weekLockedComplete = stringResource(R.string.native_task_toast_weekLockedComplete)
     val failed = stringResource(R.string.task_toast_failedUpdate)
     val weekFull = stringResource(R.string.native_task_weekFull)
     val backlogFull = stringResource(R.string.native_task_backlogFull)
 
-    LaunchedEffect(messages, blocked, todayLocked, todayLockedComplete, failed, weekFull, backlogFull) {
+    LaunchedEffect(
+        messages,
+        blocked,
+        todayLocked,
+        todayLockedComplete,
+        weekLocked,
+        weekLockedComplete,
+        failed,
+        weekFull,
+        backlogFull,
+    ) {
         messages.collect { message ->
             snackbars.showSnackbar(
                 when (message) {
                     TaskListMessage.BLOCKED -> blocked
                     TaskListMessage.TODAY_LOCKED -> todayLocked
                     TaskListMessage.TODAY_LOCKED_COMPLETE -> todayLockedComplete
+                    TaskListMessage.WEEK_LOCKED -> weekLocked
+                    TaskListMessage.WEEK_LOCKED_COMPLETE -> weekLockedComplete
                     TaskListMessage.WEEK_LIMIT_REACHED -> weekFull
                     TaskListMessage.BACKLOG_LIMIT_REACHED -> backlogFull
                     // A list does not link tasks, make templates out of them or
@@ -223,6 +238,7 @@ fun TaskListScreen(
     empty: EmptyListText?,
     onOpenTask: (Task) -> Unit,
     modifier: Modifier = Modifier,
+    banner: @Composable () -> Unit = {},
 ) {
     val presenter = viewModel.presenter
     val state by presenter.state.collectAsStateWithLifecycle()
@@ -234,45 +250,50 @@ fun TaskListScreen(
     val onGroupRequested = remember { { sheet.value = SelectionSheet.GROUP_TITLE } }
 
     ProvideTodayLockActive {
-        TaskListScreen(
-            state = state,
-            zone = viewModel.zone,
-            today = today,
-            empty = empty,
-            messages = presenter.messages,
-            callbacks =
-                presenterCallbacks(
-                    presenter,
-                    viewModel.zone,
-                    today,
-                    viewModel.offersDayPartDrops,
-                    viewModel.offersDuplicateToTomorrow,
-                    viewModel.asksCompletionDay,
-                    onOpenTask,
-                    onMoveRequested,
-                    onGroupRequested,
-                ),
-            modifier = modifier,
-            bulkOutcomes = presenter.bulkOutcomes,
-        )
-        SelectionSheets(
-            sheet = sheet.value,
-            selectedCount = state.selected.size,
-            destinations = destinations,
-            onDismiss = { sheet.value = SelectionSheet.NONE },
-            onTitleChosen = { chosen ->
-                groupTitle.value = chosen
-                sheet.value = SelectionSheet.GROUP_DESTINATION
-            },
-            onMoveTo = { destination ->
-                sheet.value = SelectionSheet.NONE
-                presenter.moveSelected(destination)
-            },
-            onGroupInto = { destination ->
-                sheet.value = SelectionSheet.NONE
-                presenter.groupSelected(groupTitle.value, destination)
-            },
-        )
+        ProvideWeekLockActive {
+            androidx.compose.foundation.layout.Column(modifier = modifier) {
+                banner()
+                TaskListScreen(
+                    state = state,
+                    zone = viewModel.zone,
+                    today = today,
+                    empty = empty,
+                    messages = presenter.messages,
+                    callbacks =
+                        presenterCallbacks(
+                            presenter,
+                            viewModel.zone,
+                            today,
+                            viewModel.offersDayPartDrops,
+                            viewModel.offersDuplicateToTomorrow,
+                            viewModel.asksCompletionDay,
+                            onOpenTask,
+                            onMoveRequested,
+                            onGroupRequested,
+                        ),
+                    modifier = Modifier.weight(1f),
+                    bulkOutcomes = presenter.bulkOutcomes,
+                )
+            }
+            SelectionSheets(
+                sheet = sheet.value,
+                selectedCount = state.selected.size,
+                destinations = destinations,
+                onDismiss = { sheet.value = SelectionSheet.NONE },
+                onTitleChosen = { chosen ->
+                    groupTitle.value = chosen
+                    sheet.value = SelectionSheet.GROUP_DESTINATION
+                },
+                onMoveTo = { destination ->
+                    sheet.value = SelectionSheet.NONE
+                    presenter.moveSelected(destination)
+                },
+                onGroupInto = { destination ->
+                    sheet.value = SelectionSheet.NONE
+                    presenter.groupSelected(groupTitle.value, destination)
+                },
+            )
+        }
     }
 }
 

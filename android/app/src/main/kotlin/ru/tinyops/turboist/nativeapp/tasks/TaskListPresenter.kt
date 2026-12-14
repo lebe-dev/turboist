@@ -89,6 +89,12 @@ enum class TaskListMessage {
      */
     TODAY_LOCKED_COMPLETE,
 
+    /** The weekly focus lock keeps the task out of the current week or week plan. */
+    WEEK_LOCKED,
+
+    /** The weekly focus lock keeps the task from being completed. */
+    WEEK_LOCKED_COMPLETE,
+
     /** The two tasks are already linked that way, so there is nothing to add. */
     RELATION_EXISTS,
 
@@ -301,7 +307,8 @@ class TaskListPresenter(
         val completing = task.status != TaskStatus.COMPLETED
         scope.launch {
             report(
-                locked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
+                todayLocked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
+                weekLocked = if (completing) TaskListMessage.WEEK_LOCKED_COMPLETE else TaskListMessage.WEEK_LOCKED,
             ) {
                 if (completing) actions.complete(task.localId) else actions.uncomplete(task.localId)
             }
@@ -317,7 +324,10 @@ class TaskListPresenter(
         completedAt: Long,
     ) {
         scope.launch {
-            report(locked = TaskListMessage.TODAY_LOCKED_COMPLETE) {
+            report(
+                todayLocked = TaskListMessage.TODAY_LOCKED_COMPLETE,
+                weekLocked = TaskListMessage.WEEK_LOCKED_COMPLETE,
+            ) {
                 actions.complete(task.localId, completedAt)
             }
         }
@@ -527,7 +537,8 @@ class TaskListPresenter(
      * rather than help.
      */
     private suspend fun report(
-        locked: TaskListMessage = TaskListMessage.TODAY_LOCKED,
+        todayLocked: TaskListMessage = TaskListMessage.TODAY_LOCKED,
+        weekLocked: TaskListMessage = TaskListMessage.WEEK_LOCKED,
         write: suspend () -> Unit,
     ) {
         try {
@@ -536,7 +547,8 @@ class TaskListPresenter(
             outgoing.emit(
                 when (refusal) {
                     is WriteRefused.TaskBlocked -> TaskListMessage.BLOCKED
-                    is WriteRefused.TodayLocked -> locked
+                    is WriteRefused.TodayLocked -> todayLocked
+                    is WriteRefused.WeekLocked -> weekLocked
                     is WriteRefused.PlanLimitReached -> refusal.planMessage()
                     else -> TaskListMessage.FAILED
                 },

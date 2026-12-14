@@ -98,7 +98,6 @@ data class ProjectBoardCallbacks(
     val onTogglePin: () -> Unit,
     val onSetTroiki: (TroikiCategory?) -> Unit,
     val onSetPrivate: (Boolean) -> Unit,
-    val onSetTodayLockExempt: (Boolean) -> Unit,
     val onDelete: () -> Unit,
     /** A task was dropped onto another's edge: the first now waits for the second. */
     val onMakeDependent: (draggedLocalId: Long, targetLocalId: Long) -> Unit = { _, _ -> },
@@ -272,7 +271,6 @@ fun ProjectScreen(
                     onTogglePin = presenter::togglePin,
                     onSetTroiki = presenter::setTroikiCategory,
                     onSetPrivate = presenter::setPrivate,
-                    onSetTodayLockExempt = presenter::setTodayLockExempt,
                     // Deleting the project takes the screen with it: what it was
                     // showing no longer exists anywhere.
                     onDelete = {
@@ -402,18 +400,6 @@ private fun ProjectActionsMenu(
         ) {
             onDismiss()
             callbacks.onSetPrivate(!project.isPrivate)
-        }
-        MenuItem(
-            stringResource(
-                if (project.todayLockExempt) {
-                    R.string.native_project_todayLockExemptOff
-                } else {
-                    R.string.native_project_todayLockExemptOn
-                },
-            ),
-        ) {
-            onDismiss()
-            callbacks.onSetTodayLockExempt(!project.todayLockExempt)
         }
         HorizontalDivider()
         if (project.status == ProjectStatus.OPEN) {

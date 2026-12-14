@@ -47,6 +47,7 @@ import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.tasks.MoveProject
 import ru.tinyops.turboist.nativeapp.tasks.hasTitleCounter
 import ru.tinyops.turboist.nativeapp.todaylock.ui.TodayLockMoveHint
+import ru.tinyops.turboist.nativeapp.weeklock.ui.WeekLockMoveHint
 
 /**
  * Everything that can be done to the task as a whole.
@@ -352,6 +353,7 @@ fun TaskMoveSheet(
                 )
             }
             item { TodayLockMoveHint() }
+            item { WeekLockMoveHint() }
             item {
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.nav_inbox)) },

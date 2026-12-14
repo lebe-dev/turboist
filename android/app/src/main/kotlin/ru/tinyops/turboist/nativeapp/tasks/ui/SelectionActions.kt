@@ -66,6 +66,8 @@ import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.tasks.BulkDestinations
 import ru.tinyops.turboist.nativeapp.tasks.MoveProject
 import ru.tinyops.turboist.nativeapp.todaylock.ui.TodayLockMoveHint
+import ru.tinyops.turboist.nativeapp.weeklock.ui.LocalWeekLockActive
+import ru.tinyops.turboist.nativeapp.weeklock.ui.WeekLockMoveHint
 
 /**
  * What can be done to a picked set of tasks.
@@ -185,6 +187,7 @@ fun SelectionToolbar(
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.page_nextWeek_planForWeek)) },
                     leadingIcon = { Icon(Icons.Outlined.EventAvailable, contentDescription = null) },
+                    enabled = !LocalWeekLockActive.current,
                     onClick = {
                         close()
                         actions.onPlan(PlanState.WEEK)
@@ -361,6 +364,7 @@ fun BulkDestinationSheet(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
         TodayLockMoveHint()
+        WeekLockMoveHint()
         LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
             contentPadding = PaddingValues(bottom = 24.dp),

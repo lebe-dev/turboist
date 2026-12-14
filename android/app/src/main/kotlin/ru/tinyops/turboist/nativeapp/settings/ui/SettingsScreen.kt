@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
@@ -67,6 +68,9 @@ data class SettingsCallbacks(
     val onSetBugButtonEnabled: (Boolean) -> Unit = {},
     val onSetCalendarEnabled: (Boolean) -> Unit = {},
     val onSetCalendarHidePastEvents: (Boolean) -> Unit = {},
+    val onSetWeekLockEnabled: (Boolean) -> Unit = {},
+    val onSetProjectTodayLockExempt: (Long, Boolean) -> Unit = { _, _ -> },
+    val onSetProjectWeekLockExempt: (Long, Boolean) -> Unit = { _, _ -> },
     val onEditBannerText: (String) -> Unit = {},
     val onSaveBannerText: () -> Unit = {},
     val onSetBannerPublished: (Boolean) -> Unit = {},
@@ -131,6 +135,7 @@ val SettingsSection.titleRes: Int
             SettingsSection.GENERAL -> R.string.native_settings_section_general
             SettingsSection.WORKSPACE -> R.string.native_settings_section_workspace
             SettingsSection.RULES -> R.string.native_settings_section_rules
+            SettingsSection.RESTRICTIONS -> R.string.native_settings_section_restrictions
             SettingsSection.SECURITY -> R.string.native_settings_section_security
             SettingsSection.DEVICE -> R.string.native_settings_deviceHeading
             SettingsSection.ABOUT -> R.string.native_settings_aboutHeading
@@ -142,6 +147,7 @@ private val SettingsSection.icon: ImageVector
             SettingsSection.GENERAL -> Icons.Outlined.Tune
             SettingsSection.WORKSPACE -> Icons.Outlined.Dashboard
             SettingsSection.RULES -> Icons.Outlined.Bolt
+            SettingsSection.RESTRICTIONS -> Icons.Outlined.Lock
             SettingsSection.SECURITY -> Icons.Outlined.Shield
             SettingsSection.DEVICE -> Icons.Outlined.PhoneAndroid
             SettingsSection.ABOUT -> Icons.Outlined.Info
@@ -242,6 +248,14 @@ fun SettingsNavigationRows(
                 sectionRow(
                     SettingsSection.RULES,
                     stringResource(R.string.native_settings_section_rulesSummary),
+                    true,
+                    null,
+                )
+            }
+            row {
+                sectionRow(
+                    SettingsSection.RESTRICTIONS,
+                    stringResource(R.string.native_settings_section_restrictionsSummary),
                     true,
                     null,
                 )
@@ -424,6 +438,16 @@ private fun settingsSearchEntries(): List<SettingsSearchEntry> {
                 R.string.settings_project_bugLabelsHeading,
                 SettingsSection.RULES,
                 R.string.settings_project_bugLabelsDescription,
+            ),
+            Triple(
+                R.string.native_settings_restrictions_weekLockToggle,
+                SettingsSection.RESTRICTIONS,
+                R.string.native_settings_restrictions_weekLockDescription,
+            ),
+            Triple(
+                R.string.native_settings_restrictions_exemptionsHeading,
+                SettingsSection.RESTRICTIONS,
+                R.string.native_settings_restrictions_exemptionsDescription,
             ),
             Triple(
                 R.string.settings_passkeys_heading,

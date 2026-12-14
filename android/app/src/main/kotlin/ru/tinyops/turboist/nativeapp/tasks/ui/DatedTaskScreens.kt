@@ -3,13 +3,14 @@ package ru.tinyops.turboist.nativeapp.tasks.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.tasks.NextWeekViewModel
 import ru.tinyops.turboist.nativeapp.tasks.TodayViewModel
 import ru.tinyops.turboist.nativeapp.tasks.TomorrowViewModel
 import ru.tinyops.turboist.nativeapp.tasks.WeekViewModel
+import ru.tinyops.turboist.nativeapp.weeklock.ui.WeekLockBanner
 
 /**
  * The four screens the user's calendar is read through.
@@ -55,6 +56,7 @@ fun TomorrowScreen(
     )
 }
 
+@Suppress("ViewModelForwarding")
 @Composable
 fun WeekScreen(
     onOpenTask: (Task) -> Unit,
@@ -70,6 +72,7 @@ fun WeekScreen(
             ),
         onOpenTask = onOpenTask,
         modifier = modifier,
+        banner = { WeekLockBanner() },
     )
 }
 
@@ -78,6 +81,7 @@ fun WeekScreen(
  * ends of one decision, they name their own emptiness, and both stay on screen
  * so there is always somewhere to move work to.
  */
+@Suppress("ViewModelForwarding")
 @Composable
 fun NextWeekScreen(
     onOpenTask: (Task) -> Unit,
@@ -89,5 +93,6 @@ fun NextWeekScreen(
         empty = null,
         onOpenTask = onOpenTask,
         modifier = modifier,
+        banner = { WeekLockBanner() },
     )
 }

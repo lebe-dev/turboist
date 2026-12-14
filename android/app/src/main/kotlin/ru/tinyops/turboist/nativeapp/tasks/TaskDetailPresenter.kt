@@ -533,7 +533,8 @@ class TaskDetailPresenter(
         val completing = task.status != TaskStatus.COMPLETED
         scope.launch {
             report(
-                locked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
+                todayLocked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
+                weekLocked = if (completing) TaskListMessage.WEEK_LOCKED_COMPLETE else TaskListMessage.WEEK_LOCKED,
             ) {
                 if (completing) {
                     actions.complete(task.localId)
@@ -646,7 +647,8 @@ class TaskDetailPresenter(
         val completing = task.status != TaskStatus.COMPLETED
         scope.launch {
             report(
-                locked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
+                todayLocked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
+                weekLocked = if (completing) TaskListMessage.WEEK_LOCKED_COMPLETE else TaskListMessage.WEEK_LOCKED,
             ) {
                 if (completing) {
                     actions.complete(task.localId)
@@ -946,7 +948,8 @@ class TaskDetailPresenter(
      */
     private suspend fun report(
         onFailure: TaskListMessage = TaskListMessage.FAILED,
-        locked: TaskListMessage = TaskListMessage.TODAY_LOCKED,
+        todayLocked: TaskListMessage = TaskListMessage.TODAY_LOCKED,
+        weekLocked: TaskListMessage = TaskListMessage.WEEK_LOCKED,
         write: suspend () -> Unit,
     ): Boolean {
         try {
@@ -956,7 +959,8 @@ class TaskDetailPresenter(
             outgoing.emit(
                 when (refusal) {
                     is WriteRefused.TaskBlocked -> TaskListMessage.BLOCKED
-                    is WriteRefused.TodayLocked -> locked
+                    is WriteRefused.TodayLocked -> todayLocked
+                    is WriteRefused.WeekLocked -> weekLocked
                     is WriteRefused.RelationExists -> TaskListMessage.RELATION_EXISTS
                     is WriteRefused.RelationCycle -> TaskListMessage.RELATION_CYCLE
                     is WriteRefused.PlanLimitReached -> refusal.planMessage()

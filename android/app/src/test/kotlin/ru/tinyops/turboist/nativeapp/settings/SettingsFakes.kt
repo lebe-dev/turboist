@@ -19,6 +19,7 @@ class RecordingSettingsActions(
     val autoLabelWrites = mutableListOf<List<AutoLabelRule>>()
     val suggestionWrites = mutableListOf<List<ProjectSuggestionRule>>()
     val linkTitleWrites = mutableListOf<LinkTitlesWrite>()
+    val projectExemptionWrites = mutableListOf<ProjectExemptionWrite>()
 
     override suspend fun patchUserSettings(edit: PatchUserSettingsRequest) {
         refuseIfAsked()
@@ -44,6 +45,15 @@ class RecordingSettingsActions(
         linkTitleWrites += LinkTitlesWrite(enabled, template, rules)
     }
 
+    override suspend fun setProjectLockExemptions(
+        projectLocalId: Long,
+        todayLockExempt: Boolean?,
+        weekLockExempt: Boolean?,
+    ) {
+        refuseIfAsked()
+        projectExemptionWrites += ProjectExemptionWrite(projectLocalId, todayLockExempt, weekLockExempt)
+    }
+
     private fun refuseIfAsked() {
         if (refuse) throw IllegalStateException("the server refused this write")
     }
@@ -54,6 +64,13 @@ data class LinkTitlesWrite(
     val enabled: Boolean?,
     val template: String?,
     val rules: List<LinkTitleRule>?,
+)
+
+/** One project exemption write as it was asked for. */
+data class ProjectExemptionWrite(
+    val projectLocalId: Long,
+    val todayLockExempt: Boolean?,
+    val weekLockExempt: Boolean?,
 )
 
 /** The device's own choices, recorded instead of stored. */

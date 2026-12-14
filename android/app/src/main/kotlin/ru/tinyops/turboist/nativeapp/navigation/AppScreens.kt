@@ -37,6 +37,7 @@ import ru.tinyops.turboist.nativeapp.templates.ui.TemplatesScreen
 import ru.tinyops.turboist.nativeapp.todaylock.ui.TodayLockControl
 import ru.tinyops.turboist.nativeapp.troiki.ui.TroikiScreen
 import ru.tinyops.turboist.nativeapp.unsent.ui.UnsentChangesScreen
+import ru.tinyops.turboist.nativeapp.weeklock.ui.WeekLockControl
 
 /**
  * What fills each destination of the app graph.
@@ -50,6 +51,7 @@ import ru.tinyops.turboist.nativeapp.unsent.ui.UnsentChangesScreen
  * Each entry is handed the one thing the graph owns and a screen does not: how
  * to open a task from a row.
  */
+@Suppress("LongParameterList")
 class AppScreens(
     val today: @Composable ((Task) -> Unit) -> Unit = { open -> TodayScreen(onOpenTask = open) },
     val tomorrow: @Composable ((Task) -> Unit) -> Unit = { open -> TomorrowScreen(onOpenTask = open) },
@@ -190,6 +192,8 @@ class AppScreens(
      * puts a stand-in here.
      */
     val todayLock: @Composable () -> Unit = { TodayLockControl() },
+    /** The weekly focus lock, in the top bar while the Planning screen is up. */
+    val weekLock: @Composable () -> Unit = { WeekLockControl() },
     /**
      * The capture surface — the button that opens it and the sheet it opens —
      * drawn over whichever screen is on top. It is an entry here rather than a

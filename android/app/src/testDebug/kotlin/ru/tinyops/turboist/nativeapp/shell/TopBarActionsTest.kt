@@ -108,6 +108,7 @@ class TopBarActionsTest {
             labels = { StubScreen(R.string.nav_labels) },
             harpoon = { _, _ -> },
             todayLock = {},
+            weekLock = {},
             quickAdd = { _, _, _ -> },
             quickSwitcher = { _ -> },
         )
