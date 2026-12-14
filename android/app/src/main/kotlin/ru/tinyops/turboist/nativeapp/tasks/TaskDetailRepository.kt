@@ -180,6 +180,10 @@ class TaskDetailRepository
                     row.projectLocalId?.let { id ->
                         workspace.projects.firstOrNull { it.localId == id }?.troikiCategory != null
                     } ?: false,
+                projectWorkLockedUntil =
+                    row.projectLocalId?.let { id ->
+                        workspace.projects.firstOrNull { it.localId == id }?.workLockedUntil
+                    },
                 blockEdges =
                     relations.edges
                         .filter { it.type == RelationType.BLOCKS }

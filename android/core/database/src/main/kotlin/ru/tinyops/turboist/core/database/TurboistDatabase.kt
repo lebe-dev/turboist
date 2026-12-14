@@ -110,6 +110,8 @@ import ru.tinyops.turboist.core.database.entity.UserStateRow
         AutoMigration(from = 3, to = 4),
         // 4 -> 5: projects gain the week-lock exemption, off for every project already copied.
         AutoMigration(from = 4, to = 5),
+        // 5 -> 6: projects gain an optional work-lock end timestamp, null for every project already copied.
+        AutoMigration(from = 5, to = 6),
     ],
 )
 @TypeConverters(ReplicaConverters::class)
@@ -155,7 +157,7 @@ abstract class TurboistDatabase : RoomDatabase() {
     abstract fun search(): SearchDao
 
     companion object {
-        const val VERSION: Int = 5
+        const val VERSION: Int = 6
 
         /** The file the replica lives in, inside the app's private storage. */
         const val FILE_NAME: String = "turboist-replica.db"

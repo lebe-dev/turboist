@@ -110,6 +110,7 @@ import ru.tinyops.turboist.core.sync.write.TaskDestination
 import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.labels.ui.LABEL_FILL_ALPHA
 import ru.tinyops.turboist.nativeapp.labels.ui.labelTint
+import ru.tinyops.turboist.nativeapp.projects.ui.formatProjectLockDate
 import ru.tinyops.turboist.nativeapp.tasks.BlockerRef
 import ru.tinyops.turboist.nativeapp.tasks.DependencyAdded
 import ru.tinyops.turboist.nativeapp.tasks.MoveProject
@@ -133,6 +134,7 @@ import ru.tinyops.turboist.nativeapp.ui.markdown.MarkdownText
 import ru.tinyops.turboist.nativeapp.ui.markdown.WebLink
 import ru.tinyops.turboist.nativeapp.ui.theme.TurboistTheme
 import ru.tinyops.turboist.nativeapp.weeklock.ui.ProvideWeekLockActive
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -324,6 +326,8 @@ private val TASK_MESSAGE_RES: Map<TaskListMessage, Int> =
         TaskListMessage.TODAY_LOCKED_COMPLETE to R.string.task_toast_todayLockedComplete,
         TaskListMessage.WEEK_LOCKED to R.string.native_task_toast_weekLocked,
         TaskListMessage.WEEK_LOCKED_COMPLETE to R.string.native_task_toast_weekLockedComplete,
+        TaskListMessage.PROJECT_LOCKED to R.string.native_task_toast_projectLocked,
+        TaskListMessage.PROJECT_LOCKED_COMPLETE to R.string.native_task_toast_projectLockedComplete,
         TaskListMessage.RELATION_EXISTS to R.string.native_task_relationExists,
         TaskListMessage.RELATION_CYCLE to R.string.native_task_relationCycle,
         TaskListMessage.TEMPLATE_CREATED to R.string.task_actions_createTemplateSuccess,
@@ -410,6 +414,14 @@ private fun TaskDetailBody(
                     callbacks = callbacks,
                     onOpenMove = { field = TaskField.MOVE },
                 )
+                val projectLockDate =
+                    state.projectWorkLockedUntil?.let { untilMillis ->
+                        Instant.ofEpochMilli(untilMillis)
+                            .atZone(zone)
+                            .toLocalDate()
+                            .takeIf { it.isAfter(today) }
+                    }
+                if (projectLockDate != null) ProjectLockedNotice(projectLockDate)
                 if (state.blockers.isNotEmpty()) BlockedNotice(state.blockers, callbacks.onOpenTask)
 
                 WhenCard(
@@ -421,9 +433,14 @@ private fun TaskDetailBody(
                     onDueDate = callbacks.onDueDate,
                     // Straight under the title and its description the card is
                     // the next part of the same block, not a new section, so it
-                    // does not take a section's full gap — unless a notice sits
+                    // does not take a section's full gap - unless a notice sits
                     // between them.
-                    headingTop = if (state.blockers.isEmpty()) WHEN_HEADING_TOP else SECTION_HEADING_TOP,
+                    headingTop =
+                        if (state.blockers.isEmpty() && projectLockDate == null) {
+                            WHEN_HEADING_TOP
+                        } else {
+                            SECTION_HEADING_TOP
+                        },
                 )
 
                 SectionHeading(stringResource(R.string.native_task_sectionPlanning))
@@ -954,6 +971,33 @@ private fun PlacementCrumb(
  * A count would say the task cannot be finished; the names say what to do about
  * it, and tapping one goes there.
  */
+@Composable
+private fun ProjectLockedNotice(unlockDate: LocalDate) {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(R.string.native_projectLock_hint, formatProjectLockDate(unlockDate)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+        }
+    }
+}
+
 @Composable
 private fun BlockedNotice(
     blockers: List<BlockerRef>,

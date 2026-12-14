@@ -5,6 +5,7 @@ import ru.tinyops.turboist.core.database.entity.TaskRow
 import ru.tinyops.turboist.core.model.AppSettings
 import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.Priority
+import ru.tinyops.turboist.core.model.ProjectLock
 import ru.tinyops.turboist.core.model.TaskStatus
 import ru.tinyops.turboist.core.model.TodayLock
 import ru.tinyops.turboist.core.model.TroikiCategory
@@ -44,7 +45,7 @@ import java.time.ZoneId
  */
 class ReplicaRules(
     private val db: TurboistDatabase,
-    private val zone: ZoneId = ZoneId.systemDefault(),
+    internal val zone: ZoneId = ZoneId.systemDefault(),
 ) {
     /** The user's own preferences as last replicated, or the product's defaults before a first sync. */
     suspend fun userSettings(): UserSettings {
@@ -167,6 +168,43 @@ class ReplicaRules(
 
     private fun TaskRow.weekLockPlacement() =
         WeekLock.Placement(projectLocalId, dueAt, status == TaskStatus.OPEN, planState)
+
+    // --- the per-project work lock -------------------------------------------
+
+    /**
+     * Refuses a write that would assign/change a due date or set `planState = week`
+     * on an open task belonging to a project with an active work lock.
+     */
+    suspend fun assertProjectAllows(
+        before: TaskRow?,
+        after: TaskRow,
+        now: Long,
+    ) {
+        val projectLocalId = after.projectLocalId ?: return
+        val until = db.projects().byLocalId(projectLocalId)?.workLockedUntil ?: return
+        if (!ProjectLock.isActive(until, now)) return
+        val from = before?.projectLockPlacement()
+        val to = after.projectLockPlacement()
+        if (ProjectLock.refuses(until, now, from, to)) {
+            throw WriteRefused.ProjectLocked(projectLocalId, until)
+        }
+    }
+
+    /** Refuses completing an open task whose project has an active work lock. */
+    suspend fun assertProjectAllowsCompletion(
+        row: TaskRow,
+        now: Long,
+    ) {
+        if (row.status != TaskStatus.OPEN) return
+        val projectLocalId = row.projectLocalId ?: return
+        val until = db.projects().byLocalId(projectLocalId)?.workLockedUntil ?: return
+        if (ProjectLock.refusesCompletion(until, now, open = true)) {
+            throw WriteRefused.ProjectLocked(projectLocalId, until)
+        }
+    }
+
+    private fun TaskRow.projectLockPlacement() =
+        ProjectLock.Placement(projectLocalId, dueAt, status == TaskStatus.OPEN, planState)
 
     // --- blockers ------------------------------------------------------------
 

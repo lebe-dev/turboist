@@ -69,6 +69,7 @@ import ru.tinyops.turboist.core.network.dto.PatchUserSettingsRequest
  * | `project.pin` | POST | `api/v1/projects/{id}/pin` |
  * | `project.unpin` | POST | `api/v1/projects/{id}/unpin` |
  * | `project.troiki` | POST | `api/v1/projects/{id}/troiki` |
+ * | `project.lock` | POST | `api/v1/projects/{id}/lock` |
  * | `section.create` | POST | `api/v1/projects/{id}/sections` |
  * | `section.patch` | PATCH | `api/v1/sections/{id}` |
  * | `section.delete` | DELETE | `api/v1/sections/{id}` |
@@ -145,6 +146,7 @@ enum class OutboxOpKind(val stored: String) {
     PROJECT_PIN(OpNames.PROJECT_PIN),
     PROJECT_UNPIN(OpNames.PROJECT_UNPIN),
     PROJECT_TROIKI(OpNames.PROJECT_TROIKI),
+    PROJECT_LOCK(OpNames.PROJECT_LOCK),
     SECTION_CREATE(OpNames.SECTION_CREATE),
     SECTION_PATCH(OpNames.SECTION_PATCH),
     SECTION_DELETE(OpNames.SECTION_DELETE),
@@ -228,6 +230,7 @@ object OpNames {
     const val PROJECT_PIN = "project.pin"
     const val PROJECT_UNPIN = "project.unpin"
     const val PROJECT_TROIKI = "project.troiki"
+    const val PROJECT_LOCK = "project.lock"
     const val SECTION_CREATE = "section.create"
     const val SECTION_PATCH = "section.patch"
     const val SECTION_DELETE = "section.delete"
@@ -756,6 +759,16 @@ data class SetProjectTroikiOp(
     override val kind: OutboxOpKind get() = OutboxOpKind.PROJECT_TROIKI
 }
 
+/** Activates or extends an irreversible work lock on a project until [until] (YYYY-MM-DD). */
+@Serializable
+@SerialName(OpNames.PROJECT_LOCK)
+data class LockProjectOp(
+    val projectLocalId: Long,
+    val until: String,
+) : OutboxOp {
+    override val kind: OutboxOpKind get() = OutboxOpKind.PROJECT_LOCK
+}
+
 @Serializable
 @SerialName(OpNames.SECTION_CREATE)
 data class CreateSectionOp(
@@ -1103,6 +1116,7 @@ fun OutboxOp.endpoint(): OpEndpoint =
         is PinProjectOp -> OpEndpoint(OpMethod.POST, "$PROJECTS/{id}/pin", projectRef(projectLocalId))
         is UnpinProjectOp -> OpEndpoint(OpMethod.POST, "$PROJECTS/{id}/unpin", projectRef(projectLocalId))
         is SetProjectTroikiOp -> OpEndpoint(OpMethod.POST, "$PROJECTS/{id}/troiki", projectRef(projectLocalId))
+        is LockProjectOp -> OpEndpoint(OpMethod.POST, "$PROJECTS/{id}/lock", projectRef(projectLocalId))
         is CreateSectionOp -> OpEndpoint(OpMethod.POST, "$PROJECTS/{id}/sections", projectRef(projectLocalId))
         is PatchSectionOp -> OpEndpoint(OpMethod.PATCH, "$SECTIONS/{id}", sectionRef(sectionLocalId))
         is DeleteSectionOp -> OpEndpoint(OpMethod.DELETE, "$SECTIONS/{id}", sectionRef(sectionLocalId))

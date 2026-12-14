@@ -5,6 +5,7 @@ import ru.tinyops.turboist.core.sync.write.NewProject
 import ru.tinyops.turboist.core.sync.write.ProjectEdit
 import ru.tinyops.turboist.core.sync.write.ProjectStatusAction
 import ru.tinyops.turboist.core.sync.write.TaskDestination
+import java.time.LocalDate
 
 /**
  * The writes the project and context screens make.
@@ -46,6 +47,12 @@ interface ProjectActions {
     )
 
     suspend fun deleteProject(projectLocalId: Long)
+
+    /** Activates or extends an irreversible work lock on [projectLocalId] until 00:00 of [untilDate]. */
+    suspend fun lockProjectWork(
+        projectLocalId: Long,
+        untilDate: LocalDate,
+    )
 
     suspend fun createSection(
         projectLocalId: Long,

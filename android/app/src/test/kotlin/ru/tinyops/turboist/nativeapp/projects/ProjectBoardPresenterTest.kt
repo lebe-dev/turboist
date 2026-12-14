@@ -17,6 +17,7 @@ import ru.tinyops.turboist.core.sync.write.WriteRefused
 import ru.tinyops.turboist.nativeapp.tasks.DependencyAdded
 import ru.tinyops.turboist.nativeapp.tasks.label
 import ru.tinyops.turboist.nativeapp.tasks.task
+import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -440,5 +441,28 @@ class ProjectBoardPresenterTest {
             runCurrent()
 
             assertEquals(listOf<ProjectMessage>(ProjectMessage.RelationCycle), said)
+        }
+
+    @Test
+    fun `locking work queues the chosen date and project-locked completion reports completion message`() =
+        runTest {
+            val presenter = presenter()
+            content.value = board()
+            runCurrent()
+
+            val until = LocalDate.of(2026, 3, 25)
+            presenter.lockWork(until)
+            runCurrent()
+
+            assertEquals(listOf("lockProjectWork 1 2026-03-25"), actions.calls)
+
+            taskActions.refuseWith = WriteRefused.ProjectLocked(projectLocalId = 1, untilMillis = 0L)
+            val heard = mutableListOf<ProjectMessage>()
+            backgroundScope.launch { presenter.messages.collect { heard += it } }
+
+            presenter.toggleComplete(task(5))
+            runCurrent()
+
+            assertEquals(listOf<ProjectMessage>(ProjectMessage.ProjectLockedCompletion), heard)
         }
 }

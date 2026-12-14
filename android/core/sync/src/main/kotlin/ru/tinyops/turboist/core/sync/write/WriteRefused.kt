@@ -52,6 +52,13 @@ sealed class WriteRefused(
     class WeekLocked(val untilMillis: Long) :
         WriteRefused(ApiErrorCodes.WEEK_LOCKED, "week is locked to the projects planned for it")
 
+    /**
+     * A per-project work lock prevents scheduling, week-planning, or completing
+     * tasks in [projectLocalId] until [untilMillis].
+     */
+    class ProjectLocked(val projectLocalId: Long, val untilMillis: Long) :
+        WriteRefused(ApiErrorCodes.PROJECT_LOCKED, "project is work-locked")
+
     /** The pinned shelf is full. Its size is the user's own setting, read fresh on every pin. */
     class PinLimitReached(val limit: Int) :
         WriteRefused(ApiErrorCodes.LIMIT_EXCEEDED, "no more than $limit may be pinned")

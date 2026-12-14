@@ -10,6 +10,7 @@ import ru.tinyops.turboist.core.sync.write.ProjectStatusAction
 import ru.tinyops.turboist.core.sync.write.ProjectWriteRepo
 import ru.tinyops.turboist.core.sync.write.TaskDestination
 import ru.tinyops.turboist.core.sync.write.TaskWriteRepo
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -66,6 +67,13 @@ class WriteRepoProjectActions
 
         override suspend fun deleteProject(projectLocalId: Long) {
             projects.delete(projectLocalId)
+        }
+
+        override suspend fun lockProjectWork(
+            projectLocalId: Long,
+            untilDate: LocalDate,
+        ) {
+            projects.lockWork(projectLocalId, untilDate)
         }
 
         override suspend fun createSection(

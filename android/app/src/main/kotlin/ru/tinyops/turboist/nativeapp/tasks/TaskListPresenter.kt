@@ -95,6 +95,12 @@ enum class TaskListMessage {
     /** The weekly focus lock keeps the task from being completed. */
     WEEK_LOCKED_COMPLETE,
 
+    /** A project work lock keeps the task from being scheduled or week-planned. */
+    PROJECT_LOCKED,
+
+    /** A project work lock keeps the task from being completed. */
+    PROJECT_LOCKED_COMPLETE,
+
     /** The two tasks are already linked that way, so there is nothing to add. */
     RELATION_EXISTS,
 
@@ -309,6 +315,8 @@ class TaskListPresenter(
             report(
                 todayLocked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
                 weekLocked = if (completing) TaskListMessage.WEEK_LOCKED_COMPLETE else TaskListMessage.WEEK_LOCKED,
+                projectLocked =
+                    if (completing) TaskListMessage.PROJECT_LOCKED_COMPLETE else TaskListMessage.PROJECT_LOCKED,
             ) {
                 if (completing) actions.complete(task.localId) else actions.uncomplete(task.localId)
             }
@@ -327,6 +335,7 @@ class TaskListPresenter(
             report(
                 todayLocked = TaskListMessage.TODAY_LOCKED_COMPLETE,
                 weekLocked = TaskListMessage.WEEK_LOCKED_COMPLETE,
+                projectLocked = TaskListMessage.PROJECT_LOCKED_COMPLETE,
             ) {
                 actions.complete(task.localId, completedAt)
             }
@@ -539,6 +548,7 @@ class TaskListPresenter(
     private suspend fun report(
         todayLocked: TaskListMessage = TaskListMessage.TODAY_LOCKED,
         weekLocked: TaskListMessage = TaskListMessage.WEEK_LOCKED,
+        projectLocked: TaskListMessage = TaskListMessage.PROJECT_LOCKED,
         write: suspend () -> Unit,
     ) {
         try {
@@ -549,6 +559,7 @@ class TaskListPresenter(
                     is WriteRefused.TaskBlocked -> TaskListMessage.BLOCKED
                     is WriteRefused.TodayLocked -> todayLocked
                     is WriteRefused.WeekLocked -> weekLocked
+                    is WriteRefused.ProjectLocked -> projectLocked
                     is WriteRefused.PlanLimitReached -> refusal.planMessage()
                     else -> TaskListMessage.FAILED
                 },

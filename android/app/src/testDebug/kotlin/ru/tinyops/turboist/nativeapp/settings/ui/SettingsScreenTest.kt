@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -303,6 +304,42 @@ class SettingsScreenTest {
         assertEquals(true, weekLockEnabled)
         assertEquals(listOf(10L to true), todayToggles)
         assertEquals(listOf(10L to true), weekToggles)
+    }
+
+    @Test
+    fun `restrictions section displays read-only active project work locks when present`() {
+        val unlockDate = java.time.LocalDate.of(2026, 4, 1)
+        val unlockMillis = unlockDate.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val lockedProject =
+            Project(
+                localId = 10L,
+                serverId = 10L,
+                contextLocalId = 1L,
+                title = "Paused Project",
+                workLockedUntil = unlockMillis,
+                createdAt = 0,
+                updatedAt = 0,
+            )
+        showSection(
+            section = SettingsSection.RESTRICTIONS,
+            state =
+                SettingsUiState(
+                    loading = false,
+                    knownProjects = listOf(lockedProject),
+                    lockedProjects = listOf(lockedProject),
+                ),
+        )
+
+        compose.onNodeWithText(text(R.string.native_settings_restrictions_projectLocksHeading))
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onAllNodesWithText("Paused Project")[0].performScrollTo().assertIsDisplayed()
+        val expectedUntil =
+            text(
+                R.string.native_settings_restrictions_projectLockUntil,
+                ru.tinyops.turboist.nativeapp.projects.ui.formatProjectLockDate(unlockDate),
+            )
+        compose.onNodeWithText(expectedUntil).performScrollTo().assertIsDisplayed()
     }
 
     private fun showRoot(

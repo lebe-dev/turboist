@@ -117,6 +117,7 @@ data class TaskDetailContent(
     val projectTitles: Map<Long, String>,
     val knownLabels: List<Label>,
     val priorityLockedByTroiki: Boolean = false,
+    val projectWorkLockedUntil: Long? = null,
     val blockEdges: List<BlockEdge> = emptyList(),
 )
 

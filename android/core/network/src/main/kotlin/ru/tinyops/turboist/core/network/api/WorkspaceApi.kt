@@ -15,6 +15,7 @@ import ru.tinyops.turboist.core.network.dto.CreateLabelRequest
 import ru.tinyops.turboist.core.network.dto.CreateProjectRequest
 import ru.tinyops.turboist.core.network.dto.CreateSectionRequest
 import ru.tinyops.turboist.core.network.dto.LabelDto
+import ru.tinyops.turboist.core.network.dto.LockProjectRequest
 import ru.tinyops.turboist.core.network.dto.PatchContextRequest
 import ru.tinyops.turboist.core.network.dto.PatchLabelRequest
 import ru.tinyops.turboist.core.network.dto.PatchProjectRequest
@@ -111,6 +112,13 @@ interface ProjectApi {
     suspend fun setTroikiCategory(
         @Path("id") id: Long,
         @Body body: SetTroikiCategoryRequest,
+        @Header(ApiHeaders.IDEMPOTENCY_KEY) idempotencyKey: String? = null,
+    ): Response<ProjectDto>
+
+    @POST("api/v1/projects/{id}/lock")
+    suspend fun lock(
+        @Path("id") id: Long,
+        @Body body: LockProjectRequest,
         @Header(ApiHeaders.IDEMPOTENCY_KEY) idempotencyKey: String? = null,
     ): Response<ProjectDto>
 

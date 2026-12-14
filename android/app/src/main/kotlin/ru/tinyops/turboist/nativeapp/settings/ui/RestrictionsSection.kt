@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import ru.tinyops.turboist.core.model.Project
 import ru.tinyops.turboist.core.model.ProjectStatus
 import ru.tinyops.turboist.nativeapp.R
+import ru.tinyops.turboist.nativeapp.projects.ui.formatProjectLockDate
 import ru.tinyops.turboist.nativeapp.projects.ui.projectTint
 import ru.tinyops.turboist.nativeapp.settings.SettingsUiState
 import java.time.Instant
@@ -66,6 +67,18 @@ internal fun RestrictionsSection(
                 active = state.weekLockActive,
                 untilMillis = state.user.weekLockUntil,
             )
+        }
+    }
+
+    if (state.lockedProjects.isNotEmpty()) {
+        SettingsGroupLabel(stringResource(R.string.native_settings_restrictions_projectLocksHeading))
+        SettingsGroup {
+            for (project in state.lockedProjects) {
+                val untilMillis = project.workLockedUntil ?: continue
+                row {
+                    LockedProjectRow(project = project, untilMillis = untilMillis)
+                }
+            }
         }
     }
 
@@ -118,6 +131,36 @@ private fun LockStatusRow(
         }
     ListItem(
         headlineContent = { Text(title) },
+        supportingContent = { Text(summary) },
+        colors = groupRowColors(),
+    )
+}
+
+@Composable
+private fun LockedProjectRow(
+    project: Project,
+    untilMillis: Long,
+) {
+    val dotColor = projectTint(project.color) ?: MaterialTheme.colorScheme.outline
+    val unlockDate = Instant.ofEpochMilli(untilMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+    val summary =
+        stringResource(R.string.native_settings_restrictions_projectLockUntil, formatProjectLockDate(unlockDate))
+    ListItem(
+        leadingContent = {
+            Box(
+                modifier =
+                    Modifier
+                        .size(10.dp)
+                        .background(color = dotColor, shape = CircleShape),
+            )
+        },
+        headlineContent = {
+            Text(
+                text = project.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         supportingContent = { Text(summary) },
         colors = groupRowColors(),
     )

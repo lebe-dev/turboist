@@ -54,6 +54,7 @@ class UnsentWordingTest {
         assertEquals(UnsentReason.BLOCKED, UnsentReason.of(ApiErrorCodes.TASK_BLOCKED))
         assertEquals(UnsentReason.TODAY_LOCKED, UnsentReason.of(ApiErrorCodes.TODAY_LOCKED))
         assertEquals(UnsentReason.WEEK_LOCKED, UnsentReason.of(ApiErrorCodes.WEEK_LOCKED))
+        assertEquals(UnsentReason.PROJECT_LOCKED, UnsentReason.of(ApiErrorCodes.PROJECT_LOCKED))
         assertEquals(UnsentReason.LIMIT_REACHED, UnsentReason.of(ApiErrorCodes.LIMIT_EXCEEDED))
         assertEquals(UnsentReason.TROIKI_SLOT_FULL, UnsentReason.of(ApiErrorCodes.TROIKI_SLOT_FULL))
         assertEquals(UnsentReason.PLACEMENT_REFUSED, UnsentReason.of(ApiErrorCodes.FORBIDDEN_PLACEMENT))

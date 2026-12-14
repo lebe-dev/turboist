@@ -20,6 +20,7 @@ import ru.tinyops.turboist.core.model.LinkTitleRule
 import ru.tinyops.turboist.core.model.MAX_MAX_PINNED
 import ru.tinyops.turboist.core.model.MIN_MAX_PINNED
 import ru.tinyops.turboist.core.model.Project
+import ru.tinyops.turboist.core.model.ProjectLock
 import ru.tinyops.turboist.core.model.ProjectSuggestionRule
 import ru.tinyops.turboist.core.model.TodayLock
 import ru.tinyops.turboist.core.model.UserSettings
@@ -166,6 +167,7 @@ data class SettingsUiState(
     val pinnedProjectsDraft: String? = null,
     val todayLockActive: Boolean = false,
     val weekLockActive: Boolean = false,
+    val lockedProjects: List<Project> = emptyList(),
 ) {
     /** What the banner field shows: what is being typed, or the stored text when nothing is. */
     val bannerText: String get() = bannerDraft ?: user.bannerText
@@ -293,6 +295,7 @@ class SettingsPresenter(
                 pinnedProjectsDraft = own.pinnedProjectsDraft,
                 todayLockActive = TodayLock.isActive(rendered.user.todayLockUntil, atMillis),
                 weekLockActive = WeekLock.isActive(rendered.user.weekLockUntil, atMillis),
+                lockedProjects = rendered.knownProjects.filter { ProjectLock.isActive(it.workLockedUntil, atMillis) },
             )
         }.stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), SettingsUiState())
 

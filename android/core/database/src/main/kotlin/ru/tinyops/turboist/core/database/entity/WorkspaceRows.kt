@@ -87,6 +87,7 @@ data class ProjectRow(
     val isPrivate: Boolean = false,
     @ColumnInfo(defaultValue = "0") val todayLockExempt: Boolean = false,
     @ColumnInfo(defaultValue = "0") val weekLockExempt: Boolean = false,
+    val workLockedUntil: Long? = null,
     val troikiCategory: TroikiCategory? = null,
     val createdAt: Long,
     val updatedAt: Long,
