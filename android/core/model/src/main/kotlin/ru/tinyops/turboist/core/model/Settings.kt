@@ -48,6 +48,10 @@ data class HarpoonRef(
  * @property todayLockUntil when the Today focus lock ends, in epoch milliseconds,
  *   or `null` if it was never turned on; a moment already past means no lock
  *   runs (see [TodayLock]). Written only by the lock action, never by an edit.
+ * @property weekLockEnabled whether the weekly lock control is shown on Planning.
+ * @property weekLockUntil when the weekly focus lock ends, in epoch milliseconds,
+ *   or `null` if it was never turned on; a moment already past means no lock
+ *   runs (see [WeekLock]). Written only by the lock action, never by an edit.
  */
 data class UserSettings(
     val weeklyUnplannedExcludedLabelIds: List<Long> = emptyList(),
@@ -66,4 +70,6 @@ data class UserSettings(
     val maxPinnedProjects: Int = DEFAULT_MAX_PINNED,
     val harpoon: List<HarpoonRef> = emptyList(),
     val todayLockUntil: Long? = null,
+    val weekLockEnabled: Boolean = false,
+    val weekLockUntil: Long? = null,
 )

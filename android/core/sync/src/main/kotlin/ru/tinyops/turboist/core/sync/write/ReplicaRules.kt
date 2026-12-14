@@ -9,6 +9,7 @@ import ru.tinyops.turboist.core.model.TaskStatus
 import ru.tinyops.turboist.core.model.TodayLock
 import ru.tinyops.turboist.core.model.TroikiCategory
 import ru.tinyops.turboist.core.model.UserSettings
+import ru.tinyops.turboist.core.model.WeekLock
 import ru.tinyops.turboist.core.model.view.ViewWindows
 import ru.tinyops.turboist.core.model.view.openBlockerLocalIds
 import ru.tinyops.turboist.core.network.TurboistJson
@@ -124,6 +125,48 @@ class ReplicaRules(
 
     private fun TaskRow.lockPlacement() =
         TodayLock.Placement(projectLocalId, dueAt, status == TaskStatus.OPEN, planState == PlanState.WEEK)
+
+    // --- the weekly focus lock -----------------------------------------------
+
+    /**
+     * Refuses a write that would add to the week plan or schedule into a locked
+     * current week in a non-allowed project.
+     */
+    suspend fun assertWeekAllows(
+        before: TaskRow?,
+        after: TaskRow,
+        now: Long,
+    ) {
+        val until = userSettings().weekLockUntil ?: return
+        if (!WeekLock.isActive(until, now)) return
+        val from = before?.weekLockPlacement()
+        val to = after.weekLockPlacement()
+        if (!WeekLock.refuses(until, now, from, to) { emptySet() }) return
+        val inWeek = db.tasks().weekProjectLocalIds().toSet()
+        if (WeekLock.refuses(until, now, from, to) { inWeek }) throw WriteRefused.WeekLocked(until)
+    }
+
+    /** Refuses finishing an open task whose project is not allowed under the active weekly lock. */
+    suspend fun assertWeekAllowsCompletion(
+        row: TaskRow,
+        now: Long,
+    ) {
+        if (row.status != TaskStatus.OPEN) return
+        val until = userSettings().weekLockUntil ?: return
+        if (!WeekLock.isActive(until, now)) return
+        val weekProjects =
+            if (row.projectLocalId == null) {
+                emptySet()
+            } else {
+                db.tasks().weekProjectLocalIds().toSet()
+            }
+        if (WeekLock.refusesCompletion(until, now, row.projectLocalId) { weekProjects }) {
+            throw WriteRefused.WeekLocked(until)
+        }
+    }
+
+    private fun TaskRow.weekLockPlacement() =
+        WeekLock.Placement(projectLocalId, dueAt, status == TaskStatus.OPEN, planState)
 
     // --- blockers ------------------------------------------------------------
 

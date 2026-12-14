@@ -49,6 +49,7 @@ data class ProjectDto(
     val pinnedAt: String? = null,
     val isPrivate: Boolean = false,
     val todayLockExempt: Boolean = false,
+    val weekLockExempt: Boolean = false,
     val troikiCategory: String? = null,
     val labels: List<LabelDto> = emptyList(),
     val createdAt: String? = null,
@@ -186,6 +187,8 @@ data class UserSettingsDto(
     val maxPinnedTasks: Int = 0,
     val maxPinnedProjects: Int = 0,
     val todayLockUntil: String? = null,
+    val weekLockEnabled: Boolean = false,
+    val weekLockUntil: String? = null,
 )
 
 @Serializable

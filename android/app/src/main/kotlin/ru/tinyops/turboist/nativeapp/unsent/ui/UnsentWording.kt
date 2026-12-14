@@ -72,6 +72,7 @@ fun labelFor(kind: OutboxOpKind?): Int =
         OutboxOpKind.HARPOON_ATTACH -> R.string.native_unsent_op_harpoonAttach
         OutboxOpKind.HARPOON_DETACH -> R.string.native_unsent_op_harpoonDetach
         OutboxOpKind.TODAY_LOCK -> R.string.native_unsent_op_todayLock
+        OutboxOpKind.WEEK_LOCK -> R.string.native_unsent_op_weekLock
     }
 
 /** Why the server would not take the change, in one sentence. */
@@ -87,6 +88,7 @@ fun reasonFor(reason: UnsentReason): Int =
         UnsentReason.CONFLICT -> R.string.native_unsent_reason_conflict
         UnsentReason.NOT_ALLOWED -> R.string.native_unsent_reason_notAllowed
         UnsentReason.TODAY_LOCKED -> R.string.task_toast_todayLocked
+        UnsentReason.WEEK_LOCKED -> R.string.native_unsent_reason_weekLocked
         UnsentReason.UNSENDABLE -> R.string.native_unsent_reason_unsendable
         UnsentReason.SERVER_ERROR -> R.string.native_unsent_reason_serverError
         UnsentReason.UNKNOWN -> R.string.native_unsent_reason_unknown

@@ -66,6 +66,7 @@ import ru.tinyops.turboist.core.sync.write.GroupTasksOp
 import ru.tinyops.turboist.core.sync.write.HarpoonTarget
 import ru.tinyops.turboist.core.sync.write.InstantiateTemplateOp
 import ru.tinyops.turboist.core.sync.write.LockTodayOp
+import ru.tinyops.turboist.core.sync.write.LockWeekOp
 import ru.tinyops.turboist.core.sync.write.MoveTaskOp
 import ru.tinyops.turboist.core.sync.write.OpRef
 import ru.tinyops.turboist.core.sync.write.OutboxOp
@@ -282,6 +283,7 @@ class OpSender(
             StartTroikiOp -> troiki.start(key).outcome()
             ResetTroikiOp -> troiki.reset(key).outcome()
             LockTodayOp -> settings.lockToday(key).outcome()
+            LockWeekOp -> settings.lockWeek(key).outcome()
             is AttachHarpoonOp -> settings.attachHarpoon(harpoonRef(op.target, op.localId), key).outcome()
             is DetachHarpoonOp -> settings.detachHarpoon(harpoonRef(op.target, op.localId), key).outcome()
         }
@@ -499,6 +501,7 @@ class OpSender(
                 labels = op.labels,
                 isPrivate = op.isPrivate,
                 todayLockExempt = op.todayLockExempt,
+                weekLockExempt = op.weekLockExempt,
                 projectType = op.projectType,
             ),
             key,

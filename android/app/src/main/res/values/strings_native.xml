@@ -232,6 +232,7 @@
     <string name="native_unsent_reason_invalid">The server did not accept the details of this change.</string>
     <string name="native_unsent_reason_conflict">Something else had already changed it.</string>
     <string name="native_unsent_reason_notAllowed">This session was not allowed to make this change.</string>
+    <string name="native_unsent_reason_weekLocked">The week is locked to its planned projects.</string>
     <string name="native_unsent_reason_unsendable">This change could not be turned into a request, so it was never sent.</string>
     <string name="native_unsent_reason_serverError">The server failed on it repeatedly.</string>
     <string name="native_unsent_reason_unknown">The server refused it.</string>
@@ -282,6 +283,7 @@
     <string name="native_unsent_op_statePatch">Interface state change</string>
     <string name="native_unsent_op_troikiStart">Start the daily plan</string>
     <string name="native_unsent_op_todayLock">Lock today to its projects</string>
+    <string name="native_unsent_op_weekLock">Lock week to its planned projects</string>
     <string name="native_task_bulkMovedTodayLocked">%1$s moved; %2$s kept out of today by the focus lock</string>
     <string name="native_task_bulkCompletedTodayLocked">%1$s completed; %2$s left open — until midnight only today\'s projects can be finished</string>
     <!-- A planning budget the installation sets. Saying what to do about it is

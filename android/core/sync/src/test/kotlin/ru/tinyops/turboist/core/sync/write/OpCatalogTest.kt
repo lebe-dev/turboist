@@ -198,6 +198,7 @@ class OpCatalogTest {
                 AttachHarpoonOp(HarpoonTarget.TASK, 1),
                 DetachHarpoonOp(HarpoonTarget.PROJECT, 1),
                 LockTodayOp,
+                LockWeekOp,
             )
     }
 }

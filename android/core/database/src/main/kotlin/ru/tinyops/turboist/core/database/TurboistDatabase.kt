@@ -108,6 +108,8 @@ import ru.tinyops.turboist.core.database.entity.UserStateRow
         AutoMigration(from = 2, to = 3),
         // 3 -> 4: the cache of embeddings label suggestions read, empty until the model runs.
         AutoMigration(from = 3, to = 4),
+        // 4 -> 5: projects gain the week-lock exemption, off for every project already copied.
+        AutoMigration(from = 4, to = 5),
     ],
 )
 @TypeConverters(ReplicaConverters::class)
@@ -153,7 +155,7 @@ abstract class TurboistDatabase : RoomDatabase() {
     abstract fun search(): SearchDao
 
     companion object {
-        const val VERSION: Int = 4
+        const val VERSION: Int = 5
 
         /** The file the replica lives in, inside the app's private storage. */
         const val FILE_NAME: String = "turboist-replica.db"
