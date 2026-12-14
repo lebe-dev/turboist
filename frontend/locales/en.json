@@ -998,7 +998,8 @@
 				"inboxDisabled": "Inbox can't host a grouped parent — pick a project",
 				"submit": "Create and group"
 			},
-			"todayLockedHint": "Until midnight, today takes only today’s projects — or pick another day."
+			"todayLockedHint": "Until midnight, today takes only today’s projects — or pick another day.",
+			"fetchingLinkPreview": "Fetching link info..."
 		}
 	},
 	"project": {
