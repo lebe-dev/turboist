@@ -1247,3 +1247,36 @@ func TestBackupService_RoundTripPreservesWeekLock(t *testing.T) {
 		t.Errorf("WeekLockExempt: got false, want true")
 	}
 }
+
+func TestBackupService_RoundTripPreservesWorkLockedUntil(t *testing.T) {
+	src := setupBackupFixtures(t)
+	seedSample(t, src)
+	ctx := context.Background()
+
+	list, _, err := src.projects.List(ctx, repo.ProjectListFilter{}, repo.Page{Limit: 10})
+	if err != nil || len(list) == 0 {
+		t.Fatalf("list projects: len=%d err=%v", len(list), err)
+	}
+	until := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	if _, err := src.projects.LockWorkUntil(ctx, list[0].ID, until); err != nil {
+		t.Fatalf("lock project: %v", err)
+	}
+
+	payload, err := src.svc.Export(ctx, service.ExportOptions{IncludeSettings: true})
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	dst := setupBackupFixtures(t)
+	if err := dst.svc.Restore(ctx, payload); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	gotProj, err := dst.projects.Get(ctx, list[0].ID)
+	if err != nil {
+		t.Fatalf("get project: %v", err)
+	}
+	if gotProj.WorkLockedUntil == nil || !gotProj.WorkLockedUntil.Equal(until) {
+		t.Errorf("WorkLockedUntil: got %v, want %v", gotProj.WorkLockedUntil, until)
+	}
+}

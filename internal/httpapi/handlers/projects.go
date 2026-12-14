@@ -23,6 +23,7 @@ const (
 	opProjectCreateSection = "handler.Project.CreateSection"
 	opProjectCreateTask    = "handler.Project.CreateTask"
 	opProjectPin           = "handler.Project.Pin"
+	opProjectLock          = "handler.Project.Lock"
 	msgInvalidContextID    = "invalid contextId"
 	msgProjectNotFound     = "project not found"
 	msgGetProject          = "get project"
@@ -33,15 +34,23 @@ const (
 
 // ProjectHandler implements routes for projects, including creation via /contexts/:id/projects.
 type ProjectHandler struct {
-	projects *repo.ProjectRepo
-	sections *repo.ProjectSectionRepo
-	tasks    *repo.TaskRepo
-	taskSvc  *service.TaskService
-	labels   *repo.LabelRepo
-	contexts *repo.ContextRepo
-	pinSvc   *service.PinService
-	baseURL  string
-	location *time.Location
+	projects       *repo.ProjectRepo
+	sections       *repo.ProjectSectionRepo
+	tasks          *repo.TaskRepo
+	taskSvc        *service.TaskService
+	labels         *repo.LabelRepo
+	contexts       *repo.ContextRepo
+	pinSvc         *service.PinService
+	projectLockSvc *service.ProjectLockService
+	baseURL        string
+	location       *time.Location
+}
+
+// WithProjectLock attaches the project work lock service. Returns the handler
+// for chaining.
+func (h *ProjectHandler) WithProjectLock(l *service.ProjectLockService) *ProjectHandler {
+	h.projectLockSvc = l
+	return h
 }
 
 func NewProjectHandler(
@@ -87,6 +96,7 @@ func (h *ProjectHandler) Register(r fiber.Router) {
 	p.Post("/:id/unarchive", httpapi.RequireScope(auth.ScopeProjectsWrite), h.unarchive)
 	p.Post("/:id/pin", httpapi.RequireScope(auth.ScopeProjectsWrite), h.pin)
 	p.Post("/:id/unpin", httpapi.RequireScope(auth.ScopeProjectsWrite), h.unpin)
+	p.Post("/:id/lock", httpapi.RequireScope(auth.ScopeProjectsWrite), h.lock)
 
 	r.Post("/contexts/:id/projects", httpapi.RequireScope(auth.ScopeProjectsWrite), h.createForContext)
 }
@@ -648,6 +658,64 @@ func (h *ProjectHandler) unpin(c fiber.Ctx) error {
 	}
 	logMutation(c, "handler.Project.Unpin", slog.Int64("project_id", id))
 	return c.JSON(dto.ProjectFromModel(*p))
+}
+
+func (h *ProjectHandler) lock(c fiber.Ctx) error {
+	id, err := parseID(c)
+	if err != nil {
+		return err
+	}
+	logEntry(c, opProjectLock, slog.Int64("project_id", id))
+	if appErr := ensureProjectIDAllowed(c, h.projects, &id); appErr != nil {
+		return appErr
+	}
+	var req dto.LockProjectRequest
+	if err := c.Bind().JSON(&req); err != nil {
+		logValidation(c, opProjectLock, msgInvalidBody)
+		return httpapi.ErrValidation(msgInvalidRequestBody)
+	}
+	if req.Until == "" {
+		logValidation(c, opProjectLock, "until required")
+		return httpapi.ErrValidation("until is required")
+	}
+	svc := h.projectLockSvc
+	if svc == nil {
+		svc = service.NewProjectLockService(h.projects, h.location)
+	}
+	until, err := parseProjectLockUntil(req.Until, svc.Location())
+	if err != nil {
+		logValidation(c, opProjectLock, "invalid until", slog.String("raw", req.Until))
+		return httpapi.ErrValidation("until must be YYYY-MM-DD or RFC3339 timestamp")
+	}
+	updated, err := svc.Lock(c.Context(), id, until)
+	if err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			return httpapi.ErrNotFound(msgProjectNotFound)
+		}
+		if errors.Is(err, service.ErrProjectLockInvalidUntil) ||
+			errors.Is(err, service.ErrProjectLockExceedsMaxDuration) ||
+			errors.Is(err, service.ErrProjectLockCannotShorten) ||
+			errors.Is(err, service.ErrProjectLockNotOpen) {
+			logValidation(c, opProjectLock, err.Error(), slog.Int64("project_id", id))
+			return httpapi.ErrValidation(err.Error())
+		}
+		return httpapi.ErrInternal("lock project").WithCause(err)
+	}
+	logMutation(c, opProjectLock, slog.Int64("project_id", id))
+	return c.JSON(dto.ProjectFromModel(*updated))
+}
+
+func parseProjectLockUntil(raw string, loc *time.Location) (time.Time, error) {
+	if loc == nil {
+		loc = time.UTC
+	}
+	if t, err := time.ParseInLocation("2006-01-02", raw, loc); err == nil {
+		return t, nil
+	}
+	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return t, nil
+	}
+	return time.Time{}, errors.New("invalid until format")
 }
 
 func (h *ProjectHandler) resolveLabels(c fiber.Ctx, names []string) ([]int64, *httpapi.AppError) {

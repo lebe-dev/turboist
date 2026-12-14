@@ -125,19 +125,24 @@ func main() {
 	autoLabelsSvc := service.NewAutoLabelsService(labelRepo, appSettingsRepo)
 	todayLockSvc := service.NewTodayLockService(userRepo, taskRepo, cfg.Location)
 	weekLockSvc := service.NewWeekLockService(userRepo, taskRepo, cfg.Location)
+	projectLockSvc := service.NewProjectLockService(projectRepo, cfg.Location)
 	taskSvc := service.NewTaskService(taskRepo, projectRepo, tlabels, autoLabelsSvc).
 		WithTodayLock(todayLockSvc).
-		WithWeekLock(weekLockSvc)
+		WithWeekLock(weekLockSvc).
+		WithProjectLock(projectLockSvc)
 	completeSvc := service.NewCompleteServiceWithLoc(taskRepo, projectRepo, userRepo, trelations, cfg.Location).
 		WithTodayLock(todayLockSvc).
-		WithWeekLock(weekLockSvc)
+		WithWeekLock(weekLockSvc).
+		WithProjectLock(projectLockSvc)
 	relationSvc := service.NewRelationService(taskRepo, trelations)
 	moveSvc := service.NewMoveService(taskRepo, projectRepo).
 		WithTodayLock(todayLockSvc).
-		WithWeekLock(weekLockSvc)
+		WithWeekLock(weekLockSvc).
+		WithProjectLock(projectLockSvc)
 	groupSvc := service.NewGroupService(taskSvc, moveSvc, taskRepo, tlabels)
 	planSvc := service.NewPlanService(taskRepo, ctxRepo, cfg.Weekly.Limit, cfg.Backlog.Limit).
-		WithWeekLock(weekLockSvc)
+		WithWeekLock(weekLockSvc).
+		WithProjectLock(projectLockSvc)
 	troikiSvc := service.NewTroikiService(taskRepo, projectRepo, userRepo)
 	harpoonSvc := service.NewHarpoonService(userRepo, taskRepo, projectRepo)
 	templateSvc := service.NewTemplateService(templateRepo, projectRepo, taskSvc)
@@ -217,6 +222,7 @@ func main() {
 		Move:        moveSvc,
 		TodayLock:   todayLockSvc,
 		WeekLock:    weekLockSvc,
+		ProjectLock: projectLockSvc,
 		Hub:         eventsHub,
 		Location:    cfg.Location,
 		Log:         log,
@@ -334,7 +340,7 @@ func main() {
 		Labels:        handlers.NewLabelHandler(labelRepo, projectRepo, taskRepo, cfg, env.BaseURL),
 		Templates:     handlers.NewTemplateHandler(templateRepo, taskRepo, projectRepo, templateSvc, env.BaseURL),
 		Sections:      handlers.NewSectionHandler(sectionRepo, projectRepo, taskRepo, taskSvc, env.BaseURL),
-		Projects:      handlers.NewProjectHandler(projectRepo, sectionRepo, taskRepo, taskSvc, labelRepo, ctxRepo, pinSvc, env.BaseURL).WithLocation(cfg.Location),
+		Projects:      handlers.NewProjectHandler(projectRepo, sectionRepo, taskRepo, taskSvc, labelRepo, ctxRepo, pinSvc, env.BaseURL).WithLocation(cfg.Location).WithProjectLock(projectLockSvc),
 		Inbox:         handlers.NewInboxHandler(taskRepo, taskSvc, cfg, env.BaseURL),
 		TaskBulk:      handlers.NewTaskBulkHandler(taskRepo, projectRepo, completeSvc, moveSvc, groupSvc, taskSvc, env.BaseURL),
 		TaskViews:     handlers.NewTaskViewHandler(taskRepo, userRepo, troikiSvc, cfg, env.BaseURL),

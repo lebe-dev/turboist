@@ -345,6 +345,7 @@ func Operations() []openapi.Operation {
 		{Method: post, Path: "/api/v1/projects/:id/unarchive", Tag: tagProjects, Auth: api, Scopes: scopes(pw), Summary: "Unarchive a project", Response: dto.ProjectDTO{}},
 		{Method: post, Path: "/api/v1/projects/:id/pin", Tag: tagProjects, Auth: api, Scopes: scopes(pw), Summary: "Pin a project", Response: dto.ProjectDTO{}},
 		{Method: post, Path: "/api/v1/projects/:id/unpin", Tag: tagProjects, Auth: api, Scopes: scopes(pw), Summary: "Unpin a project", Response: dto.ProjectDTO{}},
+		{Method: post, Path: "/api/v1/projects/:id/lock", Tag: tagProjects, Auth: api, Scopes: scopes(pw), Summary: "Lock or extend work lock on a project", Request: dto.LockProjectRequest{}, Response: dto.ProjectDTO{}},
 		{Method: post, Path: "/api/v1/projects/:id/troiki", Tag: tagTroiki, Auth: api, Scopes: scopes(pw), Summary: "Put a project into a troiki bucket", Request: SetTroikiCategoryRequest{}, Response: dto.ProjectDTO{}},
 
 		// --- contexts

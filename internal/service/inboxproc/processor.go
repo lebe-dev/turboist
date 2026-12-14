@@ -66,9 +66,12 @@ type Deps struct {
 	// WeekLock, when set, keeps a proposed due date off the current week while
 	// the weekly lock keeps the task's new project out of the week; nil checks nothing.
 	WeekLock *service.WeekLockService
-	Hub      *events.Hub
-	Location *time.Location
-	Log      *slog.Logger
+	// ProjectLock, when set, strips any proposed due date when filing into a
+	// project with an active work lock; nil checks nothing.
+	ProjectLock *service.ProjectLockService
+	Hub         *events.Hub
+	Location    *time.Location
+	Log         *slog.Logger
 }
 
 // RunSummary counts what one run decided.

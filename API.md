@@ -346,6 +346,7 @@ Every failed request answers with the same envelope:
 | `task_blocked` | 409 (`details.blockerIds` lists the open blockers) |
 | `today_locked` | 409 (`details.lockedUntil`, `details.projectId`; see [Today focus lock](#today-focus-lock)) |
 | `week_locked` | 409 (`details.lockedUntil`, `details.projectId`; see [Week focus lock](#week-focus-lock)) |
+| `project_locked` | 409 (`details.until`, `details.projectId`; see [Project work lock](#project-work-lock)) |
 | `troiki_slot_full` | 409 |
 | `totp_already_enabled` | 409 |
 | `totp_not_enabled` | 409 |
@@ -573,6 +574,21 @@ date before `weekLockUntil`, is refused with `409 week_locked`. Backlog planning
 also answers `409 week_locked`. The end is served as `weekLockUntil` (read-only) alongside
 `weekLockEnabled` in user settings. `GET /api/v1/week/lock` (scope `settings:read`) answers
 `{"active": bool, "lockedUntil": "…"|null, "projectIds": [...]}`.
+
+### Project work lock
+
+`POST /api/v1/projects/:id/lock` (scope `projects:write`, project-scoped tokens restricted to
+allowed projects) activates or extends an irreversible work lock on an open project. The body
+`{"until": "YYYY-MM-DD"}` (or an RFC3339 timestamp) is normalized to 00:00 of the selected date
+in the server timezone and stored as UTC in `workLockedUntil` on the project DTO (read-only via
+`PATCH /api/v1/projects/:id`). The unlock timestamp must be in the future, cannot exceed one
+calendar month from the current moment in the server timezone, and cannot shorten an active lock
+(HTTP 400 on violation). While active, assigning or changing `dueAt`, moving dated tasks into the
+project, reopening dated tasks, setting `planState = "week"`, and completing open tasks in that
+project are refused with `409 project_locked` (`details.until`, `details.projectId`), even when
+`todayLockExempt` or `weekLockExempt` is enabled on the project. Undated task capture, editing
+non-date fields of already-dated tasks, clearing `dueAt`, backlog planning, cancelling, deleting,
+and moving tasks out remain allowed.
 
 ### Harpoon
 

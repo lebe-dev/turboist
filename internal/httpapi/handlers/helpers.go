@@ -152,6 +152,17 @@ func weekLockedErr(c fiber.Ctx, op string, err error) *httpapi.AppError {
 	return httpapi.ErrWeekLocked(model.FormatUTC(le.Until), le.ProjectID)
 }
 
+// projectLockedErr converts a service.ProjectLockedError into the typed 409, or
+// returns nil when err is something else.
+func projectLockedErr(c fiber.Ctx, op string, err error) *httpapi.AppError {
+	var le *service.ProjectLockedError
+	if !errors.As(err, &le) {
+		return nil
+	}
+	logValidation(c, op, "project is locked", slog.Int64("project_id", le.ProjectID))
+	return httpapi.ErrProjectLocked(model.FormatUTC(le.Until), le.ProjectID)
+}
+
 var validNamedColors = map[string]struct{}{
 	"red": {}, "orange": {}, "yellow": {}, "green": {},
 	"teal": {}, "blue": {}, "purple": {}, "pink": {},
@@ -240,6 +251,9 @@ func doCreateTask(c fiber.Ctx, svc *service.TaskService, placement repo.Placemen
 	}
 	t, err := svc.Create(c.Context(), in, req.Labels, req.RemovedAutoLabels)
 	if err != nil {
+		if locked := projectLockedErr(c, opTaskCreate, err); locked != nil {
+			return locked
+		}
 		if locked := todayLockedErr(c, opTaskCreate, err); locked != nil {
 			return locked
 		}

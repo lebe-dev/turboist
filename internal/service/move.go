@@ -17,10 +17,11 @@ import (
 // to the derived priority to keep the slot invariant: "all tasks of a
 // categorised project share the category-derived priority".
 type MoveService struct {
-	tasks     *repo.TaskRepo
-	projects  *repo.ProjectRepo
-	todayLock *TodayLockService
-	weekLock  *WeekLockService
+	tasks       *repo.TaskRepo
+	projects    *repo.ProjectRepo
+	todayLock   *TodayLockService
+	weekLock    *WeekLockService
+	projectLock *ProjectLockService
 }
 
 // WithTodayLock makes every move ask the Today focus lock first: moving a task
@@ -38,6 +39,13 @@ func (s *MoveService) WithWeekLock(l *WeekLockService) *MoveService {
 	return s
 }
 
+// WithProjectLock makes every move ask the project work lock first. Returns the
+// service for chaining.
+func (s *MoveService) WithProjectLock(l *ProjectLockService) *MoveService {
+	s.projectLock = l
+	return s
+}
+
 func NewMoveService(tasks *repo.TaskRepo, projects *repo.ProjectRepo) *MoveService {
 	return &MoveService{tasks: tasks, projects: projects}
 }
@@ -46,10 +54,15 @@ func (s *MoveService) Move(ctx context.Context, taskID int64, target repo.Placem
 	const op = "service.MoveService.Move"
 	log := logging.FromContext(ctx)
 	log.DebugContext(ctx, op, slog.Int64("task_id", taskID))
-	if s.todayLock != nil || s.weekLock != nil {
+	if s.projectLock != nil || s.todayLock != nil || s.weekLock != nil {
 		before, err := s.tasks.Get(ctx, taskID)
 		if err != nil {
 			logRepoErr(ctx, op+": get task", err, slog.Int64("task_id", taskID))
+			return nil, err
+		}
+		projAfter := ProjectPlacementOf(before)
+		projAfter.ProjectID = target.ProjectID
+		if err := s.projectLock.Check(ctx, before, projAfter); err != nil {
 			return nil, err
 		}
 		after := PlacementOf(before)

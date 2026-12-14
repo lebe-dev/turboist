@@ -306,6 +306,11 @@ func toErrDetail(err error) bulkErrDetail {
 	if blocked := taskBlockedErr(err); blocked != nil {
 		return bulkErrDetail{Code: blocked.Code, Message: blocked.Message}
 	}
+	var projectLocked *service.ProjectLockedError
+	if errors.As(err, &projectLocked) {
+		e := httpapi.ErrProjectLocked(model.FormatUTC(projectLocked.Until), projectLocked.ProjectID)
+		return bulkErrDetail{Code: e.Code, Message: e.Message}
+	}
 	var locked *service.TodayLockedError
 	if errors.As(err, &locked) {
 		e := httpapi.ErrTodayLocked(model.FormatUTC(locked.Until), locked.ProjectID)

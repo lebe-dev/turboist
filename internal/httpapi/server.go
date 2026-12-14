@@ -222,6 +222,10 @@ func resolveAppError(err error) *AppError {
 	// The Today focus lock is asked deep inside services that many handlers call
 	// and wrap as an internal error. A refusal is never a server fault, so
 	// whichever path it came up through, it is answered as the lock's 409.
+	var projectLocked *service.ProjectLockedError
+	if errors.As(err, &projectLocked) {
+		return ErrProjectLocked(model.FormatUTC(projectLocked.Until), projectLocked.ProjectID)
+	}
 	var locked *service.TodayLockedError
 	if errors.As(err, &locked) {
 		return ErrTodayLocked(model.FormatUTC(locked.Until), locked.ProjectID)

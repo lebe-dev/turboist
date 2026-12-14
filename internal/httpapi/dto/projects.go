@@ -22,6 +22,10 @@ type PatchProjectRequest struct {
 	ProjectType     *string   `json:"projectType"`
 }
 
+type LockProjectRequest struct {
+	Until string `json:"until"`
+}
+
 type ProjectDTO struct {
 	ID              int64      `json:"id"`
 	ContextID       int64      `json:"contextId"`
@@ -35,6 +39,7 @@ type ProjectDTO struct {
 	IsPrivate       bool       `json:"isPrivate"`
 	TodayLockExempt bool       `json:"todayLockExempt"`
 	WeekLockExempt  bool       `json:"weekLockExempt"`
+	WorkLockedUntil *string    `json:"workLockedUntil"`
 	TroikiCategory  *string    `json:"troikiCategory"`
 	Labels          []LabelDTO `json:"labels"`
 	CreatedAt       string     `json:"createdAt"`
@@ -68,6 +73,7 @@ func ProjectFromModel(p model.Project) ProjectDTO {
 		IsPrivate:       p.IsPrivate,
 		TodayLockExempt: p.TodayLockExempt,
 		WeekLockExempt:  p.WeekLockExempt,
+		WorkLockedUntil: FormatTimePtr(p.WorkLockedUntil),
 		TroikiCategory:  troikiCat,
 		Labels:          labels,
 		CreatedAt:       FormatTime(p.CreatedAt),

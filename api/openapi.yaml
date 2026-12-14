@@ -1940,6 +1940,40 @@ paths:
       summary: Complete a project
       tags:
       - projects
+  /api/v1/projects/{id}/lock:
+    post:
+      operationId: postProjectsIdLock
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          format: int64
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DtoLockProjectRequest'
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DtoProjectDTO'
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpapiErrorEnvelope'
+          description: Error
+      security:
+      - bearerAuth:
+        - projects:write
+      summary: Lock or extend work lock on a project
+      tags:
+      - projects
   /api/v1/projects/{id}/pin:
     post:
       operationId: postProjectsIdPin
@@ -4824,6 +4858,11 @@ components:
         updatedAt:
           type: string
       type: object
+    DtoLockProjectRequest:
+      properties:
+        until:
+          type: string
+      type: object
     DtoLoginRequest:
       properties:
         clientKind:
@@ -5196,6 +5235,10 @@ components:
           type: string
         weekLockExempt:
           type: boolean
+        workLockedUntil:
+          type:
+          - "null"
+          - string
       type: object
     DtoRefreshRequest:
       properties:
@@ -6757,6 +6800,10 @@ components:
           type: string
         weekLockExempt:
           type: boolean
+        workLockedUntil:
+          type:
+          - "null"
+          - string
       type: object
     HandlersTroikiSlotDTO:
       properties:

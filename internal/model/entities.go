@@ -41,10 +41,12 @@ type Project struct {
 	TodayLockExempt bool
 	// WeekLockExempt keeps the weekly lock from refusing current-week work in this project.
 	WeekLockExempt bool `json:"weekLockExempt"`
-	TroikiCategory *TroikiCategory
-	Labels         []Label
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// WorkLockedUntil is the UTC timestamp until which the project's work lock is active.
+	WorkLockedUntil *time.Time
+	TroikiCategory  *TroikiCategory
+	Labels          []Label
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 type ProjectSection struct {

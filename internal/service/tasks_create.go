@@ -11,13 +11,14 @@ import (
 
 // TaskService orchestrates task creation and label management.
 type TaskService struct {
-	tasks      *repo.TaskRepo
-	projects   *repo.ProjectRepo
-	taskLabels *repo.TaskLabelsRepo
-	autoLabels *AutoLabelsService
-	created    TaskCreatedHook
-	todayLock  *TodayLockService
-	weekLock   *WeekLockService
+	tasks       *repo.TaskRepo
+	projects    *repo.ProjectRepo
+	taskLabels  *repo.TaskLabelsRepo
+	autoLabels  *AutoLabelsService
+	created     TaskCreatedHook
+	todayLock   *TodayLockService
+	weekLock    *WeekLockService
+	projectLock *ProjectLockService
 }
 
 // WithTodayLock makes every create ask the Today focus lock first. Returns the
@@ -34,6 +35,13 @@ func (s *TaskService) WithWeekLock(l *WeekLockService) *TaskService {
 	return s
 }
 
+// WithProjectLock makes every create ask the project work lock first. Returns
+// the service for chaining.
+func (s *TaskService) WithProjectLock(l *ProjectLockService) *TaskService {
+	s.projectLock = l
+	return s
+}
+
 // CheckTodayLock asks the Today focus lock whether a write may leave a task
 // where after says. For callers that change a task without going through Create
 // (the PATCH handler); nil when no lock is wired.
@@ -46,6 +54,13 @@ func (s *TaskService) CheckTodayLock(ctx context.Context, before *model.Task, af
 // nil when no lock is wired.
 func (s *TaskService) CheckWeekLock(ctx context.Context, before *model.Task, after WeekPlacement) error {
 	return s.weekLock.Check(ctx, before, after)
+}
+
+// CheckProjectLock asks the project work lock whether a write may leave a task
+// where after says. For callers that change a task without going through Create;
+// nil when no lock is wired.
+func (s *TaskService) CheckProjectLock(ctx context.Context, before *model.Task, after ProjectPlacement) error {
+	return s.projectLock.Check(ctx, before, after)
 }
 
 // TaskCreatedHook is told about every task TaskService.Create made. It must not
@@ -85,6 +100,9 @@ func (s *TaskService) Create(ctx context.Context, in repo.CreateTask, explicitLa
 	const op = "service.TaskService.Create"
 	log := logging.FromContext(ctx)
 	log.DebugContext(ctx, op)
+	if err := s.projectLock.Check(ctx, nil, ProjectPlacement{ProjectID: in.ProjectID, DueAt: in.DueAt, PlanState: in.PlanState, Status: model.TaskStatusOpen}); err != nil {
+		return nil, err
+	}
 	if err := s.todayLock.Check(ctx, nil, TodayPlacement{ProjectID: in.ProjectID, DueAt: in.DueAt, Status: model.TaskStatusOpen}); err != nil {
 		return nil, err
 	}

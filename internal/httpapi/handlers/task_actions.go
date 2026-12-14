@@ -110,6 +110,9 @@ func (h *TaskActionHandler) complete(c fiber.Ctx) error {
 		if blocked := taskBlockedErr(err); blocked != nil {
 			return blocked
 		}
+		if locked := projectLockedErr(c, opTaskComplete, err); locked != nil {
+			return locked
+		}
 		if locked := todayLockedErr(c, opTaskComplete, err); locked != nil {
 			return locked
 		}
@@ -145,6 +148,9 @@ func (h *TaskActionHandler) uncomplete(c fiber.Ctx) error {
 		}
 		if errors.Is(err, service.ErrTroikiSlotFull) {
 			return httpapi.ErrTroikiSlotFull("troiki slot is full")
+		}
+		if locked := projectLockedErr(c, "handler.Task.Uncomplete", err); locked != nil {
+			return locked
 		}
 		if locked := todayLockedErr(c, "handler.Task.Uncomplete", err); locked != nil {
 			return locked
@@ -231,6 +237,9 @@ func (h *TaskActionHandler) move(c fiber.Ctx) error {
 			logValidation(c, opTaskMove, "invalid placement")
 			return httpapi.ErrForbiddenPlacement("invalid task placement")
 		}
+		if locked := projectLockedErr(c, opTaskMove, err); locked != nil {
+			return locked
+		}
 		if locked := todayLockedErr(c, opTaskMove, err); locked != nil {
 			return locked
 		}
@@ -269,6 +278,9 @@ func (h *TaskActionHandler) plan(c fiber.Ctx) error {
 	}
 	t, err := h.planSvc.SetPlanState(c.Context(), id, state)
 	if err != nil {
+		if locked := projectLockedErr(c, opTaskPlan, err); locked != nil {
+			return locked
+		}
 		if locked := weekLockedErr(c, opTaskPlan, err); locked != nil {
 			return locked
 		}

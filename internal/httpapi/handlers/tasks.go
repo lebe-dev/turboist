@@ -265,6 +265,17 @@ func (h *TaskHandler) patch(c fiber.Ctx) error {
 	} else if u.DueAt != nil {
 		after.DueAt = u.DueAt
 	}
+	projAfter := service.ProjectPlacementOf(t)
+	projAfter.DueAt = after.DueAt
+	if u.PlanState != nil {
+		projAfter.PlanState = *u.PlanState
+	}
+	if err := h.taskSvc.CheckProjectLock(c.Context(), t, projAfter); err != nil {
+		if locked := projectLockedErr(c, opTaskPatch, err); locked != nil {
+			return locked
+		}
+		return httpapi.ErrInternal("check project lock").WithCause(err)
+	}
 	if err := h.taskSvc.CheckTodayLock(c.Context(), t, after); err != nil {
 		if locked := todayLockedErr(c, opTaskPatch, err); locked != nil {
 			return locked
