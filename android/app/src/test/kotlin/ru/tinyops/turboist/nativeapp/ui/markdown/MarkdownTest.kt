@@ -120,6 +120,87 @@ class MarkdownTest {
     }
 
     @Test
+    fun `links sharing a host are told apart by their path`() {
+        val links =
+            Markdown.webLinks(
+                "see https://example.com/issues/12 and https://example.com/issues/34",
+            )
+
+        assertEquals(
+            listOf("example.com/issues/12", "example.com/issues/34"),
+            links.map { it.label },
+        )
+        assertEquals(
+            listOf("https://example.com/issues/12", "https://example.com/issues/34"),
+            links.map { it.href },
+        )
+    }
+
+    @Test
+    fun `links differing only by query are told apart by the query`() {
+        val links =
+            Markdown.webLinks(
+                "https://example.com/a?page=1 and https://example.com/a?page=2",
+            )
+
+        assertEquals(listOf("example.com/a?page=1", "example.com/a?page=2"), links.map { it.label })
+        assertEquals(
+            listOf("https://example.com/a?page=1", "https://example.com/a?page=2"),
+            links.map { it.href },
+        )
+    }
+
+    @Test
+    fun `links differing only by fragment are told apart by the fragment`() {
+        val links =
+            Markdown.webLinks(
+                "https://example.com/a#intro and https://example.com/a#setup",
+            )
+
+        assertEquals(listOf("example.com/a#intro", "example.com/a#setup"), links.map { it.label })
+        assertEquals(
+            listOf("https://example.com/a#intro", "https://example.com/a#setup"),
+            links.map { it.href },
+        )
+    }
+
+    @Test
+    fun `the same caption for two destinations shows where each goes`() {
+        val links =
+            Markdown.webLinks(
+                "[docs](https://example.com/one) and [docs](https://example.com/two)",
+            )
+
+        assertEquals(listOf("example.com/one", "example.com/two"), links.map { it.label })
+        assertEquals(
+            listOf("https://example.com/one", "https://example.com/two"),
+            links.map { it.href },
+        )
+    }
+
+    @Test
+    fun `a repeated address keeps one button where it first appeared`() {
+        val links =
+            Markdown.webLinks(
+                "https://a.example/x https://example.com/12 https://a.example/x https://example.com/34",
+            )
+
+        assertEquals(
+            listOf(
+                "https://a.example/x",
+                "https://example.com/12",
+                "https://example.com/34",
+            ),
+            links.map { it.href },
+        )
+        // A label that is already unique stays short; only the collision grows.
+        assertEquals(
+            listOf("a.example", "example.com/12", "example.com/34"),
+            links.map { it.label },
+        )
+    }
+
+    @Test
     fun `addresses that are not on the web are left alone`() {
         assertTrue(Markdown.webLinks("just words").isEmpty())
         assertTrue(Markdown.webLinks("[mail](mailto:a@b.c)").isEmpty())

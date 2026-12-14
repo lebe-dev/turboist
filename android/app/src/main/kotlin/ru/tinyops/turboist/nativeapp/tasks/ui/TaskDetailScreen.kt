@@ -1107,7 +1107,9 @@ private fun DescriptionBlock(
  * Opens one of the addresses a description points at in the default browser.
  *
  * A description carrying addresses usually means "go there", and a button is
- * easier to hit than a word inside a paragraph.
+ * easier to hit than a word inside a paragraph. The label wraps instead of being
+ * cut off, because the part of the address that tells two similar links apart is
+ * often at its end, and it is also what a screen reader announces.
  */
 @Composable
 private fun OpenLinkButton(link: WebLink) {
@@ -1120,8 +1122,6 @@ private fun OpenLinkButton(link: WebLink) {
         )
         Text(
             text = link.label,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 8.dp),
         )
     }
