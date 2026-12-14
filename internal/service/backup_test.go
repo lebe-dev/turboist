@@ -1196,3 +1196,54 @@ func TestBackupService_RoundTripPreservesAutoSortUndecidedAt(t *testing.T) {
 		t.Errorf("restored mark: got %v, want %v", got.AutoSortUndecidedAt, at)
 	}
 }
+
+func TestBackupService_RoundTripPreservesWeekLock(t *testing.T) {
+	src := setupBackupFixtures(t)
+	seedSample(t, src)
+	ctx := context.Background()
+
+	if err := src.users.SetSettings(ctx, 1, &model.UserSettings{
+		WeekLockEnabled: true,
+		WeekLockUntil:   "2026-11-15T21:00:00.000Z",
+	}); err != nil {
+		t.Fatalf("set settings: %v", err)
+	}
+
+	list, _, err := src.projects.List(ctx, repo.ProjectListFilter{}, repo.Page{Limit: 10})
+	if err != nil || len(list) == 0 {
+		t.Fatalf("list projects: len=%d err=%v", len(list), err)
+	}
+	yes := true
+	if _, err := src.projects.Update(ctx, list[0].ID, repo.ProjectUpdate{WeekLockExempt: &yes}); err != nil {
+		t.Fatalf("update project: %v", err)
+	}
+
+	payload, err := src.svc.Export(ctx, service.ExportOptions{IncludeSettings: true})
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	dst := setupBackupFixtures(t)
+	if err := dst.svc.Restore(ctx, payload); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	gotSettings, err := dst.users.GetSettings(ctx, 1)
+	if err != nil {
+		t.Fatalf("get settings: %v", err)
+	}
+	if !gotSettings.WeekLockEnabled {
+		t.Errorf("WeekLockEnabled: got false, want true")
+	}
+	if gotSettings.WeekLockUntil != "2026-11-15T21:00:00.000Z" {
+		t.Errorf("WeekLockUntil: got %q, want 2026-11-15T21:00:00.000Z", gotSettings.WeekLockUntil)
+	}
+
+	gotProj, err := dst.projects.Get(ctx, list[0].ID)
+	if err != nil {
+		t.Fatalf("get project: %v", err)
+	}
+	if !gotProj.WeekLockExempt {
+		t.Errorf("WeekLockExempt: got false, want true")
+	}
+}

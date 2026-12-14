@@ -360,3 +360,26 @@ func TestProjectRepo_UpdateStatus_ArchiveUnpins(t *testing.T) {
 		t.Errorf("pinnedAt after archive: got %v, want nil", got.PinnedAt)
 	}
 }
+
+func TestProjectRepo_WeekLockExemptRoundTripsAndClears(t *testing.T) {
+	_, projects, _, _, ctxID := newProjectFixtures(t)
+	ctx := context.Background()
+
+	p, err := projects.Create(ctx, CreateProject{ContextID: ctxID, Title: "p", Color: "blue"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if p.WeekLockExempt {
+		t.Errorf("default WeekLockExempt: got true, want false")
+	}
+
+	yes, no := true, false
+	p, err = projects.Update(ctx, p.ID, ProjectUpdate{WeekLockExempt: &yes})
+	if err != nil || !p.WeekLockExempt {
+		t.Fatalf("enable WeekLockExempt: p=%+v err=%v", p, err)
+	}
+	p, err = projects.Update(ctx, p.ID, ProjectUpdate{WeekLockExempt: &no})
+	if err != nil || p.WeekLockExempt {
+		t.Fatalf("clear WeekLockExempt: p=%+v err=%v", p, err)
+	}
+}

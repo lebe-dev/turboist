@@ -69,6 +69,7 @@ type BackupProject struct {
 	PinnedAt        *string `json:"pinnedAt,omitempty"`
 	IsPrivate       bool    `json:"isPrivate"`
 	TodayLockExempt bool    `json:"todayLockExempt,omitempty"`
+	WeekLockExempt  bool    `json:"weekLockExempt,omitempty"`
 	ProjectType     string  `json:"projectType"`
 	TroikiCategory  *string `json:"troikiCategory,omitempty"`
 	CreatedAt       string  `json:"createdAt"`

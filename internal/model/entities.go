@@ -39,10 +39,12 @@ type Project struct {
 	IsPrivate   bool
 	// TodayLockExempt keeps the Today focus lock from refusing work for today in this project.
 	TodayLockExempt bool
-	TroikiCategory  *TroikiCategory
-	Labels          []Label
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// WeekLockExempt keeps the weekly lock from refusing current-week work in this project.
+	WeekLockExempt bool `json:"weekLockExempt"`
+	TroikiCategory *TroikiCategory
+	Labels         []Label
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 type ProjectSection struct {
