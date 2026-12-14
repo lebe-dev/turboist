@@ -71,3 +71,9 @@ fun task(
         createdAt = 0,
         updatedAt = 0,
     )
+
+/** A label with a name and an id, and nothing else set. */
+fun label(
+    localId: Long,
+    name: String = "label $localId",
+): Label = Label(localId = localId, serverId = localId, name = name, createdAt = 0, updatedAt = 0)
