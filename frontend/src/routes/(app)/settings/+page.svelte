@@ -24,6 +24,7 @@
 	import DesktopUpdatesSection from '$lib/components/settings/DesktopUpdatesSection.svelte';
 	import { isDesktopPlatform } from '$lib/native/platform';
 	import PasskeysSection from '$lib/components/settings/PasskeysSection.svelte';
+	import RestrictionsSection from '$lib/components/settings/RestrictionsSection.svelte';
 	import { Switch } from '$lib/components/ui/switch';
 	import { toast } from 'svelte-sonner';
 	import { labelsStore } from '$lib/stores/labels.svelte';
@@ -48,7 +49,7 @@
 
 	const desktop = isDesktopPlatform();
 
-	const settingsTabs = ['general', 'shortcuts', 'menu', 'labels', 'inbox', 'templates', 'calendars', 'project', 'troiki', 'privacy', 'security', 'api', 'backup', 'logs'] as const;
+	const settingsTabs = ['general', 'shortcuts', 'menu', 'labels', 'inbox', 'templates', 'calendars', 'project', 'troiki', 'restrictions', 'privacy', 'security', 'api', 'backup', 'logs'] as const;
 	type SettingsTab = (typeof settingsTabs)[number];
 
 	let activeTab = $state<SettingsTab>('general');
@@ -165,6 +166,7 @@
 		{ value: 'calendars', labelKey: 'settings.tabs.calendars' },
 		{ value: 'project', labelKey: 'settings.tabs.project' },
 		{ value: 'troiki', labelKey: 'settings.tabs.troiki' },
+		{ value: 'restrictions', labelKey: 'settings.tabs.restrictions' },
 		{ value: 'privacy', labelKey: 'settings.tabs.privacy' },
 		{ value: 'security', labelKey: 'settings.tabs.security' },
 		{ value: 'api', labelKey: 'settings.tabs.api' },
@@ -668,6 +670,10 @@
 					/>
 				</div>
 			</section>
+		</Tabs.Content>
+
+		<Tabs.Content value="restrictions" class="flex flex-col gap-4">
+			<RestrictionsSection />
 		</Tabs.Content>
 
 		<Tabs.Content value="privacy" class="flex flex-col gap-4">

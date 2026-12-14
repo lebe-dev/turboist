@@ -32,6 +32,7 @@ import { pinnedTasksStore } from './pinnedTasks.svelte';
 import { harpoonStore } from './harpoon.svelte';
 import { templatesStore } from './templates.svelte';
 import { todayLockStore } from './todayLock.svelte';
+import { weekLockStore } from './weekLock.svelte';
 
 function payload(over: Record<string, unknown> = {}): ConfigResponse {
 	return {
@@ -222,5 +223,21 @@ describe('configStore.refresh (mid-session resync)', () => {
 		);
 		await configStore.load();
 		expect(todayLockStore.until).toBe('2026-11-11T21:00:00.000Z');
+	});
+
+	it('applies the Week lock from settings on boot and on refresh', async () => {
+		weekLockStore.clear();
+		getConfig.mockResolvedValue(payload());
+		await configStore.load();
+		expect(weekLockStore.until).toBeNull();
+
+		settingsStore.setValue({ locale: 'ru' } as never);
+		getIfChanged.mockResolvedValue(
+			payload({ settings: { locale: 'en', weekLockUntil: '2026-11-16T00:00:00.000Z' } })
+		);
+		await configStore.refresh();
+
+		expect(weekLockStore.until).toBe('2026-11-16T00:00:00.000Z');
+		expect(settingsStore.value.locale).toBe('ru');
 	});
 });

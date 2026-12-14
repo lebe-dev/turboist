@@ -66,6 +66,16 @@ describe('describeError', () => {
 		);
 	});
 
+	it('explains a write the Week lock refused instead of the backend wording', () => {
+		const err = new ApiError('week_locked', 'week is locked', 409, {
+			until: '2026-11-16T00:00:00.000Z',
+			projectId: 4
+		});
+		expect(describeError(err, 'Fallback')).toBe(
+			'This week is locked to planned projects. Pick next week or an exempt project.'
+		);
+	});
+
 	it('returns the message of a generic Error', () => {
 		expect(describeError(new Error('boom'), 'Fallback')).toBe('boom');
 	});
@@ -121,6 +131,13 @@ describe('describeCompleteError', () => {
 	it('explains a completion the Today lock refused in terms of finishing work', () => {
 		expect(describeCompleteError(locked(), 'Fallback')).toBe(
 			'Until midnight, only the work of today’s projects can be finished.'
+		);
+	});
+
+	it('explains a completion the Week lock refused in terms of finishing work', () => {
+		const err = new ApiError('week_locked', 'week is locked', 409);
+		expect(describeCompleteError(err, 'Fallback')).toBe(
+			'This week is locked: only tasks from planned or exempt projects can be completed.'
 		);
 	});
 

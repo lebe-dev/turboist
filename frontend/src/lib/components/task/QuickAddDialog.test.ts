@@ -4,6 +4,7 @@ import { labelsStore } from '$lib/stores/labels.svelte';
 import { projectsStore } from '$lib/stores/projects.svelte';
 import { todayProjectsStore } from '$lib/stores/todayProjects.svelte';
 import { todayLockStore } from '$lib/stores/todayLock.svelte';
+import { weekLockStore } from '$lib/stores/weekLock.svelte';
 import { nowStore } from '$lib/stores/now.svelte';
 import { settingsStore } from '$lib/stores/settings.svelte';
 import { appSettingsStore } from '$lib/stores/appSettings.svelte';
@@ -12,6 +13,7 @@ import { linkPreview } from '$lib/api/endpoints/linkPreview';
 import { today as todayApi } from '$lib/api/endpoints/today';
 import type { LinkPreviewResponse } from '$lib/api/types';
 import { PREVIEW_DEBOUNCE_MS } from '$lib/utils/linkPreview';
+import { week as weekApi } from '$lib/api/endpoints/week';
 import QuickAddDialog from './QuickAddDialog.svelte';
 
 afterEach(async () => {
@@ -330,6 +332,89 @@ describe('QuickAddDialog under the Today lock', () => {
 		renderFor(2);
 		await screen.findByRole('dialog');
 		expect(screen.queryByTestId('today-lock-hint')).toBeNull();
+	});
+});
+
+describe('QuickAddDialog weekly lock hint', () => {
+	function inHours(h: number): string {
+		return new Date(Date.now() + h * 3_600_000).toISOString();
+	}
+
+	function project(id: number, title: string) {
+		return {
+			id,
+			contextId: 1,
+			title,
+			description: '',
+			color: '#3b82f6' as const,
+			status: 'open' as const,
+			projectType: 'generic' as const,
+			isPinned: false,
+			pinnedAt: null,
+			isPrivate: false,
+			labels: [],
+			troikiCategory: null,
+			createdAt: '',
+			updatedAt: ''
+		};
+	}
+
+	beforeEach(() => {
+		setApiClient({} as ApiClient);
+	});
+
+	afterEach(() => {
+		weekLockStore.clear();
+		projectsStore.clear();
+	});
+
+	it('warns and disables submit for an unplanned project during active weekly lock', async () => {
+		vi.spyOn(weekApi, 'lockState').mockResolvedValue({
+			active: true,
+			lockedUntil: inHours(72),
+			projectIds: [1]
+		});
+		weekLockStore.setUntil(inHours(72));
+		projectsStore.setItems([project(1, 'Planned'), project(2, 'Other')]);
+
+		render(QuickAddDialog, {
+			props: {
+				open: true,
+				defaultTitle: 'Task',
+				defaultProjectId: 2,
+				defaultDueDate: nowStore.todayKey
+			}
+		});
+
+		const hint = await screen.findByTestId('week-lock-hint');
+		expect(hint.textContent).toContain('This week is locked to planned projects');
+		const button = screen.getByRole('button', { name: 'Add task' }) as HTMLButtonElement;
+		expect(button.disabled).toBe(true);
+	});
+
+	it('allows a week-allowed project or next-week date during active weekly lock', async () => {
+		vi.spyOn(weekApi, 'lockState').mockResolvedValue({
+			active: true,
+			lockedUntil: inHours(72),
+			projectIds: [1]
+		});
+		weekLockStore.setUntil(inHours(72));
+		projectsStore.setItems([project(1, 'Planned'), project(2, 'Other')]);
+
+		render(QuickAddDialog, {
+			props: {
+				open: true,
+				defaultTitle: 'Task',
+				defaultProjectId: 1,
+				defaultDueDate: nowStore.todayKey
+			}
+		});
+
+		await screen.findByRole('dialog');
+		await waitFor(() => expect(weekLockStore.allowedProjectIds).toEqual([1]));
+		expect(screen.queryByTestId('week-lock-hint')).toBeNull();
+		const button = screen.getByRole('button', { name: 'Add task' }) as HTMLButtonElement;
+		expect(button.disabled).toBe(false);
 	});
 });
 

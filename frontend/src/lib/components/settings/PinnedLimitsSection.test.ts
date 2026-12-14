@@ -24,6 +24,7 @@ function userSettings(over: Partial<UserSettings> = {}): UserSettings {
 		calendarEnabled: false,
 		calendarHidePastEvents: true,
 		troikiEnabled: false,
+		weekLockEnabled: false,
 		maxPinnedTasks: 10,
 		maxPinnedProjects: 10,
 		...over

@@ -7,6 +7,7 @@ import { labelsStore } from './labels.svelte';
 import { settingsStore } from './settings.svelte';
 import { appSettingsStore } from './appSettings.svelte';
 import { todayLockStore } from './todayLock.svelte';
+import { weekLockStore } from './weekLock.svelte';
 import { userStateStore } from './userState.svelte';
 import { troikiStore } from './troiki.svelte';
 import { planStatsStore } from './planStats.svelte';
@@ -35,6 +36,7 @@ class ConfigStore {
 		labelsStore.setItems(cfg.labels);
 		settingsStore.setValue(cfg.settings);
 		todayLockStore.setUntil(cfg.settings?.todayLockUntil);
+		weekLockStore.setUntil(cfg.settings?.weekLockUntil);
 		appSettingsStore.setValue(cfg.appSettings);
 		userStateStore.setValue(cfg.userState);
 		troikiStore.setValue(cfg.troiki);
@@ -81,10 +83,11 @@ class ConfigStore {
 		projectsStore.setItems(cfg.projects);
 		labelsStore.setItems(cfg.labels);
 		userStateStore.reconcileFromServer(cfg.userState);
-		// The one slice of `settings` a refresh does apply: the Today focus lock is
-		// server-owned (never edited optimistically), so another device turning it
+		// The one slice of `settings` a refresh does apply: the Today and Week locks are
+		// server-owned (never edited optimistically), so another device turning them
 		// on must show up here.
 		todayLockStore.setUntil(cfg.settings?.todayLockUntil);
+		weekLockStore.setUntil(cfg.settings?.weekLockUntil);
 		troikiStore.setValue(cfg.troiki);
 		planStatsStore.setValue(cfg.planStats);
 		inboxStatsStore.set(cfg.inboxStats.count, cfg.inboxStats.warnThresholdExceeded);
