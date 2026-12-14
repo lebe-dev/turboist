@@ -373,6 +373,7 @@ private fun presenterCallbacks(
                     null
                 },
             onCompleteAt = if (asksCompletionDay) presenter::completeAt else null,
+            onRemoveLabel = presenter::removeLabel,
             selectionActions =
                 if (!presenter.offersBulkActions) {
                     null

@@ -40,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import ru.tinyops.turboist.core.model.Label
 import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.core.model.withoutTitleTail
 import ru.tinyops.turboist.nativeapp.R
@@ -79,11 +80,12 @@ fun TaskDetailSubtasks(
     modifier: Modifier = Modifier,
     dependencies: SubtaskDependencies = SubtaskDependencies.None,
     drag: SubtaskDragState = remember { SubtaskDragState() },
+    onRemoveLabel: ((Task, Label) -> Unit)? = null,
 ) {
     val total = open.size + done.size
     var showDone by rememberSaveable { mutableStateOf(false) }
     val row: @Composable (TaskListRow) -> Unit = { row ->
-        SubtaskRow(row, zone, today, onToggleComplete, onOpen, drag, dependencies)
+        SubtaskRow(row, zone, today, onToggleComplete, onOpen, drag, dependencies, onRemoveLabel)
     }
 
     SectionHeading(text = stringResource(R.string.page_task_subtasks), modifier = modifier)
@@ -154,6 +156,7 @@ private fun SubtaskRow(
     onOpen: (Task) -> Unit,
     drag: SubtaskDragState,
     dependencies: SubtaskDependencies,
+    onRemoveLabel: ((Task, Label) -> Unit)?,
 ) {
     val localId = row.task.localId
     DisposableEffect(localId) { onDispose { drag.forget(localId) } }
@@ -176,6 +179,7 @@ private fun SubtaskRow(
             // A long press here picks the row up to drop it onto another one
             // (see subtaskDragSource); there is no selection on this screen.
             onStartSelection = {},
+            onRemoveLabel = onRemoveLabel,
         )
         SubtaskDragMarks(row, drag, dependencies)
     }

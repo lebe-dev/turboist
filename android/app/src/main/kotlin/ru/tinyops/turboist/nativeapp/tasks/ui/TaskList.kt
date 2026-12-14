@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ru.tinyops.turboist.core.model.DayPart
+import ru.tinyops.turboist.core.model.Label
 import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.core.model.TaskStatus
@@ -135,6 +136,11 @@ data class TaskListCallbacks(
      * day late work was finished on before writing anything.
      */
     val onCompleteAt: ((Task, Long) -> Unit)? = null,
+    /**
+     * Takes one tag off a task, which is what a tapped tag on a row offers.
+     * `null` on a list without a write path, which leaves its tags static.
+     */
+    val onRemoveLabel: ((Task, Label) -> Unit)? = null,
 )
 
 /**
@@ -538,6 +544,7 @@ private fun SwipeableTaskRow(
             onOpen = { if (swipe.currentValue == RowSwipe.SETTLED) callbacks.onOpen(task) else close() },
             onSelectToggle = { callbacks.onSelectToggle(task) },
             onStartSelection = { if (!canPickUp) callbacks.onStartSelection(task) },
+            onRemoveLabel = callbacks.onRemoveLabel,
             modifier =
                 Modifier
                     .offset { IntOffset(swipe.offset.takeUnless { it.isNaN() }?.roundToInt() ?: 0, 0) }

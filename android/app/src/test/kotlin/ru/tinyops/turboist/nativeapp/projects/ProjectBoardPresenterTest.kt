@@ -12,8 +12,10 @@ import ru.tinyops.turboist.core.model.view.BlockEdge
 import ru.tinyops.turboist.core.model.view.DependencyDropRefusal
 import ru.tinyops.turboist.core.model.view.NestDropRefusal
 import ru.tinyops.turboist.core.sync.write.ProjectStatusAction
+import ru.tinyops.turboist.core.sync.write.TaskEdit
 import ru.tinyops.turboist.core.sync.write.WriteRefused
 import ru.tinyops.turboist.nativeapp.tasks.DependencyAdded
+import ru.tinyops.turboist.nativeapp.tasks.label
 import ru.tinyops.turboist.nativeapp.tasks.task
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -176,6 +178,24 @@ class ProjectBoardPresenterTest {
             runCurrent()
 
             assertEquals(listOf("complete 5", "uncomplete 6"), taskActions.calls)
+        }
+
+    @Test
+    fun `taking a tag off a row queues the rest of that task's labels`() =
+        runTest {
+            val presenter = presenter()
+            content.value = board()
+            runCurrent()
+            val money = label(1, "money")
+            val health = label(2, "health")
+            val work = label(3, "work")
+            val row = task(5, labels = listOf(money, health, work))
+
+            presenter.removeLabel(row, health)
+            runCurrent()
+
+            val expected = TaskEdit(labels = listOf("money", "work"))
+            assertEquals(listOf("edit 5 $expected"), taskActions.calls)
         }
 
     @Test

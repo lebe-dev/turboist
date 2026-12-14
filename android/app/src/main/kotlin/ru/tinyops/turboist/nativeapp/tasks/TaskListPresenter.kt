@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ru.tinyops.turboist.core.model.DayPart
+import ru.tinyops.turboist.core.model.Label
 import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.Task
@@ -382,6 +383,22 @@ class TaskListPresenter(
                 for (sub in followers) actions.edit(sub.localId, dayPartEdit(sub, part))
             }
         }
+    }
+
+    /**
+     * Takes one tag off a task.
+     *
+     * The edit carries the labels that stay, which is how the field is written;
+     * recording an automatic label as deliberately removed is the sync layer's
+     * job, so an offline removal is retried exactly like any other write.
+     */
+    fun removeLabel(
+        task: Task,
+        label: Label,
+    ) {
+        val edit = labelRemovalEdit(task, label)
+        if (edit == TaskEdit()) return
+        scope.launch { report { actions.edit(task.localId, edit) } }
     }
 
     /** Starts picking tasks, with the one that was long-pressed already picked. */

@@ -221,6 +221,34 @@ class TaskListPresenterTest {
         }
 
     @Test
+    fun `taking a tag off a task queues the rest of its labels and nothing else`() =
+        runTest {
+            val presenter = TaskListPresenter(backgroundScope, sections, actions, sync)
+            val money = label(1, "money")
+            val health = label(2, "health")
+            val work = label(3, "work")
+
+            presenter.removeLabel(task(1, labels = listOf(money, health, work)), health)
+            runCurrent()
+
+            // The auto-label bookkeeping this removal needs is the sync layer's,
+            // so the queued edit is the plain label set and nothing more.
+            val expected = TaskEdit(labels = listOf("money", "work"))
+            assertContentEquals(listOf("edit 1 $expected"), actions.calls)
+        }
+
+    @Test
+    fun `a tag the task no longer carries queues no write`() =
+        runTest {
+            val presenter = TaskListPresenter(backgroundScope, sections, actions, sync)
+
+            presenter.removeLabel(task(1, labels = listOf(label(1, "money"))), label(2, "health"))
+            runCurrent()
+
+            assertTrue(actions.calls.isEmpty())
+        }
+
+    @Test
     fun `parking and planning go through the write path untouched`() =
         runTest {
             val presenter = TaskListPresenter(backgroundScope, sections, actions, sync)
