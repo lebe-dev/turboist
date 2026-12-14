@@ -252,8 +252,10 @@ class QuickAddPresenter(
     fun open(request: QuickAddRequest = QuickAddRequest()) {
         val draft = QuickAddDraft.from(request)
         val bugNames = state.value.bugLabelNames
-        // A bug is about this product, so the shortcut files it into the project
-        // that stands for the product unless the request already names a place.
+        // The bug shortcut files a report into the Android project when the
+        // workspace offers it, unless the request already names a place. With no
+        // match the draft stays in the inbox, since a general project would be
+        // the wrong destination for a report about this app.
         val placed =
             if (request.bug) {
                 draft.copy(projectLocalId = draft.projectLocalId ?: bugProjectId())
@@ -276,7 +278,7 @@ class QuickAddPresenter(
             ).withDayPartGuess()
     }
 
-    /** The project the bug shortcut files into when the request names none. */
+    /** The id of the offered project the bug shortcut files into, or `null` when none carries its title. */
     private fun bugProjectId(): Long? =
         offeredProjects.firstOrNull { it.title.trim().equals(BUG_PROJECT_TITLE, ignoreCase = true) }?.localId
 
@@ -784,7 +786,7 @@ class QuickAddPresenter(
 
         const val SUGGESTION_CANDIDATES = 8
 
-        /** The project the bug shortcut files into when the request names no place. */
-        const val BUG_PROJECT_TITLE = "Turboist"
+        /** The title of the project the bug shortcut files into when the request names no place. */
+        const val BUG_PROJECT_TITLE = "Turboist - Android"
     }
 }
