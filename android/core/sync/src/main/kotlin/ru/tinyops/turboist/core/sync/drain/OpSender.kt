@@ -30,6 +30,7 @@ import ru.tinyops.turboist.core.network.dto.HarpoonRefRequest
 import ru.tinyops.turboist.core.network.dto.InstantiateTemplateRequest
 import ru.tinyops.turboist.core.network.dto.LinkTitleRuleDto
 import ru.tinyops.turboist.core.network.dto.LinkTitlesRequest
+import ru.tinyops.turboist.core.network.dto.LockProjectRequest
 import ru.tinyops.turboist.core.network.dto.MoveTaskRequest
 import ru.tinyops.turboist.core.network.dto.PatchProjectRequest
 import ru.tinyops.turboist.core.network.dto.PlanTaskRequest
@@ -65,6 +66,7 @@ import ru.tinyops.turboist.core.sync.write.DuplicateTaskOp
 import ru.tinyops.turboist.core.sync.write.GroupTasksOp
 import ru.tinyops.turboist.core.sync.write.HarpoonTarget
 import ru.tinyops.turboist.core.sync.write.InstantiateTemplateOp
+import ru.tinyops.turboist.core.sync.write.LockProjectOp
 import ru.tinyops.turboist.core.sync.write.LockTodayOp
 import ru.tinyops.turboist.core.sync.write.LockWeekOp
 import ru.tinyops.turboist.core.sync.write.MoveTaskOp
@@ -237,6 +239,13 @@ class OpSender(
                 projects.setTroikiCategory(
                     projectId(op.projectLocalId),
                     SetTroikiCategoryRequest(op.category),
+                    key,
+                ).outcome()
+
+            is LockProjectOp ->
+                projects.lock(
+                    projectId(op.projectLocalId),
+                    LockProjectRequest(op.until),
                     key,
                 ).outcome()
 

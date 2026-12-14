@@ -32,6 +32,7 @@ import ru.tinyops.turboist.nativeapp.sync.SyncScheduler
 import ru.tinyops.turboist.nativeapp.tasks.DependencyAdded
 import ru.tinyops.turboist.nativeapp.tasks.TaskListActions
 import ru.tinyops.turboist.nativeapp.tasks.labelRemovalEdit
+import java.time.LocalDate
 
 /** Everything the project board renders. */
 data class ProjectBoardUiState(
@@ -177,6 +178,8 @@ class ProjectBoardPresenter(
         val completing = task.status != TaskStatus.COMPLETED
         queue(
             locked = if (completing) ProjectMessage.TodayLockedCompletion else ProjectMessage.TodayLocked,
+            weekLocked = if (completing) ProjectMessage.WeekLockedCompletion else ProjectMessage.WeekLocked,
+            projectLocked = if (completing) ProjectMessage.ProjectLockedCompletion else ProjectMessage.ProjectLocked,
         ) {
             if (completing) {
                 taskActions.complete(task.localId)
@@ -356,6 +359,12 @@ class ProjectBoardPresenter(
         queue { actions.deleteProject(projectLocalId) }
     }
 
+    /** Activates or extends an irreversible work lock on this project until 00:00 of [untilDate]. */
+    fun lockWork(untilDate: LocalDate) {
+        val projectLocalId = state.value.project?.localId ?: return
+        queue { actions.lockProjectWork(projectLocalId, untilDate) }
+    }
+
     private fun edit(change: ProjectEdit) {
         val projectLocalId = state.value.project?.localId ?: return
         queue { actions.editProject(projectLocalId, change) }
@@ -373,9 +382,11 @@ class ProjectBoardPresenter(
 
     private fun queue(
         locked: ProjectMessage = ProjectMessage.TodayLocked,
+        weekLocked: ProjectMessage = ProjectMessage.WeekLocked,
+        projectLocked: ProjectMessage = ProjectMessage.ProjectLocked,
         write: suspend () -> Unit,
     ) {
-        scope.launch { outgoing.reporting(locked, write) }
+        scope.launch { outgoing.reporting(locked, weekLocked, projectLocked, write) }
     }
 
     private companion object {

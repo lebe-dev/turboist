@@ -213,6 +213,12 @@ data class SetTroikiCategoryRequest(
     val category: String? = null,
 )
 
+/** Locks work on a project until 00:00 of [until] (YYYY-MM-DD in server timezone). */
+@Serializable
+data class LockProjectRequest(
+    val until: String,
+)
+
 @Serializable
 data class CreateSectionRequest(
     val title: String,

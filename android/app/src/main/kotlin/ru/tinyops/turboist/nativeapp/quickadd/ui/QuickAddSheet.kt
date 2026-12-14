@@ -188,8 +188,9 @@ fun QuickAddHost(
     val failed = stringResource(R.string.task_toast_failedAdd)
     val todayLocked = stringResource(R.string.task_toast_todayLocked)
     val weekLocked = stringResource(R.string.native_task_toast_weekLocked)
+    val projectLocked = stringResource(R.string.native_task_toast_projectLocked)
 
-    LaunchedEffect(messages, addedToInbox, addedToProject, failed, todayLocked, weekLocked) {
+    LaunchedEffect(messages, addedToInbox, addedToProject, failed, todayLocked, weekLocked, projectLocked) {
         messages.collect { message ->
             snackbars.showSnackbar(
                 when (message) {
@@ -198,6 +199,7 @@ fun QuickAddHost(
                     QuickAddMessage.FAILED -> failed
                     QuickAddMessage.TODAY_LOCKED -> todayLocked
                     QuickAddMessage.WEEK_LOCKED -> weekLocked
+                    QuickAddMessage.PROJECT_LOCKED -> projectLocked
                 },
             )
         }

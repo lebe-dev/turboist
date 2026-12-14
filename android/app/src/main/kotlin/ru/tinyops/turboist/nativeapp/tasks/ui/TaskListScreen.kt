@@ -70,6 +70,8 @@ fun TaskListScreen(
     val todayLockedComplete = stringResource(R.string.task_toast_todayLockedComplete)
     val weekLocked = stringResource(R.string.native_task_toast_weekLocked)
     val weekLockedComplete = stringResource(R.string.native_task_toast_weekLockedComplete)
+    val projectLocked = stringResource(R.string.native_task_toast_projectLocked)
+    val projectLockedComplete = stringResource(R.string.native_task_toast_projectLockedComplete)
     val failed = stringResource(R.string.task_toast_failedUpdate)
     val weekFull = stringResource(R.string.native_task_weekFull)
     val backlogFull = stringResource(R.string.native_task_backlogFull)
@@ -81,6 +83,8 @@ fun TaskListScreen(
         todayLockedComplete,
         weekLocked,
         weekLockedComplete,
+        projectLocked,
+        projectLockedComplete,
         failed,
         weekFull,
         backlogFull,
@@ -93,6 +97,8 @@ fun TaskListScreen(
                     TaskListMessage.TODAY_LOCKED_COMPLETE -> todayLockedComplete
                     TaskListMessage.WEEK_LOCKED -> weekLocked
                     TaskListMessage.WEEK_LOCKED_COMPLETE -> weekLockedComplete
+                    TaskListMessage.PROJECT_LOCKED -> projectLocked
+                    TaskListMessage.PROJECT_LOCKED_COMPLETE -> projectLockedComplete
                     TaskListMessage.WEEK_LIMIT_REACHED -> weekFull
                     TaskListMessage.BACKLOG_LIMIT_REACHED -> backlogFull
                     // A list does not link tasks, make templates out of them or

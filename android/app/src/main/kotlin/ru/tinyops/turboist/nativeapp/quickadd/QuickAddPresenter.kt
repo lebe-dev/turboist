@@ -26,6 +26,7 @@ import ru.tinyops.turboist.core.model.LinkCleanup
 import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.Project
+import ru.tinyops.turboist.core.model.ProjectLock
 import ru.tinyops.turboist.core.model.ProjectType
 import ru.tinyops.turboist.core.model.TodayLock
 import ru.tinyops.turboist.core.model.WeekLock
@@ -101,6 +102,10 @@ data class QuickAddUiState(
     val weekLockActive: Boolean = false,
     /** True while the weekly focus lock would refuse the draft as it stands. */
     val weekLockConflict: Boolean = false,
+    /** Unlock date of the chosen project if its work lock is active, or `null`. */
+    val projectLockUntil: LocalDate? = null,
+    /** True while the chosen project's work lock would refuse the dated draft. */
+    val projectLockConflict: Boolean = false,
     /** True when choosing a project outside today's plan moved the draft's date from today to tomorrow. */
     val dueShiftedByLock: Boolean = false,
     /** Will be attached on save unless taken off. */
@@ -131,8 +136,8 @@ data class QuickAddUiState(
     /** True while the sheet is asking whether what it holds may be thrown away. */
     val confirmingDiscard: Boolean = false,
 ) {
-    /** True when either Today or Week focus lock would refuse the draft. */
-    val lockConflict: Boolean get() = todayLockConflict || weekLockConflict
+    /** True when Today, Week, or project work lock would refuse the draft. */
+    val lockConflict: Boolean get() = todayLockConflict || weekLockConflict || projectLockConflict
 }
 
 /**
@@ -162,6 +167,12 @@ enum class QuickAddMessage {
      * still holds what was typed, ready for next week or an allowed project.
      */
     WEEK_LOCKED,
+
+    /**
+     * A project work lock refused the dated task; the sheet still holds what
+     * was typed, ready to clear the date or choose another project.
+     */
+    PROJECT_LOCKED,
 }
 
 /**
@@ -487,6 +498,9 @@ class QuickAddPresenter(
             } catch (_: WriteRefused.WeekLocked) {
                 stopAfter(draft, pending, written, QuickAddMessage.WEEK_LOCKED)
                 return@launch
+            } catch (_: WriteRefused.ProjectLocked) {
+                stopAfter(draft, pending, written, QuickAddMessage.PROJECT_LOCKED)
+                return@launch
             } catch (_: WriteRefused) {
                 stopAfter(draft, pending, written)
                 return@launch
@@ -605,8 +619,13 @@ class QuickAddPresenter(
         val leading = pickRecent(order, offered, Project::localId)
         val lifted = leading.mapTo(HashSet()) { it.localId }
         val chosen = edit.draft.projectLocalId
-        val lockActive = space.todayLockUntil?.let { it > now().toEpochMilli() } == true
-        val weekLockActive = WeekLock.isActive(space.weekLockUntil, now().toEpochMilli())
+        val chosenProject = space.projects.firstOrNull { it.localId == chosen }
+        val nowMillis = now().toEpochMilli()
+        val lockActive = space.todayLockUntil?.let { it > nowMillis } == true
+        val weekLockActive = WeekLock.isActive(space.weekLockUntil, nowMillis)
+        val projectLockUntilMillis = chosenProject?.workLockedUntil?.takeIf { ProjectLock.isActive(it, nowMillis) }
+        val projectLockUntil = projectLockUntilMillis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+        val projectLockConflict = projectLockUntilMillis != null && !edit.draft.isInbox && edit.draft.dueDate != null
         // Everything already spoken for is kept out of the suggestions: the
         // project the draft points at, and every label already on it or already
         // rejected.
@@ -629,6 +648,8 @@ class QuickAddPresenter(
             todayLockConflict = todayLockConflict(edit.draft, space),
             weekLockActive = weekLockActive,
             weekLockConflict = weekLockConflict(edit.draft, space),
+            projectLockUntil = projectLockUntil,
+            projectLockConflict = projectLockConflict,
             dueShiftedByLock = edit.dueShiftedByLock,
             autoLabels = space.appSettings.autoLabelNames(edit.draft.titles, space.labels, spokenFor),
             knownLabels = space.labels,
@@ -638,7 +659,7 @@ class QuickAddPresenter(
             lastProject =
                 order.firstNotNullOfOrNull { id -> offerable.firstOrNull { it.localId == id } }
                     ?.takeIf { it.localId != chosen },
-            projectTitle = space.projects.firstOrNull { it.localId == chosen }?.title,
+            projectTitle = chosenProject?.title,
             holdsInput = edit.draft.holdsInput(edit.opened),
             confirmingDiscard = edit.confirmingDiscard,
         )

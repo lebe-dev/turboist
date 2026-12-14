@@ -14,6 +14,7 @@ import ru.tinyops.turboist.core.sync.write.TaskEdit
 import ru.tinyops.turboist.core.sync.write.WriteRefused
 import ru.tinyops.turboist.nativeapp.sync.SyncScheduler
 import ru.tinyops.turboist.nativeapp.tasks.TaskListActions
+import java.time.LocalDate
 
 /** A context with nothing set but the two things every context has. */
 fun context(
@@ -115,6 +116,11 @@ class RecordingProjectActions : ProjectActions {
     ) = record("setTroikiCategory $projectLocalId ${category?.wire}")
 
     override suspend fun deleteProject(projectLocalId: Long) = record("deleteProject $projectLocalId")
+
+    override suspend fun lockProjectWork(
+        projectLocalId: Long,
+        untilDate: LocalDate,
+    ) = record("lockProjectWork $projectLocalId $untilDate")
 
     override suspend fun createSection(
         projectLocalId: Long,

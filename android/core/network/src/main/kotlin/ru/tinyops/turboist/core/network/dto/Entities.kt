@@ -50,6 +50,7 @@ data class ProjectDto(
     val isPrivate: Boolean = false,
     val todayLockExempt: Boolean = false,
     val weekLockExempt: Boolean = false,
+    val workLockedUntil: String? = null,
     val troikiCategory: String? = null,
     val labels: List<LabelDto> = emptyList(),
     val createdAt: String? = null,

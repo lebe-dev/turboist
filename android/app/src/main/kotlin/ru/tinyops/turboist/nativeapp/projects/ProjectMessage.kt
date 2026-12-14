@@ -25,6 +25,18 @@ sealed interface ProjectMessage {
     /** The Today focus lock keeps the task out of the finished work. */
     data object TodayLockedCompletion : ProjectMessage
 
+    /** The weekly focus lock keeps the task out of the week or week plan. */
+    data object WeekLocked : ProjectMessage
+
+    /** The weekly focus lock keeps the task out of the finished work. */
+    data object WeekLockedCompletion : ProjectMessage
+
+    /** A project work lock keeps the task from being scheduled or week-planned. */
+    data object ProjectLocked : ProjectMessage
+
+    /** A project work lock keeps the task from being completed. */
+    data object ProjectLockedCompletion : ProjectMessage
+
     /** The pinned shelf is full; [limit] is the user's own setting for it. */
     data class PinLimitReached(val limit: Int) : ProjectMessage
 
@@ -60,6 +72,8 @@ sealed interface ProjectMessage {
  */
 internal suspend fun MutableSharedFlow<ProjectMessage>.reporting(
     locked: ProjectMessage = ProjectMessage.TodayLocked,
+    weekLocked: ProjectMessage = ProjectMessage.WeekLocked,
+    projectLocked: ProjectMessage = ProjectMessage.ProjectLocked,
     write: suspend () -> Unit,
 ) {
     try {
@@ -69,6 +83,8 @@ internal suspend fun MutableSharedFlow<ProjectMessage>.reporting(
             when (refusal) {
                 is WriteRefused.TaskBlocked -> ProjectMessage.Blocked
                 is WriteRefused.TodayLocked -> locked
+                is WriteRefused.WeekLocked -> weekLocked
+                is WriteRefused.ProjectLocked -> projectLocked
                 is WriteRefused.PinLimitReached -> ProjectMessage.PinLimitReached(refusal.limit)
                 is WriteRefused.TroikiSlotFull -> ProjectMessage.TroikiSlotFull(refusal.capacity)
                 is WriteRefused.PlanLimitReached -> ProjectMessage.PlanLimitReached(refusal.planState)

@@ -73,6 +73,7 @@ data class TaskDetailUiState(
     val doneSubtasks: List<TaskListRow> = emptyList(),
     val knownLabels: List<Label> = emptyList(),
     val priorityLocked: Boolean = false,
+    val projectWorkLockedUntil: Long? = null,
     val refreshing: Boolean = false,
     val blockEdges: List<BlockEdge> = emptyList(),
     /** The labels this device applied lately, most recent first — what the label picker leads with. */
@@ -535,6 +536,8 @@ class TaskDetailPresenter(
             report(
                 todayLocked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
                 weekLocked = if (completing) TaskListMessage.WEEK_LOCKED_COMPLETE else TaskListMessage.WEEK_LOCKED,
+                projectLocked =
+                    if (completing) TaskListMessage.PROJECT_LOCKED_COMPLETE else TaskListMessage.PROJECT_LOCKED,
             ) {
                 if (completing) {
                     actions.complete(task.localId)
@@ -649,6 +652,8 @@ class TaskDetailPresenter(
             report(
                 todayLocked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
                 weekLocked = if (completing) TaskListMessage.WEEK_LOCKED_COMPLETE else TaskListMessage.WEEK_LOCKED,
+                projectLocked =
+                    if (completing) TaskListMessage.PROJECT_LOCKED_COMPLETE else TaskListMessage.PROJECT_LOCKED,
             ) {
                 if (completing) {
                     actions.complete(task.localId)
@@ -891,6 +896,7 @@ class TaskDetailPresenter(
             doneSubtasks = withFinishedAncestors(taskListRows(split.done, detail.projectTitles), detail),
             knownLabels = detail.knownLabels,
             priorityLocked = detail.priorityLockedByTroiki,
+            projectWorkLockedUntil = detail.projectWorkLockedUntil,
             refreshing = isRefreshing,
             blockEdges = detail.blockEdges,
         )
@@ -950,6 +956,7 @@ class TaskDetailPresenter(
         onFailure: TaskListMessage = TaskListMessage.FAILED,
         todayLocked: TaskListMessage = TaskListMessage.TODAY_LOCKED,
         weekLocked: TaskListMessage = TaskListMessage.WEEK_LOCKED,
+        projectLocked: TaskListMessage = TaskListMessage.PROJECT_LOCKED,
         write: suspend () -> Unit,
     ): Boolean {
         try {
@@ -961,6 +968,7 @@ class TaskDetailPresenter(
                     is WriteRefused.TaskBlocked -> TaskListMessage.BLOCKED
                     is WriteRefused.TodayLocked -> todayLocked
                     is WriteRefused.WeekLocked -> weekLocked
+                    is WriteRefused.ProjectLocked -> projectLocked
                     is WriteRefused.RelationExists -> TaskListMessage.RELATION_EXISTS
                     is WriteRefused.RelationCycle -> TaskListMessage.RELATION_CYCLE
                     is WriteRefused.PlanLimitReached -> refusal.planMessage()

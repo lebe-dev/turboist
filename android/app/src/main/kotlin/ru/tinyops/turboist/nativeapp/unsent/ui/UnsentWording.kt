@@ -48,6 +48,7 @@ fun labelFor(kind: OutboxOpKind?): Int =
         OutboxOpKind.PROJECT_PIN -> R.string.native_unsent_op_projectPin
         OutboxOpKind.PROJECT_UNPIN -> R.string.native_unsent_op_projectUnpin
         OutboxOpKind.PROJECT_TROIKI -> R.string.native_unsent_op_projectTroiki
+        OutboxOpKind.PROJECT_LOCK -> R.string.native_unsent_op_projectLock
         OutboxOpKind.SECTION_CREATE -> R.string.native_unsent_op_sectionCreate
         OutboxOpKind.SECTION_PATCH -> R.string.native_unsent_op_sectionPatch
         OutboxOpKind.SECTION_DELETE -> R.string.native_unsent_op_sectionDelete
@@ -77,19 +78,22 @@ fun labelFor(kind: OutboxOpKind?): Int =
 
 /** Why the server would not take the change, in one sentence. */
 @StringRes
-fun reasonFor(reason: UnsentReason): Int =
-    when (reason) {
-        UnsentReason.BLOCKED -> R.string.native_unsent_reason_blocked
-        UnsentReason.TARGET_GONE -> R.string.native_unsent_reason_targetGone
-        UnsentReason.LIMIT_REACHED -> R.string.native_unsent_reason_limitReached
-        UnsentReason.PLACEMENT_REFUSED -> R.string.native_unsent_reason_placementRefused
-        UnsentReason.TROIKI_SLOT_FULL -> R.string.native_unsent_reason_troikiSlotFull
-        UnsentReason.INVALID -> R.string.native_unsent_reason_invalid
-        UnsentReason.CONFLICT -> R.string.native_unsent_reason_conflict
-        UnsentReason.NOT_ALLOWED -> R.string.native_unsent_reason_notAllowed
-        UnsentReason.TODAY_LOCKED -> R.string.task_toast_todayLocked
-        UnsentReason.WEEK_LOCKED -> R.string.native_unsent_reason_weekLocked
-        UnsentReason.UNSENDABLE -> R.string.native_unsent_reason_unsendable
-        UnsentReason.SERVER_ERROR -> R.string.native_unsent_reason_serverError
-        UnsentReason.UNKNOWN -> R.string.native_unsent_reason_unknown
-    }
+fun reasonFor(reason: UnsentReason): Int = REASON_RES.getValue(reason)
+
+private val REASON_RES: Map<UnsentReason, Int> =
+    mapOf(
+        UnsentReason.BLOCKED to R.string.native_unsent_reason_blocked,
+        UnsentReason.TARGET_GONE to R.string.native_unsent_reason_targetGone,
+        UnsentReason.LIMIT_REACHED to R.string.native_unsent_reason_limitReached,
+        UnsentReason.PLACEMENT_REFUSED to R.string.native_unsent_reason_placementRefused,
+        UnsentReason.TROIKI_SLOT_FULL to R.string.native_unsent_reason_troikiSlotFull,
+        UnsentReason.INVALID to R.string.native_unsent_reason_invalid,
+        UnsentReason.CONFLICT to R.string.native_unsent_reason_conflict,
+        UnsentReason.NOT_ALLOWED to R.string.native_unsent_reason_notAllowed,
+        UnsentReason.TODAY_LOCKED to R.string.task_toast_todayLocked,
+        UnsentReason.WEEK_LOCKED to R.string.native_unsent_reason_weekLocked,
+        UnsentReason.PROJECT_LOCKED to R.string.native_unsent_reason_projectLocked,
+        UnsentReason.UNSENDABLE to R.string.native_unsent_reason_unsendable,
+        UnsentReason.SERVER_ERROR to R.string.native_unsent_reason_serverError,
+        UnsentReason.UNKNOWN to R.string.native_unsent_reason_unknown,
+    )

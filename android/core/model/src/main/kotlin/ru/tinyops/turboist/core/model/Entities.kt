@@ -59,6 +59,7 @@ data class Project(
     val isPrivate: Boolean = false,
     val todayLockExempt: Boolean = false,
     val weekLockExempt: Boolean = false,
+    val workLockedUntil: Long? = null,
     val troikiCategory: TroikiCategory? = null,
     val labels: List<Label> = emptyList(),
     val createdAt: Long,

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import ru.tinyops.turboist.core.model.Project
 import ru.tinyops.turboist.nativeapp.R
+import ru.tinyops.turboist.nativeapp.projects.ui.formatProjectLockDate
 import ru.tinyops.turboist.nativeapp.quickadd.QuickAddUiState
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -130,17 +131,30 @@ internal fun PlacementCard(
                     )
                 }
                 if (state.dueShiftedByLock && !conflict) ShiftNotice(name)
-                if (state.weekLockConflict) {
+                if (state.projectLockConflict && state.projectLockUntil != null) {
+                    val formatted = formatProjectLockDate(state.projectLockUntil)
+                    LockConflictNotice(
+                        title = stringResource(R.string.native_quickAdd_projectLockTitle, name, formatted),
+                        body = stringResource(R.string.native_quickAdd_projectLockBody),
+                        actionLabel = stringResource(R.string.native_quickAdd_projectLockClearDate),
+                        onAction = { callbacks.onDueDate(null) },
+                        onPickProject = { callbacks.onPickingProject(true) },
+                    )
+                } else if (state.weekLockConflict) {
                     val nextMonday = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
-                    WeekConflictNotice(
-                        projectTitle = name,
-                        onNextMonday = { callbacks.onDueDate(nextMonday) },
+                    LockConflictNotice(
+                        title = stringResource(R.string.native_quickAdd_weekConflictTitle, name),
+                        body = stringResource(R.string.native_quickAdd_weekConflictBody),
+                        actionLabel = stringResource(R.string.native_quickAdd_weekConflictNextMonday),
+                        onAction = { callbacks.onDueDate(nextMonday) },
                         onPickProject = { callbacks.onPickingProject(true) },
                     )
                 } else if (state.todayLockConflict) {
-                    ConflictNotice(
-                        projectTitle = name,
-                        onTomorrow = { callbacks.onDueDate(today.plusDays(1)) },
+                    LockConflictNotice(
+                        title = stringResource(R.string.native_quickAdd_conflictTitle, name),
+                        body = stringResource(R.string.native_quickAdd_conflictBody),
+                        actionLabel = stringResource(R.string.native_quickAdd_conflictTomorrow),
+                        onAction = { callbacks.onDueDate(today.plusDays(1)) },
                         onPickProject = { callbacks.onPickingProject(true) },
                     )
                 }
@@ -309,13 +323,15 @@ private fun ShiftNotice(projectTitle: String) {
 }
 
 /**
- * Why the draft as it stands would be refused, with the two ways out: another
- * day, or a project from today's plan. Saving waits until one of them is taken.
+ * Why the draft as it stands would be refused, with two ways out: adjust the
+ * date or pick another project. Saving waits until one of them is taken.
  */
 @Composable
-private fun ConflictNotice(
-    projectTitle: String,
-    onTomorrow: () -> Unit,
+private fun LockConflictNotice(
+    title: String,
+    body: String,
+    actionLabel: String,
+    onAction: () -> Unit,
     onPickProject: () -> Unit,
 ) {
     val tint = MaterialTheme.colorScheme.tertiary
@@ -332,12 +348,12 @@ private fun ConflictNotice(
             Icon(Icons.Outlined.Lock, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = stringResource(R.string.native_quickAdd_conflictTitle, projectTitle),
+                    text = title,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = stringResource(R.string.native_quickAdd_conflictBody),
+                    text = body,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -345,65 +361,12 @@ private fun ConflictNotice(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
-                onClick = onTomorrow,
+                onClick = onAction,
                 border = BorderStroke(1.dp, tint),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = tint),
                 contentPadding = PaddingValues(horizontal = 12.dp),
                 modifier = Modifier.weight(1f),
-            ) { Text(stringResource(R.string.native_quickAdd_conflictTomorrow), maxLines = 1) }
-            Button(
-                onClick = onPickProject,
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = tint,
-                        contentColor = MaterialTheme.colorScheme.onTertiary,
-                    ),
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                modifier = Modifier.weight(WIDE_BUTTON_WEIGHT),
-            ) { Text(stringResource(R.string.native_quickAdd_conflictPickProject), maxLines = 1) }
-        }
-    }
-}
-
-@Composable
-private fun WeekConflictNotice(
-    projectTitle: String,
-    onNextMonday: () -> Unit,
-    onPickProject: () -> Unit,
-) {
-    val tint = MaterialTheme.colorScheme.tertiary
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp)
-                .background(tint.copy(alpha = CONFLICT_FILL_ALPHA), RoundedCornerShape(12.dp))
-                .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-            Icon(Icons.Outlined.Lock, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(R.string.native_quickAdd_weekConflictTitle, projectTitle),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.native_quickAdd_weekConflictBody),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = onNextMonday,
-                border = BorderStroke(1.dp, tint),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = tint),
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                modifier = Modifier.weight(1f),
-            ) { Text(stringResource(R.string.native_quickAdd_weekConflictNextMonday), maxLines = 1) }
+            ) { Text(actionLabel, maxLines = 1) }
             Button(
                 onClick = onPickProject,
                 colors =
