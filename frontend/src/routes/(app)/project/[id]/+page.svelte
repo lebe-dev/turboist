@@ -26,6 +26,7 @@
 	import ViewContent from '$lib/components/view/ViewContent.svelte';
 	import ConfirmDestructiveDialog from '$lib/components/dialog/ConfirmDestructiveDialog.svelte';
 	import ProjectDialog from '$lib/components/dialog/ProjectDialog.svelte';
+	import ProjectLockDialog from '$lib/components/dialog/ProjectLockDialog.svelte';
 	import SectionDialog from '$lib/components/dialog/SectionDialog.svelte';
 	import { toggleComplete, describeError, type ListMutator } from '$lib/utils/taskActions';
 	import { t } from '$lib/i18n';
@@ -60,6 +61,7 @@
 	let confirmSectionOpen = $state(false);
 	let pendingSectionDelete = $state<ProjectSection | null>(null);
 	let editProjectOpen = $state(false);
+	let lockProjectOpen = $state(false);
 	let sectionDialogOpen = $state(false);
 	let editingSection = $state<ProjectSection | null>(null);
 	let sectionQuickAddOpen = $state(false);
@@ -226,7 +228,12 @@
 		// reconnect) reuse unchanged object references and don't re-render the
 		// whole tree. Refetch on navigation shows a spinner (loading=true), so we
 		// never flash stale data while the previous project's state lingers here.
-		if (!project || project.id !== data.project.id || project.updatedAt !== data.project.updatedAt) {
+		if (
+			!project ||
+			project.id !== data.project.id ||
+			project.updatedAt !== data.project.updatedAt ||
+			project.workLockedUntil !== data.project.workLockedUntil
+		) {
 			project = data.project;
 		}
 		sectionList = reconcileByVersion(sectionList, data.sections.items);
@@ -600,6 +607,7 @@
 		onDelete={() => (confirmDeleteOpen = true)}
 		onSetTroiki={setTroiki}
 		onTogglePrivate={togglePrivate}
+		onLock={() => (lockProjectOpen = true)}
 		{onCreateBug}
 	/>
 
@@ -710,6 +718,11 @@
 		bind:open={editProjectOpen}
 		initial={project}
 		onSaved={(p) => (project = p)}
+	/>
+	<ProjectLockDialog
+		bind:open={lockProjectOpen}
+		{project}
+		onLocked={(p) => (project = p)}
 	/>
 	<SectionDialog
 		bind:open={sectionDialogOpen}

@@ -16,6 +16,7 @@
 	import { wouldTodayLockRefuse } from '$lib/utils/todayLock';
 	import { weekLockStore } from '$lib/stores/weekLock.svelte';
 	import { wouldWeekLockRefuse } from '$lib/utils/weekLock';
+	import { formatProjectLockUntil, wouldProjectLockRefuse } from '$lib/utils/projectLock';
 	import { labelsStore } from '$lib/stores/labels.svelte';
 	import { configStore } from '$lib/stores/config.svelte';
 	import { appSettingsStore } from '$lib/stores/appSettings.svelte';
@@ -382,7 +383,27 @@
 				weekProjectIds: weekLockAllowedProjectIds
 			})
 	);
-	const lockConflict = $derived(todayLockConflict || weekLockConflict);
+	const selectedProject = $derived(
+		projectId ? (projectsStore.items.find((p) => String(p.id) === projectId) ?? null) : null
+	);
+	const projectLockConflict = $derived(
+		!isWrap &&
+			wouldProjectLockRefuse({
+				project: selectedProject,
+				dueKey: dueDate,
+				now: nowStore.now
+			})
+	);
+	const projectLockUntilLabel = $derived(
+		projectLockConflict
+			? formatProjectLockUntil(
+					selectedProject?.workLockedUntil,
+					$locale,
+					configStore.value?.timezone ?? null
+				)
+			: ''
+	);
+	const lockConflict = $derived(projectLockConflict || todayLockConflict || weekLockConflict);
 	const calendarLocale = $derived($locale === 'ru' ? 'ru-RU' : 'en-US');
 
 	let datePopoverOpen = $state(false);
@@ -780,7 +801,20 @@
 						</div>
 					{/if}
 
-					{#if todayLockConflict}
+					{#if projectLockConflict}
+						<p
+							class="mt-2 flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400"
+							role="status"
+							data-testid="project-lock-hint"
+						>
+							<LockSimpleIcon class="size-3.5 shrink-0" weight="fill" />
+							<span
+								>{$t('dialog.quickAdd.projectLockedHint', {
+									values: { until: projectLockUntilLabel }
+								})}</span
+							>
+						</p>
+					{:else if todayLockConflict}
 						<p
 							class="mt-2 flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400"
 							role="status"

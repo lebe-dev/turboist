@@ -53,6 +53,7 @@ export function describeError(err: unknown, fallback: string): string {
 		// project that is not on Today (or from the inbox) into the day.
 		if (err.code === 'today_locked') return tr('task.toast.todayLocked');
 		if (err.code === 'week_locked') return tr('task.toast.weekLocked');
+		if (err.code === 'project_locked') return tr('task.toast.projectLocked');
 		return err.message || fallback;
 	}
 	if (err instanceof Error) return err.message;
@@ -72,6 +73,8 @@ export function describeCompleteError(err: unknown, fallback: string): string {
 		return tr('task.toast.todayLockedComplete');
 	if (err instanceof ApiError && err.code === 'week_locked')
 		return tr('task.toast.weekLockedComplete');
+	if (err instanceof ApiError && err.code === 'project_locked')
+		return tr('task.toast.projectLockedComplete');
 	return describeError(err, fallback);
 }
 
@@ -503,7 +506,15 @@ export async function moveTaskToProject(
 				updated = await tasksApi.complete(client, updated.id);
 				completedHere = true;
 			} catch (err) {
-				if (!(err instanceof ApiError && (err.code === 'today_locked' || err.code === 'week_locked'))) throw err;
+				if (
+					!(
+						err instanceof ApiError &&
+						(err.code === 'today_locked' ||
+							err.code === 'week_locked' ||
+							err.code === 'project_locked')
+					)
+				)
+					throw err;
 				toast.warning(tr('task.toast.lockedNotCompletedOnMove'));
 			}
 		}

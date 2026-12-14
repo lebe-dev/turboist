@@ -11,6 +11,7 @@
 	import { settingsStore } from '$lib/stores/settings.svelte';
 	import { todayLockStore } from '$lib/stores/todayLock.svelte';
 	import { weekLockStore } from '$lib/stores/weekLock.svelte';
+	import { formatProjectLockUntil, isProjectLocked } from '$lib/utils/projectLock';
 	import { describeError } from '$lib/utils/taskActions';
 	import { locale, t } from '$lib/i18n';
 
@@ -21,6 +22,9 @@
 	const todayActive = $derived(todayLockStore.isActive(nowStore.now));
 	const weekActive = $derived(weekLockStore.isActive(nowStore.now));
 	const openProjects = $derived(projectsStore.items.filter((p) => p.status === 'open'));
+	const lockedProjects = $derived(
+		projectsStore.items.filter((p) => isProjectLocked(p, nowStore.now))
+	);
 
 	function formatUntil(until: string | null): string {
 		if (!until) return '';
@@ -97,6 +101,38 @@
 					: $t('settings.restrictions.statusInactive')}
 			</span>
 		</div>
+		{#if lockedProjects.length > 0}
+			<div
+				class="mt-1 flex flex-col gap-2 border-t border-border/50 pt-2.5"
+				data-testid="locked-projects-list"
+			>
+				<span class="font-medium text-foreground">{$t('settings.restrictions.projectLocksLabel')}</span>
+				<div class="flex flex-col gap-1.5">
+					{#each lockedProjects as project (project.id)}
+						<div class="flex items-center justify-between gap-3">
+							<div class="flex min-w-0 items-center gap-2">
+								<span
+									class="size-2 shrink-0 rounded-full"
+									style="background-color: {project.color};"
+								></span>
+								<span class="truncate text-foreground">{project.title}</span>
+							</div>
+							<span class="shrink-0 text-primary">
+								{$t('settings.restrictions.statusActiveUntil', {
+									values: {
+										until: formatProjectLockUntil(
+											project.workLockedUntil,
+											$locale,
+											configStore.value?.timezone ?? null
+										)
+									}
+								})}
+							</span>
+						</div>
+					{/each}
+				</div>
+			</div>
+		{/if}
 	</div>
 </section>
 

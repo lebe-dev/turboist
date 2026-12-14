@@ -114,4 +114,30 @@ describe('RestrictionsSection', () => {
 		);
 		expect(projectsStore.items[0].weekLockExempt).toBe(true);
 	});
+
+	it('displays read-only list of actively work-locked projects', () => {
+		const future = new Date(Date.now() + 5 * 24 * 3_600_000).toISOString();
+		const past = new Date(Date.now() - 3_600_000).toISOString();
+		projectsStore.setItems([
+			makeProject({ id: 1, title: 'Paused Project', workLockedUntil: future }),
+			makeProject({ id: 2, title: 'Expired Lock', workLockedUntil: past }),
+			makeProject({ id: 3, title: 'Open Project', workLockedUntil: null })
+		]);
+
+		render(RestrictionsSection);
+
+		const list = screen.getByTestId('locked-projects-list');
+		expect(list.textContent).toContain('Locked projects');
+		expect(list.textContent).toContain('Paused Project');
+		expect(list.textContent).toContain('Active until');
+		expect(list.textContent).not.toContain('Expired Lock');
+		expect(list.textContent).not.toContain('Open Project');
+	});
+
+	it('omits locked projects list when no project has an active work lock', () => {
+		projectsStore.setItems([makeProject({ id: 1, title: 'Work', workLockedUntil: null })]);
+		render(RestrictionsSection);
+
+		expect(screen.queryByTestId('locked-projects-list')).toBeNull();
+	});
 });
