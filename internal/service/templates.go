@@ -138,8 +138,9 @@ func (s *TemplateService) rootPlacement(ctx context.Context, projectID int64, pa
 
 func labelNames(labels []model.Label) []string {
 	if len(labels) == 0 {
-		// Non-nil empty slice: tells TaskService.Create "no explicit labels"
-		// without inheriting (auto-labels still apply by title).
+		// Non-nil empty slice: the caller supplied a label set explicitly, so
+		// TaskService.Create must not inherit destination labels (auto-labels
+		// still apply by title).
 		return []string{}
 	}
 	names := make([]string, len(labels))

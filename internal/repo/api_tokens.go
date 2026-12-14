@@ -121,20 +121,41 @@ func (r *APITokenRepo) CreateWithProjectScope(ctx context.Context, userID int64,
 	return r.create(ctx, "repo.api_tokens.CreateWithProjectScope", userID, name, tokenHash, scopes, projectScope)
 }
 
+func normalizeProjectScopeColumns(ps model.ProjectScope) (model.ProjectScopeMode, sql.NullString) {
+	mode := ps.Mode
+	if mode == "" {
+		mode = model.ProjectScopeAll
+	}
+	var scopeType sql.NullString
+	if mode == model.ProjectScopeProjectType && ps.ProjectType != nil {
+		scopeType = sql.NullString{String: string(*ps.ProjectType), Valid: true}
+	}
+	return mode, scopeType
+}
+
+func insertTokenProjects(ctx context.Context, tx *sql.Tx, tokenID int64, projectIDs []int64) error {
+	seen := make(map[int64]struct{}, len(projectIDs))
+	for _, pid := range projectIDs {
+		if _, ok := seen[pid]; ok {
+			continue
+		}
+		seen[pid] = struct{}{}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO api_token_projects (token_id, project_id) VALUES (?, ?)`,
+			tokenID, pid); err != nil {
+			return fmt.Errorf("insert api_token_project: %w", err)
+		}
+	}
+	return nil
+}
+
 func (r *APITokenRepo) create(ctx context.Context, op string, userID int64, name, tokenHash string, scopes []string, projectScope model.ProjectScope) (*model.APIToken, error) {
 	logQuery(ctx, op, userID)
 	scopesJSON, err := json.Marshal(scopes)
 	if err != nil {
 		return nil, logErr(ctx, op, fmt.Errorf("marshal scopes: %w", err))
 	}
-	mode := projectScope.Mode
-	if mode == "" {
-		mode = model.ProjectScopeAll
-	}
-	var scopeType sql.NullString
-	if mode == model.ProjectScopeProjectType && projectScope.ProjectType != nil {
-		scopeType = sql.NullString{String: string(*projectScope.ProjectType), Valid: true}
-	}
+	mode, scopeType := normalizeProjectScopeColumns(projectScope)
 
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -159,22 +180,87 @@ func (r *APITokenRepo) create(ctx context.Context, op string, userID int64, name
 	}
 
 	if mode == model.ProjectScopeProjects {
-		seen := make(map[int64]struct{}, len(projectScope.ProjectIDs))
-		for _, pid := range projectScope.ProjectIDs {
-			if _, ok := seen[pid]; ok {
-				continue
-			}
-			seen[pid] = struct{}{}
-			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO api_token_projects (token_id, project_id) VALUES (?, ?)`,
-				id, pid); err != nil {
-				return nil, logErr(ctx, op, fmt.Errorf("insert api_token_project: %w", err))
-			}
+		if err := insertTokenProjects(ctx, tx, id, projectScope.ProjectIDs); err != nil {
+			return nil, logErr(ctx, op, err)
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, logErr(ctx, op, fmt.Errorf("commit api_token: %w", err))
+	}
+	return r.Get(ctx, id)
+}
+
+// APITokenPermissionsUpdate describes a partial update to a token's scopes
+// and/or project scope.
+type APITokenPermissionsUpdate struct {
+	Scopes       *[]string
+	ProjectScope *model.ProjectScope
+}
+
+// UpdatePermissions transactionally updates a token's scopes and/or project scope
+// for the given owner, replacing api_token_projects rows when project scope changes.
+func (r *APITokenRepo) UpdatePermissions(ctx context.Context, id, userID int64, u APITokenPermissionsUpdate) (*model.APIToken, error) {
+	const op = "repo.api_tokens.UpdatePermissions"
+	logQuery(ctx, op, id, userID)
+	if u.Scopes == nil && u.ProjectScope == nil {
+		return nil, logErr(ctx, op, errors.New("no permission fields to update"))
+	}
+
+	setClauses := make([]string, 0, 3)
+	args := make([]any, 0, 5)
+
+	if u.Scopes != nil {
+		scopesJSON, err := json.Marshal(*u.Scopes)
+		if err != nil {
+			return nil, logErr(ctx, op, fmt.Errorf("marshal scopes: %w", err))
+		}
+		setClauses = append(setClauses, "scopes = ?")
+		args = append(args, string(scopesJSON))
+	}
+
+	var mode model.ProjectScopeMode
+	if u.ProjectScope != nil {
+		var scopeType sql.NullString
+		mode, scopeType = normalizeProjectScopeColumns(*u.ProjectScope)
+		setClauses = append(setClauses, "project_scope_mode = ?", "project_scope_type = ?")
+		args = append(args, string(mode), scopeType)
+	}
+
+	args = append(args, id, userID)
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, logErr(ctx, op, fmt.Errorf("begin tx: %w", err))
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	query := fmt.Sprintf(`UPDATE api_tokens SET %s WHERE id = ? AND user_id = ?`, strings.Join(setClauses, ", "))
+	res, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return nil, logErr(ctx, op, fmt.Errorf("update api_token: %w", err))
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, logErr(ctx, op, err)
+	}
+	if n == 0 {
+		return nil, logErr(ctx, op, ErrNotFound)
+	}
+
+	if u.ProjectScope != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM api_token_projects WHERE token_id = ?`, id); err != nil {
+			return nil, logErr(ctx, op, fmt.Errorf("clear api_token_projects: %w", err))
+		}
+		if mode == model.ProjectScopeProjects {
+			if err := insertTokenProjects(ctx, tx, id, u.ProjectScope.ProjectIDs); err != nil {
+				return nil, logErr(ctx, op, err)
+			}
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, logErr(ctx, op, fmt.Errorf("commit api_token update: %w", err))
 	}
 	return r.Get(ctx, id)
 }

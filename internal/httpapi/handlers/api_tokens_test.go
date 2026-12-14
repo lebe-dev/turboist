@@ -527,3 +527,234 @@ func TestAPITokensHandler_ProjectScopeValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestAPITokensHandler_UpdatePermissions(t *testing.T) {
+	env := setupAPIEnv(t)
+	app := setupAPITokensAppWithProjects(t, env)
+
+	ctx := context.Background()
+	c, err := env.ctxs.Create(ctx, "Work", "blue", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p1, err := env.projects.Create(ctx, repo.CreateProject{ContextID: c.ID, Title: "P1", Color: "blue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := env.projects.Create(ctx, repo.CreateProject{ContextID: c.ID, Title: "P2", Color: "red"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	createResp, err := app.Test(env.authedReq(t, http.MethodPost, "/api/v1/api-tokens/", map[string]any{
+		"name":   "editable",
+		"scopes": []string{"tasks:read"},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if createResp.StatusCode != http.StatusCreated {
+		t.Fatalf("create status: got %d, want 201", createResp.StatusCode)
+	}
+	var created map[string]any
+	if err := json.NewDecoder(createResp.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+	id := int64(created["id"].(float64))
+	plain, _ := created["token"].(string)
+
+	// 1. Update only scopes: preserves projectScopeMode="all".
+	patchURL := "/api/v1/api-tokens/" + itoa(id)
+	resp, err := app.Test(env.authedReq(t, http.MethodPatch, patchURL, map[string]any{
+		"scopes": []string{"tasks:read", "tasks:write"},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("patch scopes status: got %d, want 200", resp.StatusCode)
+	}
+	var body map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if got := scopesFromJSON(body["scopes"]); !reflect.DeepEqual(got, []string{"tasks:read", "tasks:write"}) {
+		t.Errorf("scopes: got %v, want [tasks:read tasks:write]", got)
+	}
+	if got, _ := body["projectScopeMode"].(string); got != "all" {
+		t.Errorf("projectScopeMode: got %q, want all", got)
+	}
+	if got, _ := body["name"].(string); got != "editable" {
+		t.Errorf("name: got %q, want editable", got)
+	}
+	if _, ok := body["token"]; ok {
+		t.Errorf("patch must not return plaintext token")
+	}
+
+	// 2. Update only projectScope to project_type: preserves scopes.
+	resp, err = app.Test(env.authedReq(t, http.MethodPatch, patchURL, map[string]any{
+		"projectScopeMode": "project_type",
+		"projectType":      "software",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("patch project_type status: got %d, want 200", resp.StatusCode)
+	}
+	body = map[string]any{}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if got := scopesFromJSON(body["scopes"]); !reflect.DeepEqual(got, []string{"tasks:read", "tasks:write"}) {
+		t.Errorf("scopes preserved: got %v", got)
+	}
+	if got, _ := body["projectScopeMode"].(string); got != "project_type" {
+		t.Errorf("projectScopeMode: got %q, want project_type", got)
+	}
+	if got, _ := body["projectType"].(string); got != "software" {
+		t.Errorf("projectType: got %q, want software", got)
+	}
+
+	// 3. Update both scopes and projectScope to explicit projects.
+	resp, err = app.Test(env.authedReq(t, http.MethodPatch, patchURL, map[string]any{
+		"scopes":           []string{"*"},
+		"projectScopeMode": "projects",
+		"projectIds":       []int64{p2.ID, p1.ID, p2.ID},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("patch projects status: got %d, want 200", resp.StatusCode)
+	}
+	body = map[string]any{}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if got := scopesFromJSON(body["scopes"]); !reflect.DeepEqual(got, []string{"*"}) {
+		t.Errorf("scopes: got %v, want [*]", got)
+	}
+	if got, _ := body["projectScopeMode"].(string); got != "projects" {
+		t.Errorf("projectScopeMode: got %q, want projects", got)
+	}
+	if pt, exists := body["projectType"]; !exists || pt != nil {
+		t.Errorf("projectType: got %v (exists=%v), want nil", pt, exists)
+	}
+	if got := int64sFromJSON(body["projectIds"]); !reflect.DeepEqual(got, []int64{p1.ID, p2.ID}) {
+		t.Errorf("projectIds: got %v, want [%d %d]", got, p1.ID, p2.ID)
+	}
+
+	// Verify the original plaintext token still authenticates against /settings.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/settings", nil)
+	req.Header.Set("Authorization", "Bearer "+plain)
+	settingsResp, err := env.app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settingsResp.StatusCode != http.StatusOK {
+		t.Fatalf("settings with updated token: got %d, want 200", settingsResp.StatusCode)
+	}
+}
+
+func TestAPITokensHandler_UpdateValidationAndAuth(t *testing.T) {
+	env := setupAPIEnv(t)
+	app := setupAPITokensAppWithProjects(t, env)
+
+	ctx := context.Background()
+	c, err := env.ctxs.Create(ctx, "Work", "blue", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p1, err := env.projects.Create(ctx, repo.CreateProject{ContextID: c.ID, Title: "P1", Color: "blue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	createResp, err := app.Test(env.authedReq(t, http.MethodPost, "/api/v1/api-tokens/", map[string]any{
+		"name":   "tok",
+		"scopes": []string{"tasks:read"},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var created map[string]any
+	_ = json.NewDecoder(createResp.Body).Decode(&created)
+	id := int64(created["id"].(float64))
+	plain, _ := created["token"].(string)
+	patchURL := "/api/v1/api-tokens/" + itoa(id)
+
+	cases422 := []struct {
+		name    string
+		payload map[string]any
+	}{
+		{"empty payload", map[string]any{}},
+		{"projectType without mode", map[string]any{"projectType": "software"}},
+		{"projectIds without mode", map[string]any{"projectIds": []int64{p1.ID}}},
+		{"empty projectScopeMode", map[string]any{"projectScopeMode": ""}},
+		{"empty scopes", map[string]any{"scopes": []string{}}},
+		{"write without read", map[string]any{"scopes": []string{"tasks:write"}}},
+		{"wildcard with other", map[string]any{"scopes": []string{"*", "tasks:read"}}},
+		{"project_type missing projectType", map[string]any{"projectScopeMode": "project_type"}},
+		{"projects empty projectIds", map[string]any{"projectScopeMode": "projects", "projectIds": []int64{}}},
+		{"projects unknown projectId", map[string]any{"projectScopeMode": "projects", "projectIds": []int64{999999}}},
+		{"all with projectType", map[string]any{"projectScopeMode": "all", "projectType": "software"}},
+	}
+	for _, tc := range cases422 {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, err := app.Test(env.authedReq(t, http.MethodPatch, patchURL, tc.payload))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != http.StatusUnprocessableEntity {
+				t.Errorf("status: got %d, want 422", resp.StatusCode)
+			}
+		})
+	}
+
+	// Invalid ID -> 400.
+	badIDResp, err := app.Test(env.authedReq(t, http.MethodPatch, "/api/v1/api-tokens/abc", map[string]any{"scopes": []string{"*"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if badIDResp.StatusCode != http.StatusBadRequest {
+		t.Errorf("invalid id: got %d, want 400", badIDResp.StatusCode)
+	}
+
+	// Missing token -> 404.
+	notFoundResp, err := app.Test(env.authedReq(t, http.MethodPatch, "/api/v1/api-tokens/999999", map[string]any{"scopes": []string{"*"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notFoundResp.StatusCode != http.StatusNotFound {
+		t.Errorf("missing token: got %d, want 404", notFoundResp.StatusCode)
+	}
+
+	// Other user's token -> 404.
+	otherUserJWT, _, err := env.jwt.Issue(2, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherReq := httptest.NewRequest(http.MethodPatch, patchURL, strings.NewReader(`{"scopes":["tasks:read"]}`))
+	otherReq.Header.Set("Content-Type", "application/json")
+	otherReq.Header.Set("Authorization", "Bearer "+otherUserJWT)
+	otherResp, err := app.Test(otherReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if otherResp.StatusCode != http.StatusNotFound {
+		t.Errorf("other-user token: got %d, want 404", otherResp.StatusCode)
+	}
+
+	// API-token caller -> 401.
+	apiReq := httptest.NewRequest(http.MethodPatch, patchURL, strings.NewReader(`{"scopes":["*"]}`))
+	apiReq.Header.Set("Content-Type", "application/json")
+	apiReq.Header.Set("Authorization", "Bearer "+plain)
+	apiResp, err := app.Test(apiReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if apiResp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("api-token caller: got %d, want 401", apiResp.StatusCode)
+	}
+}

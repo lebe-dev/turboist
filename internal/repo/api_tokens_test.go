@@ -429,6 +429,156 @@ func TestAPITokenRepo_ProjectScope_CreateTransactionalRollback(t *testing.T) {
 	}
 }
 
+func TestAPITokenRepo_UpdatePermissions(t *testing.T) {
+	db := setupTestDB(t)
+	_, projects := seedProjectsForTokenTest(t, db)
+	r := NewAPITokenRepo(db)
+	ctx := context.Background()
+
+	created, err := r.CreateWithProjectScope(ctx, 1, "mutable", "hash-mut", []string{"tasks:read"}, model.ProjectScope{
+		Mode: model.ProjectScopeAll,
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Update only scopes: preserves project scope, name, token_hash.
+	newScopes := []string{"tasks:read", "tasks:write"}
+	updated, err := r.UpdatePermissions(ctx, created.ID, 1, APITokenPermissionsUpdate{
+		Scopes: &newScopes,
+	})
+	if err != nil {
+		t.Fatalf("update scopes only: %v", err)
+	}
+	if updated.ID != created.ID || updated.Name != created.Name || updated.TokenHash != created.TokenHash {
+		t.Fatalf("immutable fields changed: got %+v, want id=%d name=%q hash=%q", updated, created.ID, created.Name, created.TokenHash)
+	}
+	if !reflect.DeepEqual(updated.Scopes, newScopes) {
+		t.Errorf("scopes: got %v, want %v", updated.Scopes, newScopes)
+	}
+	if updated.ProjectScope.Mode != model.ProjectScopeAll {
+		t.Errorf("mode after scopes-only update: got %q, want all", updated.ProjectScope.Mode)
+	}
+
+	// Update only project scope to project_type: preserves scopes.
+	sw := model.ProjectTypeSoftware
+	updated, err = r.UpdatePermissions(ctx, created.ID, 1, APITokenPermissionsUpdate{
+		ProjectScope: &model.ProjectScope{
+			Mode:        model.ProjectScopeProjectType,
+			ProjectType: &sw,
+		},
+	})
+	if err != nil {
+		t.Fatalf("update project_type only: %v", err)
+	}
+	if !reflect.DeepEqual(updated.Scopes, newScopes) {
+		t.Errorf("scopes after project-only update: got %v, want %v", updated.Scopes, newScopes)
+	}
+	if updated.ProjectScope.Mode != model.ProjectScopeProjectType || updated.ProjectScope.ProjectType == nil || *updated.ProjectScope.ProjectType != model.ProjectTypeSoftware {
+		t.Errorf("projectScope: got %+v, want project_type=software", updated.ProjectScope)
+	}
+
+	// Update both scopes and project scope to explicit projects (unsorted, duplicate).
+	finalScopes := []string{"*"}
+	updated, err = r.UpdatePermissions(ctx, created.ID, 1, APITokenPermissionsUpdate{
+		Scopes: &finalScopes,
+		ProjectScope: &model.ProjectScope{
+			Mode:       model.ProjectScopeProjects,
+			ProjectIDs: []int64{projects[2].ID, projects[0].ID, projects[2].ID},
+		},
+	})
+	if err != nil {
+		t.Fatalf("update to projects: %v", err)
+	}
+	if !reflect.DeepEqual(updated.Scopes, finalScopes) {
+		t.Errorf("scopes: got %v, want %v", updated.Scopes, finalScopes)
+	}
+	if updated.ProjectScope.Mode != model.ProjectScopeProjects || updated.ProjectScope.ProjectType != nil {
+		t.Errorf("projectScope: got %+v, want projects with nil type", updated.ProjectScope)
+	}
+	if wantIDs := []int64{projects[0].ID, projects[2].ID}; !reflect.DeepEqual(updated.ProjectScope.ProjectIDs, wantIDs) {
+		t.Errorf("projectIDs: got %v, want %v", updated.ProjectScope.ProjectIDs, wantIDs)
+	}
+
+	// Replace project IDs with a different set.
+	updated, err = r.UpdatePermissions(ctx, created.ID, 1, APITokenPermissionsUpdate{
+		ProjectScope: &model.ProjectScope{
+			Mode:       model.ProjectScopeProjects,
+			ProjectIDs: []int64{projects[1].ID},
+		},
+	})
+	if err != nil {
+		t.Fatalf("replace projects: %v", err)
+	}
+	if wantIDs := []int64{projects[1].ID}; !reflect.DeepEqual(updated.ProjectScope.ProjectIDs, wantIDs) {
+		t.Errorf("replaced projectIDs: got %v, want %v", updated.ProjectScope.ProjectIDs, wantIDs)
+	}
+
+	// Switch back to all: clears api_token_projects rows.
+	updated, err = r.UpdatePermissions(ctx, created.ID, 1, APITokenPermissionsUpdate{
+		ProjectScope: &model.ProjectScope{Mode: model.ProjectScopeAll},
+	})
+	if err != nil {
+		t.Fatalf("update back to all: %v", err)
+	}
+	if updated.ProjectScope.Mode != model.ProjectScopeAll || len(updated.ProjectScope.ProjectIDs) != 0 {
+		t.Errorf("back to all: got %+v", updated.ProjectScope)
+	}
+	var joinCount int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM api_token_projects WHERE token_id = ?`, created.ID).Scan(&joinCount); err != nil {
+		t.Fatalf("count join rows: %v", err)
+	}
+	if joinCount != 0 {
+		t.Errorf("expected 0 join rows after switching to all, got %d", joinCount)
+	}
+}
+
+func TestAPITokenRepo_UpdatePermissions_NotFoundAndRollback(t *testing.T) {
+	db := setupTestDB(t)
+	_, projects := seedProjectsForTokenTest(t, db)
+	r := NewAPITokenRepo(db)
+	ctx := context.Background()
+
+	created, err := r.CreateWithProjectScope(ctx, 1, "owned", "hash-owned", []string{"tasks:read"}, model.ProjectScope{
+		Mode:       model.ProjectScopeProjects,
+		ProjectIDs: []int64{projects[0].ID},
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	scopes := []string{"*"}
+	if _, err := r.UpdatePermissions(ctx, 99999, 1, APITokenPermissionsUpdate{Scopes: &scopes}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing token: got %v, want ErrNotFound", err)
+	}
+	if _, err := r.UpdatePermissions(ctx, created.ID, 999, APITokenPermissionsUpdate{Scopes: &scopes}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("other-user token: got %v, want ErrNotFound", err)
+	}
+
+	// Trigger FK rollback by including a non-existent project ID.
+	if _, err := r.UpdatePermissions(ctx, created.ID, 1, APITokenPermissionsUpdate{
+		Scopes: &scopes,
+		ProjectScope: &model.ProjectScope{
+			Mode:       model.ProjectScopeProjects,
+			ProjectIDs: []int64{projects[1].ID, 99999},
+		},
+	}); err == nil {
+		t.Fatalf("expected error for non-existent project ID")
+	}
+
+	// Verify original scopes and project IDs were preserved after rollback.
+	after, err := r.Get(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("get after rollback: %v", err)
+	}
+	if !reflect.DeepEqual(after.Scopes, []string{"tasks:read"}) {
+		t.Errorf("scopes after rollback: got %v, want [tasks:read]", after.Scopes)
+	}
+	if !reflect.DeepEqual(after.ProjectScope.ProjectIDs, []int64{projects[0].ID}) {
+		t.Errorf("projectIDs after rollback: got %v, want [%d]", after.ProjectScope.ProjectIDs, projects[0].ID)
+	}
+}
+
 func insertWithDefaultScopes(t *testing.T, db *sql.DB, ctx context.Context, userID int64, name, hash string) {
 	t.Helper()
 	_, err := db.ExecContext(ctx,

@@ -1,10 +1,10 @@
-# Spec Delta
+# api-token-project-scope Specification
 
 ## Purpose
 
 Restricts personal API token visibility and mutations to a chosen project scope (`all`, a single `project_type`, or an explicit set of `projects`) with strict isolation across REST endpoints and token management UI.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Project scope modes on API tokens
 API tokens SHALL support three mutually exclusive project scope modes: `all` (unrestricted, default when omitted), `project_type` (restricted to projects of type `generic` or `software`), and `projects` (restricted to an explicit non-empty list of existing project IDs).
@@ -85,8 +85,29 @@ Endpoints managing non-project entities (`contexts`, `labels`, `task-templates`,
 - **THEN** the request succeeds and returns the user's contexts or labels
 
 ### Requirement: Token project scope management in Settings UI
-The Settings API Tokens UI SHALL allow selecting a project scope mode (`All projects`, `By project type`, or `Specific projects`) when creating a token, validate required mode inputs before submission, and display each token's project scope restriction in the token list.
+The Settings API Tokens UI SHALL allow selecting a project scope mode (`All projects`, `By project type`, or `Specific projects`) when creating a token, validate required mode inputs before submission, display each token's project scope restriction in the token list, and allow editing an existing token's resource `scopes` and project scope after creation.
 
 #### Scenario: User creates a project-restricted token in Settings
 - **WHEN** a user selects `By project type` and chooses `software`, or selects `Specific projects` and picks one or more projects, and submits the token creation form
 - **THEN** the UI sends the corresponding `projectScopeMode` and `projectType` or `projectIds` to `POST /api/v1/api-tokens` and renders the resulting project scope indicator on the token row
+
+#### Scenario: User edits an existing token's permissions in Settings
+- **WHEN** a user opens the edit flow for an existing token in the token list, modifies its resource `scopes` and/or project scope (`All projects`, `By project type`, or `Specific projects`), and saves the changes
+- **THEN** the UI validates the inputs, sends the updated fields to `PATCH /api/v1/api-tokens/:id`, and updates the token row's displayed scopes and project scope indicator
+
+### Requirement: Updating API token permissions after creation
+JWT-authenticated callers SHALL be able to update an existing API token's resource `scopes` and/or project scope (`projectScopeMode`, `projectType`, `projectIds`) via `PATCH /api/v1/api-tokens/:id` without rotating the token secret or modifying its `id` or `name`.
+
+#### Scenario: Update resource scopes and project scope
+- **WHEN** a JWT-authenticated user sends `PATCH /api/v1/api-tokens/:id` for one of their own tokens with valid `scopes` and/or a valid project scope (`all`, `project_type` with `projectType`, or `projects` with existing `projectIds`)
+- **THEN** the server persists the updated permissions transactionally (replacing `api_token_projects` rows as needed), returns HTTP `200` with the updated token metadata, and subsequent REST API and MCP requests using that token immediately enforce the updated permissions
+
+#### Scenario: Partial update preserves omitted permission fields
+- **WHEN** a JWT-authenticated user sends `PATCH /api/v1/api-tokens/:id` with only `scopes` (omitting `projectScopeMode`, `projectType`, and `projectIds`) or only project scope fields (omitting `scopes`)
+- **THEN** the server updates only the provided permission fields and preserves the existing values of the omitted fields
+
+#### Scenario: Reject invalid updates, missing tokens, or API-token callers
+- **WHEN** a caller sends `PATCH /api/v1/api-tokens/:id` with an empty update payload, invalid `scopes`, invalid project scope combinations, or unknown/non-owned `projectIds`
+- **THEN** the server rejects the request with HTTP `422` without modifying the token
+- **AND** when the token ID does not exist or belongs to another user, the server responds with HTTP `404`
+- **AND** when the caller authenticates with an API token instead of a JWT session, the server responds with HTTP `401`

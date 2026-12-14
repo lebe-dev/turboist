@@ -15,7 +15,7 @@ Currently, API tokens are stored in `api_tokens` (`id`, `user_id`, `name`, `toke
 - Preserve full backward compatibility for existing API tokens and callers that omit project scope fields on token creation.
 
 **Non-Goals:**
-- Supporting mutable/editable API tokens after creation (tokens remain create-and-revoke).
+- Rotating/regenerating an existing token's secret or renaming an existing token (secret and name remain immutable; editing is limited to resource scopes and project scope).
 - Combining `project_type` and `projects` on a single token.
 - Partial/filtered offline sync (`/api/v1/sync/*`) for project-restricted tokens.
 - Filtering SSE invalidation broadcasts (`/api/v1/events`), which carry coarse invalidation scopes rather than task/project payloads.
@@ -62,6 +62,14 @@ In `ApiTokensSection.svelte`:
 - Add a 3-way selector (`All projects`, `By project type`, `Specific projects`) with a conditional type picker (`generic` / `software`) or searchable/checkbox project multi-select.
 - Disable submission until the selected mode has valid input (e.g., at least one project selected in `projects` mode).
 - Display a concise badge on each token row showing its project scope (e.g. "All projects", "Software projects", "Generic projects", or project names / count, handling deleted projects gracefully).
+- Provide an edit action on each token row to update its resource `scopes` and project scope (`projectScopeMode`, `projectType`, `projectIds`) via `PATCH /api/v1/api-tokens/:id`, pre-populated with the token's current values and validated before submission.
+
+### 6. Mutable token permissions via `PATCH /api/v1/api-tokens/:id`
+Add `PATCH /api/v1/api-tokens/:id` under the JWT-only `/api/v1/api-tokens` route group:
+- **Partial-update payload:** Accepts optional `scopes` (`[]string`) and optional project scope fields (`projectScopeMode`, `projectType`, `projectIds`). At least one of `scopes` or `projectScopeMode` must be provided; providing `projectType` or `projectIds` without `projectScopeMode` is rejected with `422`.
+- **Validation:** Reuses `auth.ValidateScopes` when `scopes` is provided and `auth.ValidateProjectScope` plus project ownership/existence checks when `projectScopeMode` is provided.
+- **Persistence:** Executes in a single SQLite transaction in `internal/repo/api_tokens.go` to update `api_tokens.scopes`, `project_scope_mode`, `project_scope_type`, and replace `api_token_projects` rows (returning not-found -> `404` when the token does not exist for `user_id`).
+- **Immediate enforcement:** `APIAuthMiddleware` loads the token row and `api_token_projects` on each request, so updated permissions take effect immediately across both REST API and MCP (`get_token_permissions`) without caching issues.
 
 ## Risks / Trade-offs
 

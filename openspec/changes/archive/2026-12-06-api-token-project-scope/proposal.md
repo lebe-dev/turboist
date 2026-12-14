@@ -16,14 +16,14 @@ Personal API tokens currently restrict access only by resource action scopes (su
   - Return `403 Forbidden` on Inbox endpoints (`/api/v1/inbox/*`, `/api/v1/inbox/processing/*`) and `/api/v1/sync/*`.
   - Enforce mutation boundaries: project creation is allowed under `project_type` only when the requested type matches and forbidden under `projects`; changing a project's type outside an allowed `project_type` is forbidden; creating tasks without a `projectId` or moving tasks outside allowed projects is forbidden; task relation writes require both tasks to be allowed, and reads hide disallowed peer details while preserving `relationSummary`.
   - Leave global metadata endpoints (`contexts`, `labels`, `task-templates`, `settings`, `app-settings`, `state`, `today/lock`, `calendars`, `link-preview`) governed by existing resource scopes, while filtering their project/task sub-endpoints and validating template instantiation target projects.
-- Extend `POST /api/v1/api-tokens` and `GET /api/v1/api-tokens` (plus OpenAPI spec) to accept and return project scope fields.
+- Extend `POST /api/v1/api-tokens`, `GET /api/v1/api-tokens`, and add `PATCH /api/v1/api-tokens/:id` (plus OpenAPI spec) to accept, update, and return resource `scopes` and project scope fields (`projectScopeMode`, `projectType`, `projectIds`).
 - Extend the MCP `get_token_permissions` tool to report the token's project scope restriction (`projectScopeMode`, `projectType`, `projectIds`) and ensure `fullAccess` reflects unrestricted project access as well as wildcard scopes.
-- Update the Settings UI (`ApiTokensSection.svelte`) to let users configure project access when creating a token and display the project scope on existing tokens.
+- Update the Settings UI (`ApiTokensSection.svelte`) to let users configure project access when creating a token, display the project scope on existing tokens, and edit an existing token's resource scopes and project scope after creation.
 
 ## Capabilities
 
 ### New Capabilities
-- `api-token-project-scope`: Per-token project visibility and mutation boundaries (`all`, `project_type`, `projects`), strict isolation across REST endpoints, and token management API/UI support.
+- `api-token-project-scope`: Per-token project visibility and mutation boundaries (`all`, `project_type`, `projects`), strict isolation across REST endpoints, and token management API/UI support (including updating token scopes and project scope after creation).
 
 ### Modified Capabilities
 - `mcp`: Extend `get_token_permissions` output to include API token project scope restrictions and reflect project restrictions in `fullAccess`.

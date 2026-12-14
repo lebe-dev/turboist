@@ -463,6 +463,20 @@ updated task.
 - `duplicate`, `decompose` and recurrence snapshots do **not** copy relations.
 - Relations are included in backup export/restore with their ids preserved.
 
+### Task labels
+
+Tasks carry a set of labels. Every create route (`POST /api/v1/contexts/:id/tasks`,
+`POST /api/v1/projects/:id/tasks`, `POST /api/v1/inbox/tasks` and
+`POST /api/v1/tasks/:id/subtasks`) accepts `labels` as an array of label names,
+plus `removedAutoLabels` for automatic labels the client refuses.
+
+When `labels` is omitted, the task inherits labels from its destination: a subtask
+inherits its parent task's labels (and stays untagged when the parent has none),
+while any other task in a project inherits that project's labels. A task with
+neither parent nor project starts with no labels. An explicit array, including an
+empty `[]`, is used as given and disables inheritance. Auto-label rules apply on
+top of the inherited set, and the response carries the resulting labels.
+
 ### Task templates
 
 Reusable blueprints — a root task plus an ordered set of subtasks — that can be

@@ -256,9 +256,15 @@ func (h *TaskBulkHandler) groupTasks(c fiber.Ctx) error {
 		return appErr
 	}
 
+	// Grouping never inherits labels: the new parent starts from the label set
+	// the client chose, and the adopted children copy it.
+	labels := req.Labels
+	if labels == nil {
+		labels = []string{}
+	}
 	in := service.GroupInput{
 		Parent:            create,
-		ExplicitLabels:    req.Labels,
+		ExplicitLabels:    labels,
 		RemovedAutoLabels: req.RemovedAutoLabels,
 		ChildIDs:          req.ChildIDs,
 	}

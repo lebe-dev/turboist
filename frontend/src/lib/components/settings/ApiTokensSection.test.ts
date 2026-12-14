@@ -89,6 +89,36 @@ function makeFetchMock(
 				token: 'tok_secret_value'
 			});
 		}
+		const patchMatch = url.match(/\/api\/v1\/api-tokens\/(\d+)$/);
+		if (patchMatch && method === 'PATCH') {
+			const id = Number(patchMatch[1]);
+			const existingList = (await tokensListResponse.clone().json()) as Array<{
+				id: number;
+				name: string;
+				scopes: string[];
+				projectScopeMode: ProjectScopeMode;
+				projectType: ProjectType | null;
+				projectIds: number[];
+				createdAt: string;
+			}>;
+			const existing = existingList.find((tk) => tk.id === id);
+			const requested = body as {
+				scopes?: string[];
+				projectScopeMode?: ProjectScopeMode;
+				projectType?: ProjectType | null;
+				projectIds?: number[];
+			};
+			const mode = requested.projectScopeMode ?? existing?.projectScopeMode ?? 'all';
+			return jsonResponse({
+				id,
+				name: existing?.name ?? `token-${id}`,
+				scopes: requested.scopes ?? existing?.scopes ?? [],
+				projectScopeMode: mode,
+				projectType: mode === 'project_type' ? (requested.projectType ?? null) : null,
+				projectIds: mode === 'projects' ? (requested.projectIds ?? []) : [],
+				createdAt: existing?.createdAt ?? '2026-01-01T00:00:00.000Z'
+			});
+		}
 		return new Response(null, { status: 404 });
 	}) as unknown as typeof fetch;
 }
@@ -122,8 +152,11 @@ function isDisabled(el: HTMLElement): boolean {
 	);
 }
 
-afterEach(() => {
+afterEach(async () => {
 	vi.restoreAllMocks();
+	// bits-ui releases its body scroll lock on a short timer after the dialog unmounts;
+	// let it fire while the DOM still exists.
+	await new Promise((resolve) => setTimeout(resolve, 40));
 });
 
 describe('ApiTokensSection — scopes UI', () => {
@@ -487,5 +520,185 @@ describe('ApiTokensSection - project scope selector', () => {
 			.map((el) => el.closest('li'))
 			.find((li): li is HTMLLIElement => li !== null)!;
 		expect(within(createdLi).getByText('Alpha, Gamma')).toBeTruthy();
+	});
+});
+
+describe('ApiTokensSection - edit token permissions', () => {
+	let captured: CapturedRequest[];
+	const sampleProjects = [
+		makeProject(10, 'Alpha', 'software'),
+		makeProject(20, 'Beta', 'generic'),
+		makeProject(30, 'Gamma', 'software')
+	];
+
+	beforeEach(() => {
+		captured = [];
+	});
+
+	it('opens edit dialog pre-populated with current scopes and project_type scope', async () => {
+		const tokens = [
+			{
+				id: 5,
+				name: 'sw-bot',
+				scopes: ['tasks:read', 'tasks:write', 'projects:read'],
+				projectScopeMode: 'project_type' as ProjectScopeMode,
+				projectType: 'software' as ProjectType,
+				projectIds: [],
+				createdAt: '2026-01-01T00:00:00.000Z'
+			}
+		];
+		const fetchMock = makeFetchMock(jsonResponse(tokens), captured, sampleProjects);
+		setupAuth(fetchMock);
+		render(ApiTokensSection);
+
+		const row = (await screen.findByText('sw-bot')).closest('li')!;
+		await fireEvent.click(within(row).getByRole('button', { name: /edit permissions|редактировать права/i }));
+
+		const dialog = await screen.findByRole('alertdialog');
+		expect(within(dialog).getByText(/sw-bot/)).toBeTruthy();
+
+		const tasksRead = within(dialog).getByRole('checkbox', { name: /tasks.*read|задачи.*чтение/i });
+		const tasksWrite = within(dialog).getByRole('checkbox', { name: /tasks.*write|задачи.*запись/i });
+		const projectsRead = within(dialog).getByRole('checkbox', { name: /projects.*read|проекты.*чтение/i });
+		const projectsWrite = within(dialog).getByRole('checkbox', { name: /projects.*write|проекты.*запись/i });
+
+		expect(isChecked(tasksRead)).toBe(true);
+		expect(isDisabled(tasksRead)).toBe(true);
+		expect(isChecked(tasksWrite)).toBe(true);
+		expect(isChecked(projectsRead)).toBe(true);
+		expect(isDisabled(projectsRead)).toBe(false);
+		expect(isChecked(projectsWrite)).toBe(false);
+
+		expect(
+			isChecked(within(dialog).getByRole('radio', { name: /by project type|по типу проекта/i }))
+		).toBe(true);
+		expect(
+			isChecked(within(dialog).getByRole('radio', { name: /^software$|^разработка$/i }))
+		).toBe(true);
+	});
+
+	it('pre-populates full access and specific projects in edit dialog', async () => {
+		const tokens = [
+			{
+				id: 6,
+				name: 'multi-proj',
+				scopes: ['*'],
+				projectScopeMode: 'projects' as ProjectScopeMode,
+				projectType: null,
+				projectIds: [10, 30],
+				createdAt: '2026-01-01T00:00:00.000Z'
+			}
+		];
+		const fetchMock = makeFetchMock(jsonResponse(tokens), captured, sampleProjects);
+		setupAuth(fetchMock);
+		render(ApiTokensSection);
+
+		const row = (await screen.findByText('multi-proj')).closest('li')!;
+		await fireEvent.click(within(row).getByRole('button', { name: /edit permissions|редактировать права/i }));
+
+		const dialog = await screen.findByRole('alertdialog');
+		expect(
+			isChecked(within(dialog).getByRole('checkbox', { name: /tasks.*write|задачи.*запись/i }))
+		).toBe(true);
+		expect(
+			isDisabled(within(dialog).getByRole('checkbox', { name: /tasks.*write|задачи.*запись/i }))
+		).toBe(true);
+
+		expect(
+			isChecked(within(dialog).getByRole('radio', { name: /specific projects|выбранные проекты/i }))
+		).toBe(true);
+		expect(isChecked(within(dialog).getByRole('checkbox', { name: 'Alpha' }))).toBe(true);
+		expect(isChecked(within(dialog).getByRole('checkbox', { name: 'Beta' }))).toBe(false);
+		expect(isChecked(within(dialog).getByRole('checkbox', { name: 'Gamma' }))).toBe(true);
+	});
+
+	it('validates scopes and project scope in edit dialog before allowing save', async () => {
+		const tokens = [
+			{
+				id: 7,
+				name: 'val-bot',
+				scopes: ['tasks:read'],
+				projectScopeMode: 'all' as ProjectScopeMode,
+				projectType: null,
+				projectIds: [],
+				createdAt: '2026-01-01T00:00:00.000Z'
+			}
+		];
+		const fetchMock = makeFetchMock(jsonResponse(tokens), captured, sampleProjects);
+		setupAuth(fetchMock);
+		render(ApiTokensSection);
+
+		const row = (await screen.findByText('val-bot')).closest('li')!;
+		await fireEvent.click(within(row).getByRole('button', { name: /edit permissions|редактировать права/i }));
+
+		const dialog = await screen.findByRole('alertdialog');
+		const saveBtn = within(dialog).getByRole('button', { name: /^save$|^сохранить$/i });
+		expect(isDisabled(saveBtn)).toBe(false);
+
+		await fireEvent.click(within(dialog).getByRole('checkbox', { name: /tasks.*read|задачи.*чтение/i }));
+		expect(isDisabled(saveBtn)).toBe(true);
+
+		await fireEvent.click(within(dialog).getByRole('checkbox', { name: /labels.*read|метки.*чтение/i }));
+		expect(isDisabled(saveBtn)).toBe(false);
+
+		await fireEvent.click(within(dialog).getByRole('radio', { name: /by project type|по типу проекта/i }));
+		expect(isDisabled(saveBtn)).toBe(true);
+
+		await fireEvent.click(within(dialog).getByRole('radio', { name: /^generic$|^общие$/i }));
+		expect(isDisabled(saveBtn)).toBe(false);
+
+		await fireEvent.click(within(dialog).getByRole('radio', { name: /specific projects|выбранные проекты/i }));
+		expect(isDisabled(saveBtn)).toBe(true);
+
+		await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Beta' }));
+		expect(isDisabled(saveBtn)).toBe(false);
+		expect(captured.some((r) => r.method === 'PATCH')).toBe(false);
+	});
+
+	it('submits PATCH /api/v1/api-tokens/:id and updates the displayed token row', async () => {
+		const tokens = [
+			{
+				id: 8,
+				name: 'ci-bot',
+				scopes: ['tasks:read'],
+				projectScopeMode: 'all' as ProjectScopeMode,
+				projectType: null,
+				projectIds: [],
+				createdAt: '2026-01-01T00:00:00.000Z'
+			}
+		];
+		const fetchMock = makeFetchMock(jsonResponse(tokens), captured, sampleProjects);
+		setupAuth(fetchMock);
+		render(ApiTokensSection);
+
+		const row = (await screen.findByText('ci-bot')).closest('li')!;
+		expect(within(row).getByText(/all projects|все проекты/i)).toBeTruthy();
+
+		await fireEvent.click(within(row).getByRole('button', { name: /edit permissions|редактировать права/i }));
+
+		const dialog = await screen.findByRole('alertdialog');
+		await fireEvent.click(within(dialog).getByRole('button', { name: /tasks \(read \+ write\)|задачи/i }));
+		await fireEvent.click(within(dialog).getByRole('radio', { name: /specific projects|выбранные проекты/i }));
+		await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Alpha' }));
+		await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Gamma' }));
+
+		await fireEvent.click(within(dialog).getByRole('button', { name: /^save$|^сохранить$/i }));
+
+		await waitFor(() => expect(captured.some((r) => r.method === 'PATCH')).toBe(true));
+		const patch = captured.find((r) => r.method === 'PATCH')!;
+		expect(patch.url).toMatch(/\/api\/v1\/api-tokens\/8$/);
+		expect(patch.body).toEqual({
+			scopes: ['tasks:read', 'tasks:write'],
+			projectScopeMode: 'projects',
+			projectIds: [10, 30]
+		});
+
+		await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+
+		const updatedRow = screen.getByText('ci-bot').closest('li')!;
+		expect(within(updatedRow).getByText(/tasks.*read|задачи.*чтение/i)).toBeTruthy();
+		expect(within(updatedRow).getByText(/tasks.*write|задачи.*запись/i)).toBeTruthy();
+		expect(within(updatedRow).getByText('Alpha, Gamma')).toBeTruthy();
+		expect(within(updatedRow).queryByText(/all projects|все проекты/i)).toBeNull();
 	});
 });

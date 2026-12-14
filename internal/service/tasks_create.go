@@ -73,22 +73,28 @@ func (s *TaskService) Create(ctx context.Context, in repo.CreateTask, explicitLa
 	if err := s.todayLock.Check(ctx, nil, TodayPlacement{ProjectID: in.ProjectID, DueAt: in.DueAt, Status: model.TaskStatusOpen}); err != nil {
 		return nil, err
 	}
+	var project *model.Project
 	if in.ProjectID != nil && s.projects != nil {
 		p, err := s.projects.Get(ctx, *in.ProjectID)
 		if err != nil {
 			logRepoErr(ctx, op+": get project", err, slog.Int64("project_id", *in.ProjectID))
 			return nil, err
 		}
+		project = p
 		if p.TroikiCategory != nil {
 			in.Priority = PriorityForCategory(*p.TroikiCategory)
 		}
+	}
+	baseLabels, err := s.baseLabels(ctx, in, project, explicitLabels)
+	if err != nil {
+		return nil, err
 	}
 	t, err := s.tasks.Create(ctx, in)
 	if err != nil {
 		logRepoErr(ctx, op+": create task", err)
 		return nil, err
 	}
-	finalIDs, err := s.autoLabels.Apply(ctx, in.Title, nil, &explicitLabels, removedAutoLabels)
+	finalIDs, err := s.autoLabels.Apply(ctx, in.Title, nil, &baseLabels, removedAutoLabels)
 	if err != nil {
 		// UnknownLabelError is a business-rule rejection from the user's
 		// explicit label set; everything else is unexpected.
@@ -116,6 +122,28 @@ func (s *TaskService) Create(ctx context.Context, in repo.CreateTask, explicitLa
 	log.InfoContext(ctx, "task created", slog.String("op", op), slog.Int64("task_id", t.ID))
 	s.notifyCreated(ctx, t)
 	return t, nil
+}
+
+// baseLabels returns the label names the task starts from. An explicit slice,
+// including an empty one, is used as given. Otherwise a subtask inherits its
+// parent's labels and any other task inherits its project's labels; a parent
+// without labels leaves the subtask without inherited labels.
+func (s *TaskService) baseLabels(ctx context.Context, in repo.CreateTask, project *model.Project, explicit []string) ([]string, error) {
+	if explicit != nil {
+		return explicit, nil
+	}
+	if in.ParentID != nil {
+		parent, err := s.tasks.Get(ctx, *in.ParentID)
+		if err != nil {
+			logRepoErr(ctx, "service.TaskService.Create: get parent", err, slog.Int64("parent_id", *in.ParentID))
+			return nil, err
+		}
+		return labelNames(parent.Labels), nil
+	}
+	if project != nil {
+		return labelNames(project.Labels), nil
+	}
+	return nil, nil
 }
 
 // PatchLabels applies label changes to an existing task.

@@ -498,6 +498,13 @@ export interface APITokenWithSecret extends APIToken {
 	token: string;
 }
 
+export interface UpdateAPITokenRequest {
+	scopes?: string[];
+	projectScopeMode?: ProjectScopeMode;
+	projectType?: ProjectType | null;
+	projectIds?: number[];
+}
+
 export const VALID_SCOPES = [
 	'tasks:read',
 	'tasks:write',

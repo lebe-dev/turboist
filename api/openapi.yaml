@@ -114,6 +114,39 @@ paths:
       summary: Revoke an API token
       tags:
       - account
+    patch:
+      description: Requires a session access token; API tokens are refused.
+      operationId: patchApiTokensId
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          format: int64
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandlersApiTokenUpdateReq'
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandlersApiTokenResp'
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpapiErrorEnvelope'
+          description: Error
+      security:
+      - bearerAuth: []
+      summary: Update API token permissions
+      tags:
+      - account
   /api/v1/app-settings:
     get:
       operationId: getAppSettings
@@ -5514,6 +5547,30 @@ components:
           type:
           - array
           - "null"
+      type: object
+    HandlersApiTokenUpdateReq:
+      properties:
+        projectIds:
+          items:
+            format: int64
+            type: integer
+          type:
+          - "null"
+          - array
+        projectScopeMode:
+          type:
+          - "null"
+          - string
+        projectType:
+          type:
+          - "null"
+          - string
+        scopes:
+          items:
+            type: string
+          type:
+          - "null"
+          - array
       type: object
     HandlersAppSettingsResp:
       properties:
