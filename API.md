@@ -345,6 +345,7 @@ Every failed request answers with the same envelope:
 | `idempotency_in_flight` | 409 |
 | `task_blocked` | 409 (`details.blockerIds` lists the open blockers) |
 | `today_locked` | 409 (`details.lockedUntil`, `details.projectId`; see [Today focus lock](#today-focus-lock)) |
+| `week_locked` | 409 (`details.lockedUntil`, `details.projectId`; see [Week focus lock](#week-focus-lock)) |
 | `troiki_slot_full` | 409 |
 | `totp_already_enabled` | 409 |
 | `totp_not_enabled` | 409 |
@@ -559,6 +560,19 @@ served as `todayLockUntil` in the user settings
 `{"active": bool, "lockedUntil": "…"|null, "projectIds": [...]}`: the projects that may
 still take work for today (those with open work on Today plus the always-allowed ones), so a
 client can refuse a draft before sending it. See [docs/today-lock.md](docs/today-lock.md).
+
+### Week focus lock
+
+`POST /api/v1/week/lock` (scope `settings:write`) locks the current week to projects with open
+`planState = "week"` tasks (plus `weekLockExempt` projects) until the next Monday 00:00 in the
+server timezone, and answers `{"lockedUntil": "…"}`. Locking again while a lock runs keeps it;
+there is no way to lift it early. While it runs, any write that sets `planState = "week"` on a
+task not already in `week`, or places an open task of a non-allowed project (or Inbox) onto a due
+date before `weekLockUntil`, is refused with `409 week_locked`. Backlog planning
+(`planState = "backlog"`) remains allowed. Completing an open task outside the allowed projects
+also answers `409 week_locked`. The end is served as `weekLockUntil` (read-only) alongside
+`weekLockEnabled` in user settings. `GET /api/v1/week/lock` (scope `settings:read`) answers
+`{"active": bool, "lockedUntil": "…"|null, "projectIds": [...]}`.
 
 ### Harpoon
 

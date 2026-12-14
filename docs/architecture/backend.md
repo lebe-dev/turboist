@@ -47,7 +47,7 @@ The server runs migrations on every start. The schema is created on first boot: 
 | Sections | `/api/v1/sections/*` | Bearer | CRUD, section tasks, reorder |
 | Templates | `/api/v1/task-templates/*` | Bearer | Template CRUD and instantiation |
 | Troiki | `/api/v1/troiki`, `/api/v1/troiki/{start,reset}` | Bearer | Daily plan board |
-| Settings | `/api/v1/settings`, `/api/v1/state`, `/api/v1/harpoon/*`, `/api/v1/today/lock`, `/api/v1/app-settings/*` | Bearer | User preferences, client UI state, jump pair, Today lock, installation rules |
+| Settings | `/api/v1/settings`, `/api/v1/state`, `/api/v1/harpoon/*`, `/api/v1/today/lock`, `/api/v1/week/lock`, `/api/v1/app-settings/*` | Bearer | User preferences, client UI state, jump pair, Today/Week locks, installation rules |
 | Calendars | `/api/v1/calendars/*` | Bearer or JWT | Connected calendar accounts, events, Google OAuth flow |
 | Sync | `GET /api/v1/sync/{changes,snapshot}` | Bearer | Delta feed and full seed for clients holding a replica |
 
@@ -200,15 +200,19 @@ lets the last task of a project be completed; the project closes afterwards, exa
 closes to new work. A task with no project is refused, and a task that is already closed is
 not asked about at all, so a repeated completion stays idempotent.
 
+## Week focus lock
+
+`service.WeekLockService` owns the weekly lock (`POST /api/v1/week/lock`, `GET /api/v1/week/lock`). It writes `weekLockUntil` (next Monday 00:00 in `cfg.Location`) via `UserRepo.LockWeekUntil`, and `settingsPatchReq` ignores `weekLockUntil` while accepting `weekLockEnabled`. While active, `Check(before, after)` rejects adding tasks to `planState = "week"` and rejects scheduling open tasks of non-allowed projects (or Inbox) before `weekLockUntil`. Allowed projects come from `TaskRepo.WeekProjectIDs` (open tasks with `plan_state = 'week'`) plus projects with `projects.week_lock_exempt = 1` (migration `059_projects_week_lock_exempt.sql`). `CheckCompletion(t)` rejects completing open tasks outside the allowed projects. Every task write and completion path evaluates both `TodayLockService` and `WeekLockService` independently; a refusal returns `service.WeekLockedError` -> `409 week_locked`.
+
 ## Settings
 
 There are three persisted documents involved in settings, and they are not interchangeable:
 
-- `users.settings` (`model.UserSettings`, migration `011_user_settings.sql`) is per-user preference: locale, public view, Today banner text and its optional day-part gate, calendar and troiki toggles, harpoon, excluded/bug label lists, pin caps, the Today lock end (`todayLockUntil`), and so on. It is read and written through `GET`/`PATCH /api/v1/settings`; `settingsPatchReq` deliberately does not name `todayLockUntil`, so only `POST /api/v1/today/lock` can write it. A write to `users` logs a `user_settings` sync entity, and a change to the `state` column logs `user_state` too.
+- `users.settings` (`model.UserSettings`, migration `011_user_settings.sql`) is per-user preference: locale, public view, Today banner text and its optional day-part gate, calendar and troiki toggles, harpoon, excluded/bug label lists, pin caps, the Today and Week lock ends (`todayLockUntil`, `weekLockUntil`), `weekLockEnabled`, and so on. It is read and written through `GET`/`PATCH /api/v1/settings`; `settingsPatchReq` deliberately does not name `todayLockUntil` or `weekLockUntil`, so only `POST /api/v1/today/lock` and `POST /api/v1/week/lock` can write them. A write to `users` logs a `user_settings` sync entity, and a change to the `state` column logs `user_state` too.
 - `users.state` (`GET`/`PATCH /api/v1/state`) is an opaque JSON blob for client UI state such as the active context. `PATCH` merges keys instead of replacing the document, and the current task page reconciles it without clobbering an unacknowledged local write.
 - `app_settings` (single row `id=1`, `model.AppSettings`, migration `017_app_settings.sql`) is server-wide: the auto-label and project-suggestion masks, the Inbox-processing prompt and pause flag, and the link-title rules. It is written only through `PUT /api/v1/app-settings/*` (partial updates) and carries `sync_epoch` beside the JSON blob.
 
-`GET /api/v1/config` returns both documents as `settings` and `appSettings`; `configStore.refresh()` deliberately skips them and applies only the server-owned `todayLockUntil` slice, because both are edited optimistically and an in-flight refresh would otherwise revert a pending PATCH. Pin caps are re-read by `PinService` on every pin; lowering a cap never unpins anything, it only blocks further pins.
+`GET /api/v1/config` returns both documents as `settings` and `appSettings`; `configStore.refresh()` deliberately skips them and applies only the server-owned `todayLockUntil` and `weekLockUntil` slices, because both are edited optimistically and an in-flight refresh would otherwise revert a pending PATCH. Pin caps are re-read by `PinService` on every pin; lowering a cap never unpins anything, it only blocks further pins.
 
 ## Label descriptions
 
