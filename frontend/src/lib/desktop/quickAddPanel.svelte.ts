@@ -12,7 +12,7 @@ import {
 	planPaste,
 	type ClipboardPayload
 } from './quickAddPanel';
-import { createLinkPreviewScheduler, requestedPreviewUrl } from './linkPreview';
+import { createLinkPreviewScheduler, requestedPreviewUrl } from '$lib/utils/linkPreview';
 import { setQuickAddDraftPending } from './quickAddDraftMarker';
 import type { SharedDraftRecord } from './shareInbox';
 

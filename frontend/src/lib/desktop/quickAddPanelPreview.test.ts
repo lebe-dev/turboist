@@ -12,7 +12,7 @@ import {
 	createQuickAddDraft,
 	type QuickAddDraft
 } from '$lib/utils/quickAddDraft';
-import { PREVIEW_DEBOUNCE_MS } from './linkPreview';
+import { PREVIEW_DEBOUNCE_MS } from '$lib/utils/linkPreview';
 import { submitPanelDraft } from './quickAddPanel';
 import { createQuickAddPanel, type PanelSaveResult } from './quickAddPanel.svelte';
 import type { ClipboardPayload } from './quickAddPanel';

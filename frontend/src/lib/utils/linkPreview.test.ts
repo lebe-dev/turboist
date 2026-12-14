@@ -18,12 +18,18 @@ function response(url: string, title = `Page ${url}`): LinkPreviewResponse {
 	return { url, title, description: `Summary ${url}`, fallback: false };
 }
 
-function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+function deferred<T>(): {
+	promise: Promise<T>;
+	resolve: (value: T) => void;
+	reject: (reason?: unknown) => void;
+} {
 	let resolve!: (value: T) => void;
-	const promise = new Promise<T>((done) => {
+	let reject!: (reason?: unknown) => void;
+	const promise = new Promise<T>((done, fail) => {
 		resolve = done;
+		reject = fail;
 	});
-	return { promise, resolve };
+	return { promise, resolve, reject };
 }
 
 describe('isPreviewEligibleUrl', () => {
@@ -78,6 +84,7 @@ describe('requestedPreviewUrl', () => {
 interface Harness {
 	state: { url: string | null };
 	applied: QuickAddMetadata[];
+	loadingEvents: boolean[];
 	request: ReturnType<typeof vi.fn>;
 	scheduler: ReturnType<typeof createLinkPreviewScheduler>;
 }
@@ -88,6 +95,7 @@ function harness(
 ): Harness {
 	const state = { url };
 	const applied: QuickAddMetadata[] = [];
+	const loadingEvents: boolean[] = [];
 	const request = vi.fn(
 		options.resolve ?? (async (requested: string) => response(requested, `Page ${requested}`))
 	);
@@ -95,9 +103,10 @@ function harness(
 		getRequestUrl: () => state.url,
 		apply: (metadata) => applied.push(metadata),
 		request,
-		enabled: options.enabled ?? (() => true)
+		enabled: options.enabled ?? (() => true),
+		onLoadingChange: (loading) => loadingEvents.push(loading)
 	});
-	return { state, applied, request, scheduler };
+	return { state, applied, loadingEvents, request, scheduler };
 }
 
 async function flush(): Promise<void> {
@@ -229,6 +238,167 @@ describe('createLinkPreviewScheduler', () => {
 		scheduler.sync();
 		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS * 2);
 		expect(request).toHaveBeenCalledTimes(1);
+	});
+
+	it('is not loading during debounce, enters loading when request starts, and clears on response', async () => {
+		vi.useFakeTimers();
+		const pending = deferred<LinkPreviewResponse>();
+		const { loadingEvents, scheduler } = harness(LINK, { resolve: () => pending.promise });
+
+		scheduler.sync();
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS - 1);
+		expect(scheduler.isLoading()).toBe(false);
+		expect(loadingEvents).toEqual([]);
+
+		await vi.advanceTimersByTimeAsync(1);
+		expect(scheduler.isLoading()).toBe(true);
+		expect(loadingEvents).toEqual([true]);
+
+		// Repeated syncs while in flight do not emit duplicate loading events.
+		scheduler.sync();
+		expect(loadingEvents).toEqual([true]);
+
+		pending.resolve(response(LINK));
+		await flush();
+		expect(scheduler.isLoading()).toBe(false);
+		expect(loadingEvents).toEqual([true, false]);
+	});
+
+	it('clears loading when the request fails', async () => {
+		vi.useFakeTimers();
+		const pending = deferred<LinkPreviewResponse>();
+		const { loadingEvents, scheduler } = harness(LINK, { resolve: () => pending.promise });
+
+		scheduler.sync();
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		expect(scheduler.isLoading()).toBe(true);
+
+		pending.reject(new ApiError('link_preview_timeout', 'timed out', 504));
+		await flush();
+		expect(scheduler.isLoading()).toBe(false);
+		expect(loadingEvents).toEqual([true, false]);
+	});
+
+	it('clears loading when input changes to non-URL text or another URL', async () => {
+		vi.useFakeTimers();
+		const first = deferred<LinkPreviewResponse>();
+		const { state, loadingEvents, scheduler } = harness(LINK, { resolve: () => first.promise });
+
+		scheduler.sync();
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		expect(scheduler.isLoading()).toBe(true);
+
+		state.url = null;
+		scheduler.sync();
+		expect(scheduler.isLoading()).toBe(false);
+		expect(loadingEvents).toEqual([true, false]);
+
+		// Redundant sync with null does not emit another false.
+		scheduler.sync();
+		expect(loadingEvents).toEqual([true, false]);
+
+		// Changing to another URL stays not-loading during debounce.
+		state.url = OTHER;
+		scheduler.sync();
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS - 1);
+		expect(scheduler.isLoading()).toBe(false);
+		expect(loadingEvents).toEqual([true, false]);
+	});
+
+	it('clears loading on cancel and does not emit when already idle', async () => {
+		vi.useFakeTimers();
+		const pending = deferred<LinkPreviewResponse>();
+		const { loadingEvents, scheduler } = harness(LINK, { resolve: () => pending.promise });
+
+		scheduler.cancel();
+		expect(loadingEvents).toEqual([]);
+
+		scheduler.sync();
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		expect(scheduler.isLoading()).toBe(true);
+
+		scheduler.cancel();
+		expect(scheduler.isLoading()).toBe(false);
+		expect(loadingEvents).toEqual([true, false]);
+
+		pending.resolve(response(LINK));
+		await flush();
+		expect(scheduler.isLoading()).toBe(false);
+		expect(loadingEvents).toEqual([true, false]);
+	});
+
+	it('does not let a stale request clear loading of a newer in-flight request', async () => {
+		vi.useFakeTimers();
+		const first = deferred<LinkPreviewResponse>();
+		const second = deferred<LinkPreviewResponse>();
+		let calls = 0;
+		const { state, applied, loadingEvents, scheduler } = harness(LINK, {
+			resolve: () => {
+				calls += 1;
+				return calls === 1 ? first.promise : second.promise;
+			}
+		});
+
+		scheduler.sync();
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		expect(scheduler.isLoading()).toBe(true);
+
+		state.url = OTHER;
+		scheduler.sync();
+		expect(scheduler.isLoading()).toBe(false);
+
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		expect(scheduler.isLoading()).toBe(true);
+		expect(loadingEvents).toEqual([true, false, true]);
+
+		// Stale first request resolves while second is still in flight.
+		first.resolve(response(LINK));
+		await flush();
+		expect(scheduler.isLoading()).toBe(true);
+		expect(loadingEvents).toEqual([true, false, true]);
+		expect(applied).toEqual([]);
+
+		// Second request resolves and clears loading.
+		second.resolve(response(OTHER));
+		await flush();
+		expect(scheduler.isLoading()).toBe(false);
+		expect(loadingEvents).toEqual([true, false, true, false]);
+		expect(applied).toEqual([{ title: `Page ${OTHER}`, description: `Summary ${OTHER}` }]);
+	});
+
+	it('does not let a stale same-URL request after cancel clear loading of a reissued request', async () => {
+		vi.useFakeTimers();
+		const first = deferred<LinkPreviewResponse>();
+		const second = deferred<LinkPreviewResponse>();
+		let calls = 0;
+		const { loadingEvents, scheduler } = harness(LINK, {
+			resolve: () => {
+				calls += 1;
+				return calls === 1 ? first.promise : second.promise;
+			}
+		});
+
+		scheduler.sync();
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		expect(scheduler.isLoading()).toBe(true);
+
+		scheduler.cancel();
+		expect(scheduler.isLoading()).toBe(false);
+
+		scheduler.sync();
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		expect(scheduler.isLoading()).toBe(true);
+
+		// First request fails after the second same-URL request is already in flight.
+		first.reject(new ApiError('link_preview_timeout', 'timed out', 504));
+		await flush();
+		expect(scheduler.isLoading()).toBe(true);
+		expect(loadingEvents).toEqual([true, false, true]);
+
+		second.resolve(response(LINK));
+		await flush();
+		expect(scheduler.isLoading()).toBe(false);
+		expect(loadingEvents).toEqual([true, false, true, false]);
 	});
 });
 

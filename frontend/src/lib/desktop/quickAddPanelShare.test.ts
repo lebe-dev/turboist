@@ -7,7 +7,7 @@ import type { LinkPreviewResponse } from '$lib/api/types';
 import { createOfflineBridge, statusStore } from '$lib/offline';
 import { openOfflineDB, type OfflineContext } from '$lib/offline/db';
 import { createQuickAddDraft, type QuickAddDraft } from '$lib/utils/quickAddDraft';
-import { PREVIEW_DEBOUNCE_MS } from './linkPreview';
+import { PREVIEW_DEBOUNCE_MS } from '$lib/utils/linkPreview';
 import { submitPanelDraft } from './quickAddPanel';
 import { createQuickAddPanel, type PanelSaveResult } from './quickAddPanel.svelte';
 import type { SharedDraftRecord } from './shareInbox';
