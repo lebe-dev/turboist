@@ -756,6 +756,7 @@
 		"recurringLabel": "Recurring task",
 		"noLabels": "no labels",
 		"noLabelsTooltip": "Labels show where you are heading and help agents understand what a task is about",
+		"removeLabel": "Remove tag {name}",
 		"unplannedLabel": "Added outside of planning",
 		"weekPlannedLabel": "Planned for this week",
 		"actions": {

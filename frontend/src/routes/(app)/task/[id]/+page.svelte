@@ -1067,13 +1067,17 @@ async function save(): Promise<void> {
 									type="button"
 									onclick={() =>
 										toggleLabel(label.id, label.name, autoLabelNames.has(label.name))}
-									class="group/chip inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium text-foreground transition-opacity hover:opacity-80"
+									aria-label={$t('task.removeLabel', { values: { name: label.name } })}
+									title={$t('task.removeLabel', { values: { name: label.name } })}
+									class="group/chip inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium text-foreground transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 									style={label.color
 										? `background-color: color-mix(in srgb, ${label.color} 32%, transparent);`
 										: 'background-color: var(--accent);'}
 								>
 									{label.name}
-									<XIcon class="size-3 opacity-60 transition-opacity group-hover/chip:opacity-100" />
+									<XIcon
+										class="size-3 opacity-0 transition-opacity group-hover/chip:opacity-60 group-focus/chip:opacity-60 group-focus-visible/chip:opacity-60"
+									/>
 								</button>
 							{/each}
 						</div>
