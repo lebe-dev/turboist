@@ -15,11 +15,35 @@ var defaultTemplates = map[string]string{
 	"en": "Article “{title}”",
 }
 
+// videoTemplates are the built-in title templates for video hosts per UI language.
+var videoTemplates = map[string]string{
+	"ru": "Видео «{title}»",
+	"en": "Video “{title}”",
+}
+
+type builtinRule struct {
+	domain    string
+	template  string
+	localized map[string]string
+}
+
+func (r builtinRule) resolve(locale string) string {
+	if r.template != "" {
+		return r.template
+	}
+	if t, ok := r.localized[strings.ToLower(locale)]; ok {
+		return t
+	}
+	return r.localized["en"]
+}
+
 // builtinRules are domain templates every installation starts with. They sit
 // between the user's own rules and the default template: a user rule for the
 // same domain wins, but a custom default template does not override them.
-var builtinRules = []model.LinkTitleRule{
-	{Domain: "github.com", Template: TitlePlaceholder},
+var builtinRules = []builtinRule{
+	{domain: "github.com", template: TitlePlaceholder},
+	{domain: "youtube.com", localized: videoTemplates},
+	{domain: "youtu.be", localized: videoTemplates},
 }
 
 // DefaultTemplate is the built-in template for a language, English when the
@@ -49,8 +73,8 @@ func ResolveTemplate(s model.LinkTitlesSettings, u *url.URL, locale string) stri
 		return best
 	}
 	for _, r := range builtinRules {
-		if host == r.Domain || strings.HasSuffix(host, "."+r.Domain) {
-			return r.Template
+		if host == r.domain || strings.HasSuffix(host, "."+r.domain) {
+			return r.resolve(locale)
 		}
 	}
 	if strings.TrimSpace(s.Template) != "" {

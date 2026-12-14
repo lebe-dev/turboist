@@ -164,6 +164,30 @@ func TestResolveTemplate_GitHubIsBuiltIn(t *testing.T) {
 	}
 }
 
+func TestResolveTemplate_YouTubeIsBuiltIn(t *testing.T) {
+	parse := func(raw string) *url.URL { u, _ := url.Parse(raw); return u }
+	custom := model.LinkTitlesSettings{Template: "Read: {title}"}
+	for _, raw := range []string{
+		"https://youtu.be/yZS9o1nhwBw?si=123",
+		"https://www.youtube.com/watch?v=yZS9o1nhwBw",
+		"https://m.youtube.com/shorts/yZS9o1nhwBw",
+	} {
+		if got := ResolveTemplate(custom, parse(raw), "ru"); got != "Видео «{title}»" {
+			t.Errorf("%s (ru): got %q, want Видео", raw, got)
+		}
+		if got := ResolveTemplate(custom, parse(raw), "en"); got != "Video “{title}”" {
+			t.Errorf("%s (en): got %q, want Video", raw, got)
+		}
+	}
+	if got := ResolveTemplate(custom, parse("https://notyoutube.com/"), "ru"); got != "Read: {title}" {
+		t.Errorf("suffix must match on a label boundary: %q", got)
+	}
+	own := model.LinkTitlesSettings{Rules: []model.LinkTitleRule{{Domain: "youtube.com", Template: "Посмотреть «{title}»"}}}
+	if got := ResolveTemplate(own, parse("https://www.youtube.com/watch?v=1"), "ru"); got != "Посмотреть «{title}»" {
+		t.Errorf("a user rule must beat the built-in one: %q", got)
+	}
+}
+
 func TestFallbackTitle(t *testing.T) {
 	u, _ := url.Parse("https://www.example.com/blog/%D0%BF%D0%BE%D1%81%D1%82/")
 	if got := FallbackTitle(u); got != "example.com/blog/пост" {
