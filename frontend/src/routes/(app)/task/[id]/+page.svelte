@@ -479,12 +479,17 @@
 			if (!isValid()) return;
 			hydrate(t);
 			subtasks.setFromServer(t.subtasks?.items ?? []);
+			const owningProject =
+				t.projectId === null ? null : projectsStore.items.find((p) => p.id === t.projectId);
 			// Opening a task is what the quick switcher's "recent" row remembers.
+			// The project rides along so the row names it without a search answer.
 			recentItemsStore.visit({
 				kind: 'task',
 				id: t.id,
 				title: t.title,
-				labels: t.labels.map((l) => l.name)
+				labels: t.labels.map((l) => l.name),
+				projectId: t.projectId,
+				...(owningProject ? { projectTitle: owningProject.title } : {})
 			});
 		},
 		{
