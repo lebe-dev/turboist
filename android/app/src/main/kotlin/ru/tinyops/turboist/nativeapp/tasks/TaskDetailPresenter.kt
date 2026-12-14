@@ -475,6 +475,22 @@ class TaskDetailPresenter(
     }
 
     /**
+     * Takes one tag off a task shown on this screen, a subtask as a rule.
+     *
+     * The edit carries the labels that stay, so the rest of the task's tags are
+     * untouched; an automatic label removed this way is recorded by the sync
+     * layer, as it is for any other edit of the field.
+     */
+    fun removeLabel(
+        task: Task,
+        label: Label,
+    ) {
+        val edit = labelRemovalEdit(task, label)
+        if (edit == TaskEdit()) return
+        scope.launch { report { actions.edit(task.localId, edit) } }
+    }
+
+    /**
      * Puts a label on the task by name, making the label first when no label
      * carries that name yet.
      *

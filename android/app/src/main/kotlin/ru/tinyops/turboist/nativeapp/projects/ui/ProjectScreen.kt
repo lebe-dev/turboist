@@ -55,6 +55,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import ru.tinyops.turboist.core.model.Label
 import ru.tinyops.turboist.core.model.ProjectStatus
 import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.core.model.TaskStatus
@@ -107,6 +108,11 @@ data class ProjectBoardCallbacks(
     val onNestUnder: (draggedLocalId: Long, targetLocalId: Long) -> Unit = { _, _ -> },
     /** A subtask was dropped onto the detach zone: it moves to the top of its column. */
     val onDetach: (taskLocalId: Long) -> Unit = {},
+    /**
+     * Takes one tag off a task on the board, which is what a tapped tag offers.
+     * `null` leaves the tags static.
+     */
+    val onRemoveLabel: ((Task, Label) -> Unit)? = null,
 )
 
 /**
@@ -277,6 +283,7 @@ fun ProjectScreen(
                     onUndoDependency = presenter::undoDependency,
                     onNestUnder = presenter::nestUnder,
                     onDetach = presenter::detach,
+                    onRemoveLabel = presenter::removeLabel,
                 )
             },
         modifier = modifier,
@@ -614,6 +621,7 @@ private fun BoardTaskRow(
             // the row's own handler stays, empty, so a long hold is never read as a
             // tap. A finished row cannot be picked up, so its long press asks directly.
             onStartSelection = { if (!draggable) onMoveTask(row.task) },
+            onRemoveLabel = callbacks.onRemoveLabel,
         )
         SubtaskDragMarks(row, drag, dependencies)
     }

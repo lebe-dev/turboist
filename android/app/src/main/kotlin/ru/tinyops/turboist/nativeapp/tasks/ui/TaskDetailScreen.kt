@@ -191,6 +191,11 @@ data class TaskDetailCallbacks(
     val taskJson: () -> String? = { null },
     /** Makes a label from a name typed into the picker, and puts it on the task. */
     val onCreateLabel: (String) -> Unit = {},
+    /**
+     * Takes one tag off a task shown on this page, a subtask as a rule. `null`
+     * leaves the subtask tags static.
+     */
+    val onRemoveLabel: ((Task, Label) -> Unit)? = null,
 )
 
 /** The field a sheet is currently open for, or nothing when none is. */
@@ -470,6 +475,7 @@ private fun TaskDetailBody(
                     onToggleComplete = callbacks.onToggleSubtask,
                     onOpen = { callbacks.onOpenTask(it.localId) },
                     onAdd = callbacks.onAddSubtask,
+                    onRemoveLabel = callbacks.onRemoveLabel,
                     dependencies = dependencies,
                     drag = subtaskDrag,
                 )
@@ -1497,6 +1503,7 @@ private fun detailCallbacks(
             onUndoDetach = presenter::undoDetach,
             taskJson = presenter::taskJson,
             onCreateLabel = presenter::createLabel,
+            onRemoveLabel = presenter::removeLabel,
         )
     }
 

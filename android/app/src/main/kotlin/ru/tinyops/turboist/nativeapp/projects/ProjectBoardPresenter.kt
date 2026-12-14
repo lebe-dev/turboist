@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import ru.tinyops.turboist.core.model.Label
 import ru.tinyops.turboist.core.model.Project
 import ru.tinyops.turboist.core.model.ProjectStatus
 import ru.tinyops.turboist.core.model.ProjectType
@@ -26,9 +27,11 @@ import ru.tinyops.turboist.core.model.view.nestDropRefusal
 import ru.tinyops.turboist.core.sync.write.ProjectEdit
 import ru.tinyops.turboist.core.sync.write.ProjectStatusAction
 import ru.tinyops.turboist.core.sync.write.TaskDestination
+import ru.tinyops.turboist.core.sync.write.TaskEdit
 import ru.tinyops.turboist.nativeapp.sync.SyncScheduler
 import ru.tinyops.turboist.nativeapp.tasks.DependencyAdded
 import ru.tinyops.turboist.nativeapp.tasks.TaskListActions
+import ru.tinyops.turboist.nativeapp.tasks.labelRemovalEdit
 
 /** Everything the project board renders. */
 data class ProjectBoardUiState(
@@ -188,6 +191,16 @@ class ProjectBoardPresenter(
 
     /** Commits a task to the current week, taking the open work under it along. */
     fun planForWeek(task: Task) = queue { taskActions.planForWeek(task.localId) }
+
+    /** Takes one tag off a task on the board, leaving its other tags on it. */
+    fun removeLabel(
+        task: Task,
+        label: Label,
+    ) {
+        val edit = labelRemovalEdit(task, label)
+        if (edit == TaskEdit()) return
+        queue { taskActions.edit(task.localId, edit) }
+    }
 
     /** Writes down a task in one column, or in the project itself when [sectionLocalId] is null. */
     fun addTask(
