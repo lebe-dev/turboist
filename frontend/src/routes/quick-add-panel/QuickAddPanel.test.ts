@@ -1,18 +1,21 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '$lib/api/client';
-import type { Project } from '$lib/api/types';
+import type { LinkPreviewResponse, Project } from '$lib/api/types';
 import { recentItemsStore, recentItemsWorkspaceKey } from '$lib/stores/recentItems.svelte';
+import { PREVIEW_DEBOUNCE_MS } from '$lib/utils/linkPreview';
 import Panel from './+page.svelte';
 
 const native = vi.hoisted(() => ({
 	connect: vi.fn(),
 	listenOpen: vi.fn(),
 	hidePanel: vi.fn(),
-	readClipboard: vi.fn()
+	readClipboard: vi.fn(),
+	loadPublicConfig: vi.fn<() => Promise<unknown>>(async () => null)
 }));
 vi.mock('$lib/desktop/panelConnection', () => ({ connectPanel: native.connect }));
-vi.mock('$lib/api/publicConfig', () => ({ loadPublicConfig: async () => null }));
+vi.mock('$lib/api/publicConfig', () => ({ loadPublicConfig: native.loadPublicConfig }));
 vi.mock('$lib/native/serverUrl', () => ({
 	loadServerUrl: async () => 'https://workspace.example',
 	normalizeServerUrl: (url: string) => url
@@ -66,9 +69,11 @@ async function openPicker(): Promise<HTMLElement> {
 }
 
 afterEach(() => {
+	vi.useRealTimers();
 	recentItemsStore.clear();
 	recentItemsStore.useStorageKey('turboist:recentItems');
 	vi.clearAllMocks();
+	native.loadPublicConfig.mockResolvedValue(null);
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
@@ -221,4 +226,195 @@ it('grows the fields when a paste replaces the draft', async () => {
 
 	await vi.waitFor(() => expect(title.value).toBe(headline));
 	await vi.waitFor(() => expect(title.style.height).toBe(`${headline.length * 2}px`));
+});
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((done) => {
+		resolve = done;
+	});
+	return { promise, resolve };
+}
+
+async function setupPreviewPanel(options: {
+	linkTitlesEnabled: boolean;
+	previewCapable?: boolean;
+	onPreview?: () => Promise<Response>;
+}) {
+	native.loadPublicConfig.mockResolvedValue(
+		options.previewCapable === false ? null : { capabilities: { linkPreview: true } }
+	);
+	let configLoaded!: () => void;
+	const configReady = new Promise<void>((resolve) => {
+		configLoaded = resolve;
+	});
+	const previewCalls: string[] = [];
+	const createdTasks: { title: string; description?: string }[] = [];
+	const requests = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+		const { pathname } = new URL(String(input));
+		if (pathname === '/api/v1/config') {
+			queueMicrotask(configLoaded);
+			return Response.json({
+				projects: [],
+				labels: [],
+				settings: { locale: 'en' },
+				appSettings: { linkTitles: { enabled: options.linkTitlesEnabled } }
+			});
+		}
+		if (pathname === '/api/v1/link-preview') {
+			const body = JSON.parse(String(init?.body ?? '{}')) as { url: string };
+			previewCalls.push(body.url);
+			if (options.onPreview) return options.onPreview();
+			const reply: LinkPreviewResponse = {
+				url: body.url,
+				title: 'Fetched article',
+				description: 'Article summary',
+				fallback: false
+			};
+			return Response.json(reply);
+		}
+		if (pathname === '/api/v1/inbox/tasks' && init?.method === 'POST') {
+			const body = JSON.parse(String(init.body ?? '{}')) as {
+				title: string;
+				description?: string;
+			};
+			createdTasks.push(body);
+			return Response.json(task(42, null, 1));
+		}
+		return Response.json({ today: page([]), overdue: page([]), completedToday: page([]) });
+	});
+	const client = new ApiClient({
+		baseUrl: instance,
+		fetchImpl: requests,
+		getAccessToken: () => null,
+		setAccessToken: () => {},
+		onRefreshFailure: () => {}
+	});
+	native.connect.mockResolvedValue({ client, baseUrl: instance, userId: 7 });
+	render(Panel);
+
+	const title = screen.getByTestId('quick-add-panel-title') as HTMLTextAreaElement;
+	await vi.waitFor(() => expect(title).toHaveFocus());
+	await configReady;
+	await tick();
+	return { title, previewCalls, createdTasks };
+}
+
+it('skips link preview when workspace linkTitles setting is disabled', async () => {
+	const { title, previewCalls } = await setupPreviewPanel({
+		linkTitlesEnabled: false,
+		previewCapable: true
+	});
+	vi.useFakeTimers();
+
+	await fireEvent.input(title, { target: { value: 'https://example.com/article' } });
+	await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS * 2);
+	await tick();
+
+	expect(previewCalls).toEqual([]);
+	expect(screen.queryByTestId('quick-add-panel-preview-loading')).not.toBeInTheDocument();
+	expect(title.value).toBe('https://example.com/article');
+});
+
+it('shows a loading indicator while preview is in flight and clears it on settlement', async () => {
+	const link = 'https://example.com/article';
+	const pending = deferred<Response>();
+	const { title, previewCalls } = await setupPreviewPanel({
+		linkTitlesEnabled: true,
+		onPreview: () => pending.promise
+	});
+	vi.useFakeTimers();
+
+	await fireEvent.input(title, { target: { value: link } });
+	await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS - 1);
+	await tick();
+	expect(screen.queryByTestId('quick-add-panel-preview-loading')).not.toBeInTheDocument();
+
+	await vi.advanceTimersByTimeAsync(1);
+	await tick();
+	expect(previewCalls).toEqual([link]);
+	expect(screen.getByTestId('quick-add-panel-preview-loading')).toHaveTextContent(
+		'Fetching link info...'
+	);
+
+	pending.resolve(
+		Response.json({
+			url: link,
+			title: 'Fetched article',
+			description: 'Article summary',
+			fallback: false
+		})
+	);
+	await vi.advanceTimersByTimeAsync(0);
+	await tick();
+
+	expect(screen.queryByTestId('quick-add-panel-preview-loading')).not.toBeInTheDocument();
+	expect(title.value).toBe('Fetched article');
+});
+
+it('clears the loading indicator and discards late preview replies when hidden', async () => {
+	const link = 'https://example.com/article';
+	const pending = deferred<Response>();
+	const { title } = await setupPreviewPanel({
+		linkTitlesEnabled: true,
+		onPreview: () => pending.promise
+	});
+	vi.useFakeTimers();
+
+	await fireEvent.input(title, { target: { value: link } });
+	await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+	await tick();
+	expect(screen.getByTestId('quick-add-panel-preview-loading')).toBeInTheDocument();
+
+	await fireEvent.keyDown(window, { key: 'Escape' });
+	await tick();
+	expect(native.hidePanel).toHaveBeenCalledOnce();
+	expect(screen.queryByTestId('quick-add-panel-preview-loading')).not.toBeInTheDocument();
+
+	pending.resolve(
+		Response.json({
+			url: link,
+			title: 'Late title',
+			description: 'Late description',
+			fallback: false
+		})
+	);
+	await vi.advanceTimersByTimeAsync(0);
+	await tick();
+	expect(title.value).toBe(link);
+});
+
+it('submits immediately while preview is in flight and hides the loading indicator', async () => {
+	const link = 'https://example.com/article';
+	const pending = deferred<Response>();
+	const { title, createdTasks } = await setupPreviewPanel({
+		linkTitlesEnabled: true,
+		onPreview: () => pending.promise
+	});
+	vi.useFakeTimers();
+
+	await fireEvent.input(title, { target: { value: link } });
+	await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+	await tick();
+	expect(screen.getByTestId('quick-add-panel-preview-loading')).toBeInTheDocument();
+
+	await fireEvent.click(screen.getByTestId('quick-add-panel-submit'));
+	await vi.advanceTimersByTimeAsync(0);
+	await tick();
+
+	expect(screen.queryByTestId('quick-add-panel-preview-loading')).not.toBeInTheDocument();
+	expect(createdTasks).toEqual([expect.objectContaining({ title: link })]);
+	expect(native.hidePanel).toHaveBeenCalledOnce();
+
+	pending.resolve(
+		Response.json({
+			url: link,
+			title: 'Late title',
+			description: 'Late description',
+			fallback: false
+		})
+	);
+	await vi.advanceTimersByTimeAsync(0);
+	await tick();
+	expect(title.value).toBe('');
 });
