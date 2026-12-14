@@ -10,12 +10,14 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.ProjectType
 import ru.tinyops.turboist.nativeapp.labelsuggest.FakeProjectSuggestions
 import ru.tinyops.turboist.nativeapp.labelsuggest.ProjectSuggestions
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -168,7 +170,28 @@ class QuickAddBugProjectsTest {
         }
 
     @Test
-    fun `opening for a bug files it into the Turboist project`() =
+    fun `opening for a bug selects the Android Turboist project`() =
+        runTest {
+            workspace.value =
+                workspace.value.copy(
+                    projects =
+                        workspace.value.projects +
+                            project(5, "Turboist", type = ProjectType.SOFTWARE) +
+                            project(6, "Turboist - Android", type = ProjectType.SOFTWARE),
+                )
+            val presenter = presenter()
+
+            presenter.open(QuickAddRequest(bug = true))
+            runCurrent()
+
+            assertEquals(6L, presenter.state.value.draft.projectLocalId)
+            assertEquals("Turboist - Android", presenter.state.value.projectTitle)
+            assertEquals(listOf("bug"), presenter.state.value.draft.labelNames)
+            assertEquals(Priority.HIGH, presenter.state.value.draft.priority)
+        }
+
+    @Test
+    fun `opening for a bug does not fall back to the general Turboist project`() =
         runTest {
             workspace.value =
                 workspace.value.copy(
@@ -181,7 +204,40 @@ class QuickAddBugProjectsTest {
             presenter.open(QuickAddRequest(bug = true))
             runCurrent()
 
-            assertEquals(5L, presenter.state.value.draft.projectLocalId)
-            assertEquals("Turboist", presenter.state.value.projectTitle)
+            assertNull(presenter.state.value.draft.projectLocalId)
+            assertNull(presenter.state.value.projectTitle)
+            assertTrue(presenter.state.value.draft.isInbox)
+        }
+
+    @Test
+    fun `opening for a bug keeps an explicit destination`() =
+        runTest {
+            workspace.value =
+                workspace.value.copy(
+                    projects =
+                        workspace.value.projects +
+                            project(6, "Turboist - Android", type = ProjectType.SOFTWARE),
+                )
+            val presenter = presenter()
+
+            presenter.open(QuickAddRequest(bug = true, projectLocalId = 2))
+            runCurrent()
+
+            assertEquals(2L, presenter.state.value.draft.projectLocalId)
+            assertEquals("Garden", presenter.state.value.projectTitle)
+        }
+
+    @Test
+    fun `opening for a bug keeps the bug defaults`() =
+        runTest {
+            val presenter = presenter()
+
+            presenter.open(QuickAddRequest(bug = true))
+            runCurrent()
+
+            assertTrue(presenter.state.value.bugActive)
+            assertEquals(listOf("bug"), presenter.state.value.draft.labelNames)
+            assertEquals(Priority.HIGH, presenter.state.value.draft.priority)
+            assertNull(presenter.state.value.draft.projectLocalId)
         }
 }
