@@ -54,7 +54,9 @@ object Markdown {
      *
      * Both spellings count — a Markdown link and an address pasted as it is —
      * wherever they sit in the text. A Markdown link keeps its own text as the
-     * label a button shows, a bare address is labelled with its host.
+     * label a button shows, a bare address is labelled with its host. A label
+     * shared by different destinations gains the part of the address that tells
+     * them apart, while a label that is already unique stays as short as it is.
      */
     fun webLinks(input: String): List<WebLink> {
         if (input.isEmpty()) return emptyList()
@@ -72,7 +74,8 @@ object Markdown {
             if (!WEB_SCHEME.containsMatchIn(href)) continue
             found += match.range.first to WebLink(href, linkLabel(href, href))
         }
-        return found.sortedBy { it.first }.map { it.second }.distinctBy { it.href }
+        val ordered = found.sortedBy { it.first }.map { it.second }.distinctBy { it.href }
+        return withDistinctLabels(ordered)
     }
 
     /** What a link's button says: its own text, or the host of a bare address. */
@@ -250,6 +253,58 @@ data class WebLink(
     val href: String,
     val label: String,
 )
+
+/**
+ * Labels that would repeat, widened one step at a time until each destination
+ * has one of its own.
+ *
+ * Every link carries an ordered list of what it could be called, from the usual
+ * short label to the address itself. While two labels still read the same, the
+ * links sharing it move to their next form, so links whose usual labels are
+ * already distinct keep them and only the colliding ones grow.
+ */
+private fun withDistinctLabels(links: List<WebLink>): List<WebLink> {
+    if (links.size < 2) return links
+    val candidates = links.map(::labelCandidates)
+    val chosen = IntArray(links.size)
+    var colliding = true
+    while (colliding) {
+        val labels = links.indices.map { candidates[it][chosen[it]] }
+        val repeats = labels.groupingBy { it }.eachCount()
+        colliding =
+            links.indices.any {
+                repeats.getValue(labels[it]) > 1 && chosen[it] < candidates[it].lastIndex
+            }
+        for (index in links.indices) {
+            if (repeats.getValue(labels[index]) > 1 && chosen[index] < candidates[index].lastIndex) {
+                chosen[index]++
+            }
+        }
+    }
+    return links.mapIndexed { index, link -> link.copy(label = candidates[index][chosen[index]]) }
+}
+
+/**
+ * The forms a button for [link] can take, shortest first.
+ *
+ * The host and path tell two addresses on one site apart; a query or a fragment
+ * is added when the paths alone match; the address itself is the last resort and
+ * is always unique because a repeated address is one link.
+ */
+private fun labelCandidates(link: WebLink): List<String> {
+    val uri = runCatching { URI(link.href) }.getOrNull()
+    val host = uri?.host?.removePrefix("www.")
+    if (uri == null || host == null) return listOf(link.label, link.href)
+    val location = host + uri.path.orEmpty().trimEnd('/')
+    val query = uri.rawQuery
+    val fragment = uri.rawFragment
+    val candidates = linkedSetOf(link.label, location)
+    if (query != null) candidates += "$location?$query"
+    if (fragment != null) candidates += "$location#$fragment"
+    if (query != null && fragment != null) candidates += "$location?$query#$fragment"
+    candidates += link.href
+    return candidates.toList()
+}
 
 /** A run of text inside one block. */
 sealed interface InlineSegment {

@@ -2,10 +2,14 @@ package ru.tinyops.turboist.nativeapp.tasks.ui
 
 import android.app.Application
 import androidx.annotation.StringRes
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -65,6 +69,8 @@ class TaskDetailScreenTest {
 
     private val performed = mutableListOf<String>()
 
+    private val opened = mutableListOf<String>()
+
     private fun text(resId: Int): String = RuntimeEnvironment.getApplication().getString(resId)
 
     private fun callbacks() =
@@ -112,6 +118,31 @@ class TaskDetailScreenTest {
                     messages = messages,
                     callbacks = callbacks(),
                 )
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    /** Composes the screen with link opening captured rather than handed to a browser. */
+    private fun showCapturingLinks(state: TaskDetailUiState) {
+        val recorder =
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    opened += uri
+                }
+            }
+        compose.setContent {
+            CompositionLocalProvider(LocalUriHandler provides recorder) {
+                TurboistTheme {
+                    TaskDetailScreen(
+                        state = state,
+                        zone = zone,
+                        today = today,
+                        moveOptions = emptyList(),
+                        messages = messages,
+                        callbacks = callbacks(),
+                    )
+                }
             }
         }
         compose.waitForIdle()
@@ -235,6 +266,31 @@ class TaskDetailScreenTest {
         show(stateOf(task(1, description = "2 * 3 = 6")))
 
         compose.onNodeWithText("2 * 3 = 6").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `two links sharing a long prefix are told apart and each opens its own address`() {
+        val first = "https://example.com/projects/turboist/android/very/long/shared/prefix/12"
+        val second = "https://example.com/projects/turboist/android/very/long/shared/prefix/34"
+        showCapturingLinks(stateOf(task(1, description = "$first and $second")))
+
+        val firstLabel = "example.com/projects/turboist/android/very/long/shared/prefix/12"
+        val secondLabel = "example.com/projects/turboist/android/very/long/shared/prefix/34"
+        compose
+            .onNodeWithText(firstLabel)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals(firstLabel)
+        compose
+            .onNodeWithText(secondLabel)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals(secondLabel)
+
+        compose.onNodeWithText(firstLabel).performScrollTo().performClick()
+        compose.onNodeWithText(secondLabel).performScrollTo().performClick()
+
+        assertEquals(listOf(first, second), opened)
     }
 
     @Test

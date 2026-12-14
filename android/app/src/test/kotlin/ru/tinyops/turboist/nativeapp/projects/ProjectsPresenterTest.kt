@@ -131,6 +131,123 @@ class ProjectsPresenterTest {
         }
 
     @Test
+    fun `general filters leave out completed and cancelled projects`() =
+        runTest {
+            val presenter = presenter()
+            groups.value = mixedWorkspace()
+            runCurrent()
+
+            assertEquals(
+                listOf("Alpha", "Website", "Legacy app", "Old plan"),
+                presenter.state.value.groups.single().projects.map { it.title },
+            )
+
+            presenter.narrowTo(ProjectFilter.GENERIC)
+            runCurrent()
+
+            assertEquals(
+                listOf("Alpha", "Old plan"),
+                presenter.state.value.groups.single().projects.map { it.title },
+            )
+
+            presenter.narrowTo(ProjectFilter.SOFTWARE)
+            runCurrent()
+
+            assertEquals(
+                listOf("Website", "Legacy app"),
+                presenter.state.value.groups.single().projects.map { it.title },
+            )
+        }
+
+    @Test
+    fun `each status filter holds only the projects standing there`() =
+        runTest {
+            val presenter = presenter()
+            groups.value = mixedWorkspace()
+
+            presenter.narrowTo(ProjectFilter.ARCHIVED)
+            runCurrent()
+            assertEquals(
+                listOf("Legacy app", "Old plan"),
+                presenter.state.value.groups.single().projects.map { it.title },
+            )
+
+            presenter.narrowTo(ProjectFilter.COMPLETED)
+            runCurrent()
+            assertEquals(
+                listOf("Done generic", "Done software"),
+                presenter.state.value.groups.single().projects.map { it.title },
+            )
+
+            presenter.narrowTo(ProjectFilter.CANCELLED)
+            runCurrent()
+            assertEquals(
+                listOf("Dropped idea", "Dropped tool"),
+                presenter.state.value.groups.single().projects.map { it.title },
+            )
+        }
+
+    @Test
+    fun `a search reaches a finished project only under its own status filter`() =
+        runTest {
+            val presenter = presenter()
+            groups.value = mixedWorkspace()
+
+            presenter.search("done")
+            runCurrent()
+            assertTrue(presenter.state.value.groups.single().projects.isEmpty())
+
+            presenter.narrowTo(ProjectFilter.GENERIC)
+            runCurrent()
+            assertTrue(presenter.state.value.groups.single().projects.isEmpty())
+
+            presenter.narrowTo(ProjectFilter.SOFTWARE)
+            runCurrent()
+            assertTrue(presenter.state.value.groups.single().projects.isEmpty())
+
+            presenter.narrowTo(ProjectFilter.COMPLETED)
+            runCurrent()
+            assertEquals(
+                listOf("Done generic", "Done software"),
+                presenter.state.value.groups.single().projects.map { it.title },
+            )
+
+            presenter.search("dropped")
+            presenter.narrowTo(ProjectFilter.ALL)
+            runCurrent()
+            assertTrue(presenter.state.value.groups.single().projects.isEmpty())
+
+            presenter.narrowTo(ProjectFilter.CANCELLED)
+            runCurrent()
+            assertEquals(
+                listOf("Dropped idea", "Dropped tool"),
+                presenter.state.value.groups.single().projects.map { it.title },
+            )
+        }
+
+    @Test
+    fun `chip counts are membership before search and follow the same rule`() =
+        runTest {
+            val presenter = presenter()
+            groups.value = mixedWorkspace()
+            presenter.search("alpha")
+            runCurrent()
+
+            val counts = presenter.state.value.counts
+            assertEquals(
+                listOf("Alpha"),
+                presenter.state.value.groups.single().projects.map { it.title },
+                "the search narrows the list, not the counts",
+            )
+            assertEquals(4, counts[ProjectFilter.ALL])
+            assertEquals(2, counts[ProjectFilter.GENERIC])
+            assertEquals(2, counts[ProjectFilter.SOFTWARE])
+            assertEquals(2, counts[ProjectFilter.ARCHIVED])
+            assertEquals(2, counts[ProjectFilter.COMPLETED])
+            assertEquals(2, counts[ProjectFilter.CANCELLED])
+        }
+
+    @Test
     fun `a search narrows by title without regard to case`() =
         runTest {
             val presenter = presenter()
@@ -289,6 +406,27 @@ class ProjectsPresenterTest {
             assertEquals(1, sync.requests)
             assertFalse(presenter.state.value.refreshing, "the cycle is over, so the spinner is down")
         }
+
+    /**
+     * One context holding both kinds of work in every status: open and archived
+     * projects beside finished and dropped ones.
+     */
+    private fun mixedWorkspace(): List<ProjectGroup> =
+        listOf(
+            ProjectGroup(
+                context(1),
+                listOf(
+                    project(10, "Alpha"),
+                    project(11, "Website", type = ProjectType.SOFTWARE),
+                    project(12, "Old plan", status = ProjectStatus.ARCHIVED),
+                    project(13, "Legacy app", status = ProjectStatus.ARCHIVED, type = ProjectType.SOFTWARE),
+                    project(14, "Done generic", status = ProjectStatus.COMPLETED),
+                    project(15, "Done software", status = ProjectStatus.COMPLETED, type = ProjectType.SOFTWARE),
+                    project(16, "Dropped idea", status = ProjectStatus.CANCELLED),
+                    project(17, "Dropped tool", status = ProjectStatus.CANCELLED, type = ProjectType.SOFTWARE),
+                ),
+            ),
+        )
 
     private fun active(
         localId: Long,
