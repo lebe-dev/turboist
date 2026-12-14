@@ -35,9 +35,14 @@ import {
 } from '$lib/stores/recentItems.svelte';
 import QuickSwitcher from './QuickSwitcher.svelte';
 
-/** The shape `tasks.createInbox` and `projects.createTask` answer with, as far as the panel reads it. */
-function createdTask(id: number, title: string, labels: { id: number; name: string }[] = []) {
-	return { id, title, labels };
+/** The shape `tasks.createInbox` or `projects.createTask` answers with, as far as the panel reads it. */
+function createdTask(
+	id: number,
+	title: string,
+	labels: { id: number; name: string }[] = [],
+	extra: { projectId?: number | null; inboxId?: number | null } = {}
+) {
+	return { id, title, labels, projectId: null, inboxId: null, ...extra };
 }
 
 function project(id: number, title: string): Project {
@@ -91,16 +96,19 @@ describe('QuickSwitcher', () => {
 				kind: 'task',
 				id: 42,
 				title: 'Call mom',
-				labels: ['family']
+				labels: ['family'],
+				projectId: null
 			})
 		);
 
-		// Reopening the panel shows what was just written down first.
+		// Reopening the panel shows what was just written down first, and an inbox
+		// task names the Inbox instead of a project.
 		await rerender({ open: false });
 		await rerender({ open: true });
 
 		const rows = screen.getAllByRole('option');
 		expect(rows[0].textContent).toContain('Call mom');
+		expect(rows[0].textContent).toContain('Inbox');
 	});
 
 	it('remembers a task added for today', async () => {
@@ -118,9 +126,38 @@ describe('QuickSwitcher', () => {
 				kind: 'task',
 				id: 8,
 				title: 'Buy seeds',
-				labels: []
+				labels: [],
+				projectId: null
 			})
 		);
+	});
+
+	it('remembers the project of a task added for today, so its row names it at once', async () => {
+		const garden = project(7, 'Garden');
+		projectsStore.setItems([garden]);
+		recentProjectsStore.visit(7);
+		createInProjectMock.mockResolvedValue(createdTask(8, 'Buy seeds', [], { projectId: 7 }));
+		const { rerender } = render(QuickSwitcher, { open: true });
+
+		await typeTitle('Buy seeds');
+		await fireEvent.click(screen.getByText('Add for today to Garden: Buy seeds'));
+
+		await waitFor(() =>
+			expect(recentItemsStore.entries[0]).toEqual({
+				kind: 'task',
+				id: 8,
+				title: 'Buy seeds',
+				labels: [],
+				projectId: 7,
+				projectTitle: 'Garden'
+			})
+		);
+
+		// Reopened with an empty query, before any search answer, the row already
+		// names the project.
+		await rerender({ open: false });
+		await rerender({ open: true });
+		expect(screen.getAllByRole('option')[0].textContent).toContain('Garden');
 	});
 
 	it('does not remember a task the request refused', async () => {
@@ -152,6 +189,86 @@ describe('QuickSwitcher', () => {
 		await waitFor(() => expect(screen.getByText('Fresh 101')).toBeTruthy());
 
 		await waitFor(() => expect(list.scrollTop).toBe(0));
+	});
+
+	it('names the project of a remembered task before any search answer', async () => {
+		projectsStore.setItems([project(7, 'Garden')]);
+		recentItemsStore.visitTask({
+			id: 1,
+			title: 'Buy seeds',
+			labels: [],
+			projectId: 7,
+			projectTitle: 'Garden'
+		});
+		render(QuickSwitcher, { open: true });
+
+		const row = screen.getAllByRole('option')[0];
+		expect(row.textContent).toContain('Buy seeds');
+		expect(row.textContent).toContain('Garden');
+		expect(searchMock).not.toHaveBeenCalled();
+	});
+
+	it('shows the current project name when the project was renamed', async () => {
+		projectsStore.setItems([project(7, 'Garden renamed')]);
+		recentItemsStore.visitTask({
+			id: 1,
+			title: 'Buy seeds',
+			labels: [],
+			projectId: 7,
+			projectTitle: 'Garden'
+		});
+		render(QuickSwitcher, { open: true });
+
+		expect(screen.getAllByRole('option')[0].textContent).toContain('Garden renamed');
+	});
+
+	it('falls back to the remembered project name when the project is gone', async () => {
+		recentItemsStore.visitTask({
+			id: 1,
+			title: 'Buy seeds',
+			labels: [],
+			projectId: 7,
+			projectTitle: 'Garden'
+		});
+		render(QuickSwitcher, { open: true });
+
+		expect(screen.getAllByRole('option')[0].textContent).toContain('Garden');
+	});
+
+	it('lists a recent remembered without project information without a project name', async () => {
+		recentItemsStore.visit({ kind: 'task', id: 1, title: 'Old task', labels: [] });
+		render(QuickSwitcher, { open: true });
+
+		const row = screen.getAllByRole('option')[0];
+		expect(row.textContent).toContain('Old task');
+		expect(row.textContent).not.toContain('Inbox');
+	});
+
+	it('names the project of a search result', async () => {
+		projectsStore.setItems([project(7, 'Garden')]);
+		searchMock.mockResolvedValue({
+			tasks: { items: [createdTask(3, 'Buy seeds', [], { projectId: 7 })] }
+		});
+		render(QuickSwitcher, { open: true });
+
+		await typeTitle('buy');
+		await waitFor(() => expect(screen.getByText('Buy seeds')).toBeTruthy());
+
+		const row = screen.getByText('Buy seeds').closest('[role="option"]') as HTMLElement;
+		expect(row.textContent).toContain('Garden');
+	});
+
+	it('names the Inbox for a search result held there', async () => {
+		searchMock.mockResolvedValue({
+			tasks: { items: [createdTask(3, 'Call mom', [], { inboxId: 1 })] }
+		});
+		render(QuickSwitcher, { open: true });
+
+		await typeTitle('call');
+		await waitFor(() => expect(screen.getByText('Call mom')).toBeTruthy());
+
+		const row = screen.getByText('Call mom').closest('[role="option"]') as HTMLElement;
+		expect(row.textContent).toContain('Inbox');
 	});
 
 	it('reloads recents on open so tasks added from another window lead the list', async () => {

@@ -2,9 +2,10 @@
 // switcher (⌘/Ctrl+P).
 //
 // One list for both kinds, so "most recent first" means the same thing across
-// them. Each entry carries a snapshot of the title and label names: the switcher
-// shows the recents the instant it opens — before any request, and with no
-// network at all — and filters them locally while the search is in flight.
+// them. Each entry carries a snapshot of the title, label names and owning
+// project: the switcher shows the recents the instant it opens — before any
+// request, and with no network at all — and filters them locally while the
+// search is in flight.
 // The snapshot is refreshed every time the page is opened again, and a search
 // answer that names the same row replaces it on screen.
 //
@@ -31,6 +32,15 @@ function limitEntries(entries: RecentEntry[], key: string | null): RecentEntry[]
 	return entries.filter(({ kind }) => count[kind]++ < RECENT_ITEMS_MEMORY);
 }
 
+/** Optional project fields, so an entry stored before they existed still loads. */
+function hasValidProject(e: Record<string, unknown>): boolean {
+	const id = e.projectId;
+	const title = e.projectTitle;
+	const validId =
+		id === undefined || id === null || (typeof id === 'number' && Number.isFinite(id));
+	return validId && (title === undefined || typeof title === 'string');
+}
+
 function isEntry(v: unknown): v is RecentEntry {
 	if (!v || typeof v !== 'object') return false;
 	const e = v as Record<string, unknown>;
@@ -40,7 +50,8 @@ function isEntry(v: unknown): v is RecentEntry {
 		Number.isFinite(e.id) &&
 		typeof e.title === 'string' &&
 		Array.isArray(e.labels) &&
-		e.labels.every((l) => typeof l === 'string')
+		e.labels.every((l) => typeof l === 'string') &&
+		hasValidProject(e)
 	);
 }
 
@@ -61,15 +72,33 @@ export interface RecentTaskSnapshot {
 	id: number;
 	title: string;
 	labels?: readonly { name: string }[];
+	/** The owning project; `null` means the task has none, absent means unknown. */
+	projectId?: number | null;
+	/** The project title at the time of remembering, shown when the project is gone. */
+	projectTitle?: string | null;
 }
 
 export function taskToRecentEntry(task: RecentTaskSnapshot): RecentEntry {
-	return {
+	const entry: RecentEntry = {
 		kind: 'task',
 		id: task.id,
 		title: task.title,
 		labels: (task.labels ?? []).map((l) => l.name)
 	};
+	if (task.projectId !== undefined) entry.projectId = task.projectId;
+	if (task.projectTitle) entry.projectTitle = task.projectTitle;
+	return entry;
+}
+
+function sameEntry(a: RecentEntry, b: RecentEntry): boolean {
+	return (
+		a.kind === b.kind &&
+		a.id === b.id &&
+		a.title === b.title &&
+		a.labels.join('\n') === b.labels.join('\n') &&
+		a.projectId === b.projectId &&
+		a.projectTitle === b.projectTitle
+	);
 }
 
 function prependRecentEntry(
@@ -78,20 +107,21 @@ function prependRecentEntry(
 	key: string | null
 ): RecentEntry[] | null {
 	if (!Number.isFinite(entry.id)) return null;
+	const known = entries.find((e) => e.kind === entry.kind && e.id === entry.id);
 	const snapshot: RecentEntry = {
 		kind: entry.kind,
 		id: entry.id,
 		title: entry.title,
 		labels: [...entry.labels]
 	};
+	// A caller that does not know the project (an older build, or a code path
+	// that only holds the title) keeps what was remembered before.
+	const projectId = entry.projectId !== undefined ? entry.projectId : known?.projectId;
+	const projectTitle = entry.projectTitle || known?.projectTitle;
+	if (projectId !== undefined) snapshot.projectId = projectId;
+	if (projectTitle !== undefined) snapshot.projectTitle = projectTitle;
 	const first = entries[0];
-	if (
-		first &&
-		first.kind === snapshot.kind &&
-		first.id === snapshot.id &&
-		first.title === snapshot.title &&
-		first.labels.join('\n') === snapshot.labels.join('\n')
-	) {
+	if (first && sameEntry(first, snapshot)) {
 		return null;
 	}
 	const next = [

@@ -177,19 +177,38 @@
 		}
 	}
 
-	function projectTitle(id: number | null): string | null {
-		if (id === null) return null;
+	function currentProjectTitle(id: number | null | undefined): string | null {
+		if (id === null || id === undefined) return null;
 		return projectsStore.items.find((p) => p.id === id)?.title ?? null;
+	}
+
+	/**
+	 * The project owning a task row: the current name from the project list, the
+	 * name remembered with a recent, or the Inbox when the task has no project.
+	 */
+	function taskProject(r: SwitcherResult): string | null {
+		if (r.task && r.task.inboxId !== null) return $t('nav.inbox');
+		const projectId = r.task ? r.task.projectId : r.projectId;
+		// An entry remembered before projects were stored names no project.
+		if (projectId === undefined) return null;
+		if (projectId === null) return $t('nav.inbox');
+		return currentProjectTitle(projectId) ?? r.projectTitle ?? null;
 	}
 
 	function subtitle(r: SwitcherResult): string | null {
 		if (r.kind === 'project') return $t('quickSwitcher.kind.project');
-		if (!r.task) return null;
-		if (r.task.inboxId !== null) return $t('nav.inbox');
-		return projectTitle(r.task.projectId);
+		return taskProject(r);
 	}
 
 	function openResult(r: SwitcherResult): void {
+		if (r.kind === 'task' && r.task) {
+			// Remember the project along with the task being opened, so the next
+			// open of the palette names it without waiting for a search answer.
+			recentItemsStore.visitTask({
+				...r.task,
+				projectTitle: currentProjectTitle(r.task.projectId)
+			});
+		}
 		open = false;
 		if (r.kind === 'project') {
 			void goto(resolve('/(app)/project/[id]', { id: String(r.id) }));
@@ -201,7 +220,7 @@
 	function announce(task: Task): void {
 		// A task written down here is one the user will come back to: it leads the
 		// recents the next time the panel opens, exactly as if it had been opened.
-		recentItemsStore.visitTask(task);
+		recentItemsStore.visitTask({ ...task, projectTitle: currentProjectTitle(task.projectId) });
 		window.dispatchEvent(
 			new CustomEvent('turboist:task-created', {
 				detail: { task, projectId: task.projectId, contextId: task.contextId }
