@@ -1,11 +1,13 @@
 <script lang="ts">
 	import LockSimpleIcon from 'phosphor-svelte/lib/LockSimple';
 	import { Dialog as DialogPrimitive, Popover as PopoverPrimitive } from 'bits-ui';
-	import { tick, untrack } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
 	import { cleanLinksOnPaste } from '$lib/actions/cleanLinksOnPaste';
 	import { parseDate, type DateValue } from '@internationalized/date';
 	import { Button } from '$lib/components/ui/button';
 	import { Calendar } from '$lib/components/ui/calendar';
+	import { getApiClient } from '$lib/api/client';
+	import { linkPreview } from '$lib/api/endpoints/linkPreview';
 	import type { DayPart, Priority, TaskInput } from '$lib/api/types';
 	import { projectsStore } from '$lib/stores/projects.svelte';
 	import { recentProjectsStore } from '$lib/stores/recentProjects.svelte';
@@ -22,9 +24,13 @@
 	import { shiftDayKey, weekRangeKeys } from '$lib/utils/format';
 	import { findBugProjectId } from '$lib/utils/bugProject';
 	import { matchProjectSuggestions } from '$lib/utils/projectSuggestions';
+	import { createLinkPreviewScheduler, requestedPreviewUrl } from '$lib/utils/linkPreview';
 	import {
+		applyQuickAddMetadata,
 		buildQuickAddSubmissions,
+		quickAddSuggestionText,
 		suggestAutoLabelNames,
+		withSourceLinkInDescription,
 		type QuickAddDraft
 	} from '$lib/utils/quickAddDraft';
 	import { nowStore } from '$lib/stores/now.svelte';
@@ -39,6 +45,7 @@
 	import WarningIcon from 'phosphor-svelte/lib/Warning';
 	import PushPinIcon from 'phosphor-svelte/lib/PushPin';
 	import BugIcon from 'phosphor-svelte/lib/Bug';
+	import SpinnerIcon from 'phosphor-svelte/lib/Spinner';
 	import { t, locale } from '$lib/i18n';
 
 	let {
@@ -133,6 +140,51 @@
 	let projectQuery = $state('');
 	let projectSearchInput = $state<HTMLInputElement | null>(null);
 	let dismissedAutoLabels = $state<string[]>([]);
+	let sourceUrl = $state<string | null>(null);
+	let touchedDescription = $state(false);
+	let previewLoading = $state(false);
+
+	function buildDraft(url: string | null = sourceUrl): QuickAddDraft {
+		return {
+			title: titles,
+			description,
+			url,
+			priority,
+			dayPart,
+			dueDate,
+			recurrenceRule,
+			projectId: projectId ? Number(projectId) : null,
+			labelIds,
+			labelsChanged,
+			rejectedLabelNames: dismissedAutoLabels,
+			parentId,
+			sectionId
+		};
+	}
+
+	const previewer = createLinkPreviewScheduler({
+		getRequestUrl: () => requestedPreviewUrl({ title: titles, url: sourceUrl }),
+		apply: (metadata) => {
+			const link = requestedPreviewUrl({ title: titles, url: sourceUrl });
+			if (!link) return;
+			const next = applyQuickAddMetadata(buildDraft(link), metadata, {
+				title: false,
+				description: touchedDescription
+			});
+			sourceUrl = next.url;
+			titles = next.title;
+			description = next.description;
+		},
+		request: (url) => linkPreview.preview(getApiClient(), url),
+		enabled: () => open && !isWrap && appSettingsStore.linkTitles.enabled,
+		onLoadingChange: (loading) => {
+			previewLoading = loading;
+		}
+	});
+
+	onDestroy(() => {
+		previewer.cancel();
+	});
 
 	// The bug shortcut: tags the task with the labels chosen in settings and sets the
 	// highest priority; tapping it again takes both back.
@@ -223,10 +275,14 @@
 	);
 	const isMultiTask = $derived(titleLines.length > 1);
 
+	const suggestionText = $derived(
+		quickAddSuggestionText({ title: titles, description, url: sourceUrl })
+	);
+
 	const autoLabelRules = $derived(appSettingsStore.autoLabels);
 	const detectedAutoLabels = $derived.by(() =>
 		suggestAutoLabelNames({
-			text: titles,
+			text: suggestionText,
 			rules: autoLabelRules,
 			labels: allLabels,
 			explicitNames: selectedLabels.map((l) => l.name),
@@ -240,12 +296,17 @@
 		}
 	}
 
-	// Projects offered for the typed title (settings → Projects → suggestion
+	// Projects offered for the draft (settings -> Projects -> suggestion
 	// rules). Purely advisory: nothing is applied until a chip is clicked.
 	const suggestedProjects = $derived(
-		matchProjectSuggestions(appSettingsStore.projectSuggestions, titles, visibleProjects, {
-			excludeIds: projectId ? [Number(projectId)] : []
-		})
+		matchProjectSuggestions(
+			appSettingsStore.projectSuggestions,
+			suggestionText,
+			visibleProjects,
+			{
+				excludeIds: projectId ? [Number(projectId)] : []
+			}
+		)
 	);
 	// Projects of the tasks on the Today screen, offered above the project row
 	// while the dialog is opened from there (the page publishes them only while
@@ -343,6 +404,10 @@
 	 * back where it was.
 	 */
 	function swapFields(): void {
+		previewer.cancel();
+		sourceUrl = null;
+		touchedDescription = false;
+		previewLoading = false;
 		const previousTitle = titles;
 		titles = description;
 		description = previousTitle;
@@ -368,8 +433,12 @@
 	});
 
 	function reset() {
+		previewer.cancel();
 		titles = defaultTitle;
 		description = '';
+		sourceUrl = null;
+		touchedDescription = false;
+		previewLoading = false;
 		priority = defaultBug ? 'high' : defaultPriority;
 		dayPart = defaultDayPart;
 		dueDate = defaultDueDate ?? '';
@@ -386,8 +455,12 @@
 	let prevOpen = false;
 	$effect(() => {
 		if (open && !prevOpen) {
+			previewer.cancel();
 			titles = defaultTitle;
 			description = defaultDescription;
+			sourceUrl = null;
+			touchedDescription = false;
+			previewLoading = false;
 			dueDate = defaultDueDate ?? '';
 			projectId = initialProjectId()?.toString() ?? '';
 			labelIds = initialLabelIds();
@@ -397,6 +470,9 @@
 			parentId = defaultParentId;
 			sectionId = defaultSectionId;
 			priorityBeforeBug = defaultBug ? defaultPriority : null;
+			untrack(() => previewer.sync());
+		} else if (!open && prevOpen) {
+			previewer.cancel();
 		}
 		prevOpen = open;
 	});
@@ -424,26 +500,15 @@
 	async function submit(e: Event) {
 		e.preventDefault();
 		if (titleLines.length === 0 || submitting || todayLockConflict) return;
+		previewer.cancel();
 		submitting = true;
 		try {
 			// The dialog applies no project rules on its own: the destination comes
 			// from the caller (a project page, or the bug shortcut) or from a clicked
 			// project chip, and nothing moves on the strength of a rule alone.
-			const draft: QuickAddDraft = {
-				title: titles,
-				description,
-				url: null,
-				priority,
-				dayPart,
-				dueDate,
-				recurrenceRule,
-				projectId: projectId ? Number(projectId) : null,
-				labelIds,
-				labelsChanged,
-				rejectedLabelNames: dismissedAutoLabels,
-				parentId,
-				sectionId
-			};
+			const rawDraft = buildDraft();
+			const draft =
+				touchedDescription && rawDraft.url ? withSourceLinkInDescription(rawDraft) : rawDraft;
 			const submissions = buildQuickAddSubmissions(draft, {
 				labels: allLabels,
 				projects: projectsStore.items,
@@ -546,7 +611,12 @@
 								placeholder={$t('dialog.quickAdd.titlePlaceholder')}
 								aria-label={$t('dialog.quickAdd.titleAriaLabel')}
 								rows="1"
-								oninput={(e) => autoGrow(e.currentTarget as HTMLTextAreaElement)}
+								oninput={(e) => {
+									const el = e.currentTarget as HTMLTextAreaElement;
+									titles = el.value;
+									autoGrow(el);
+									previewer.sync();
+								}}
 								class="block w-full resize-none overflow-hidden bg-transparent text-lg leading-tight font-medium break-words outline-none placeholder:text-muted-foreground/70"
 							></textarea>
 							<textarea
@@ -556,7 +626,10 @@
 								placeholder={$t('dialog.quickAdd.descriptionPlaceholder')}
 								aria-label={$t('dialog.quickAdd.descriptionAriaLabel')}
 								rows="1"
-								oninput={(e) => autoGrow(e.currentTarget as HTMLTextAreaElement)}
+								oninput={(e) => {
+									touchedDescription = true;
+									autoGrow(e.currentTarget as HTMLTextAreaElement);
+								}}
 								class="mt-2 block w-full resize-none overflow-hidden bg-transparent text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60"
 							></textarea>
 						</div>
@@ -901,9 +974,20 @@
 				</div>
 
 				<div
-					class="flex shrink-0 items-center justify-end gap-3 border-t border-border bg-muted/30 px-5 py-3"
+					class="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-muted/30 px-5 py-3"
 				>
-					<div class="flex items-center gap-2">
+					{#if previewLoading}
+						<span
+							class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+							role="status"
+							aria-live="polite"
+							data-testid="quick-add-link-preview-loading"
+						>
+							<SpinnerIcon class="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+							<span class="truncate">{$t('dialog.quickAdd.fetchingLinkPreview')}</span>
+						</span>
+					{/if}
+					<div class="ml-auto flex items-center gap-2">
 						<DialogPrimitive.Close>
 							{#snippet child({ props })}
 								<Button {...props} variant="ghost" size="sm" type="button"
