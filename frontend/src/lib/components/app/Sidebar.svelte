@@ -171,17 +171,17 @@
 		userStateStore.clear();
 	}
 
-	// Logout with the §4.9 unsent-changes gate. When the offline outbox is
-	// non-empty we confirm before discarding it; the offline IndexedDB is only
-	// wiped once the user agrees (runLogout owns that ordering).
+	// Logout confirmation. Signing out always asks; when the offline outbox is
+	// non-empty the same dialog names the changes it would discard. The offline
+	// IndexedDB is only wiped once the user agrees (runLogout owns that ordering).
 	let logoutConfirmOpen = $state(false);
-	let logoutPendingCount = $state(0);
+	let logoutUnsent = $state(0);
 	let confirmResolver: ((ok: boolean) => void) | null = null;
 
 	// Bridge the confirm dialog to a promise: open it and resolve when the user
-	// confirms (onConfirmDiscard) or dismisses it (the effect below).
-	function confirmDiscard(count: number): Promise<boolean> {
-		logoutPendingCount = count;
+	// confirms (onConfirmLogout) or dismisses it (the effect below).
+	function confirmLogout(unsent: number): Promise<boolean> {
+		logoutUnsent = unsent;
 		confirmResolver = null;
 		logoutConfirmOpen = true;
 		return new Promise<boolean>((res) => {
@@ -198,7 +198,7 @@
 		}
 	});
 
-	function onConfirmDiscard(): void {
+	function onConfirmLogout(): void {
 		const res = confirmResolver;
 		confirmResolver = null;
 		res?.(true);
@@ -208,7 +208,7 @@
 		const completed = await runLogout({
 			pendingOps: () => statusStore.pendingOps,
 			failedOps: () => statusStore.failedOps,
-			confirmDiscard,
+			confirmLogout,
 			logout: () => auth.logout(),
 			clearOffline: () => clearOfflineData()
 		});
@@ -503,8 +503,10 @@
 <ProjectDialog bind:open={projectDialogOpen} defaultContextId={projectDialogContextId} />
 <ConfirmDestructiveDialog
 	bind:open={logoutConfirmOpen}
-	title={$t('offline.unsentTitle')}
-	description={$t('offline.unsentBody', { values: { count: logoutPendingCount } })}
-	confirmLabel={$t('offline.unsentDiscard')}
-	onConfirm={onConfirmDiscard}
+	title={logoutUnsent > 0 ? $t('sidebar.logOutUnsentTitle') : $t('sidebar.logOutTitle')}
+	description={logoutUnsent > 0
+		? $t('sidebar.logOutUnsentBody', { values: { count: logoutUnsent } })
+		: $t('sidebar.logOutBody')}
+	confirmLabel={logoutUnsent > 0 ? $t('sidebar.logOutUnsentConfirm') : $t('sidebar.logOutConfirm')}
+	onConfirm={onConfirmLogout}
 />
