@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Task } from '$lib/api/types';
+import type { Label, Task } from '$lib/api/types';
 
 const api = vi.hoisted(() => ({
 	get: vi.fn(),
@@ -19,7 +19,22 @@ vi.mock('$lib/api/endpoints/tasks', () => ({ tasks: api }));
 vi.mock('$lib/stores/sound.svelte', () => ({ soundStore: { playTaskStatus: vi.fn() } }));
 vi.mock('$lib/stores/followUp.svelte', () => ({ followUpStore: { push: vi.fn() } }));
 
+import { labelsStore } from '$lib/stores/labels.svelte';
 import TaskPage from './+page.svelte';
+
+function label(overrides: Partial<Label> = {}): Label {
+	return {
+		id: 1,
+		name: 'home',
+		color: 'blue',
+		description: '',
+		isFavourite: false,
+		isPrivate: false,
+		createdAt: '2026-10-01T09:00:00.000Z',
+		updatedAt: '2026-10-01T09:00:00.000Z',
+		...overrides
+	};
+}
 
 function task(overrides: Partial<Task> = {}): Task {
 	return {
@@ -185,6 +200,34 @@ describe('task detail dependencies', () => {
 			await vi.advanceTimersByTimeAsync(1600);
 			expect(screen.getByRole('button', { name: 'Mark complete' })).toBeEnabled();
 			expect(api.update).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
+
+describe('task detail label removal', () => {
+	beforeEach(() => vi.resetAllMocks());
+
+	it('removes a label from its chip without opening the picker', async () => {
+		const home = label();
+		labelsStore.setItems([home]);
+		api.get.mockResolvedValue(task({ labels: [home] }));
+		api.update.mockResolvedValue(task({ labels: [] }));
+		render(TaskPage);
+
+		const chip = await screen.findByRole('button', { name: 'Remove tag home' });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		vi.useFakeTimers();
+		try {
+			await fireEvent.click(chip);
+			await vi.advanceTimersByTimeAsync(1600);
+			await tick();
+			expect(api.update).toHaveBeenCalledWith(
+				expect.anything(),
+				7,
+				expect.objectContaining({ labels: [] })
+			);
 		} finally {
 			vi.useRealTimers();
 		}
