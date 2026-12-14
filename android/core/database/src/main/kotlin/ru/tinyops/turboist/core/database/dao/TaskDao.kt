@@ -94,6 +94,14 @@ abstract class TaskDao {
     )
     abstract suspend fun weekProjectLocalIds(): List<Long>
 
+    /** Observing variant of [weekProjectLocalIds] for reactive UI hints. */
+    @Query(
+        "SELECT projectLocalId FROM tasks WHERE status = 'open' AND projectLocalId IS NOT NULL " +
+            "AND planState = 'week' " +
+            "UNION SELECT localId FROM projects WHERE weekLockExempt = 1",
+    )
+    abstract fun observeWeekProjectLocalIds(): Flow<List<Long>>
+
     /**
      * Every server id the replica currently holds for this table.
      *

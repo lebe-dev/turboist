@@ -10,6 +10,7 @@ val SettingsSection.route: Any
             SettingsSection.GENERAL -> SettingsGeneralRoute
             SettingsSection.WORKSPACE -> SettingsWorkspaceRoute
             SettingsSection.RULES -> SettingsRulesRoute
+            SettingsSection.RESTRICTIONS -> SettingsRestrictionsRoute
             SettingsSection.SECURITY -> SettingsSecurityRoute
             SettingsSection.DEVICE -> SettingsDeviceRoute
             SettingsSection.ABOUT -> SettingsAboutRoute

@@ -68,6 +68,9 @@ data object SettingsWorkspaceRoute
 data object SettingsRulesRoute
 
 @Serializable
+data object SettingsRestrictionsRoute
+
+@Serializable
 data object SettingsSecurityRoute
 
 @Serializable

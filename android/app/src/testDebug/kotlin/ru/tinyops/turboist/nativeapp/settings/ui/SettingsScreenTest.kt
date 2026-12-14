@@ -23,6 +23,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import ru.tinyops.turboist.core.model.AppSettings
 import ru.tinyops.turboist.core.model.AutoLabelRule
+import ru.tinyops.turboist.core.model.Project
+import ru.tinyops.turboist.core.model.ProjectStatus
 import ru.tinyops.turboist.core.model.ProjectSuggestionRule
 import ru.tinyops.turboist.core.model.UserSettings
 import ru.tinyops.turboist.nativeapp.R
@@ -255,6 +257,52 @@ class SettingsScreenTest {
 
         compose.onNodeWithText(text(R.string.legal_tos_title)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(text(R.string.legal_privacy_title)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `restrictions section toggles week lock and per-project exemptions`() {
+        var weekLockEnabled: Boolean? = null
+        val todayToggles = mutableListOf<Pair<Long, Boolean>>()
+        val weekToggles = mutableListOf<Pair<Long, Boolean>>()
+        val project =
+            Project(
+                localId = 10L,
+                contextLocalId = 1L,
+                title = "Home",
+                status = ProjectStatus.OPEN,
+                createdAt = 0L,
+                updatedAt = 0L,
+            )
+
+        showSection(
+            section = SettingsSection.RESTRICTIONS,
+            state =
+                SettingsUiState(
+                    loading = false,
+                    user = UserSettings(weekLockEnabled = false),
+                    knownProjects = listOf(project),
+                    todayLockActive = false,
+                    weekLockActive = false,
+                ),
+            callbacks =
+                SettingsCallbacks(
+                    onSetWeekLockEnabled = { weekLockEnabled = it },
+                    onSetProjectTodayLockExempt = { id, exempt -> todayToggles += id to exempt },
+                    onSetProjectWeekLockExempt = { id, exempt -> weekToggles += id to exempt },
+                ),
+        )
+
+        compose.onNodeWithText(text(R.string.native_settings_restrictions_weekLockToggle)).performClick()
+        compose.onNodeWithContentDescription("Home ${text(R.string.native_settings_restrictions_exemptToday)}")
+            .performScrollTo()
+            .performClick()
+        compose.onNodeWithContentDescription("Home ${text(R.string.native_settings_restrictions_exemptWeek)}")
+            .performScrollTo()
+            .performClick()
+
+        assertEquals(true, weekLockEnabled)
+        assertEquals(listOf(10L to true), todayToggles)
+        assertEquals(listOf(10L to true), weekToggles)
     }
 
     private fun showRoot(

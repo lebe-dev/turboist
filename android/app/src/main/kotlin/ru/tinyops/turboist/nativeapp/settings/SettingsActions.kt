@@ -47,6 +47,13 @@ interface SettingsActions {
         template: String? = null,
         rules: List<LinkTitleRule>? = null,
     )
+
+    /** Updates a project's Today or Week lock exemption flag. */
+    suspend fun setProjectLockExemptions(
+        projectLocalId: Long,
+        todayLockExempt: Boolean? = null,
+        weekLockExempt: Boolean? = null,
+    )
 }
 
 /** The device's own choices, changed. */

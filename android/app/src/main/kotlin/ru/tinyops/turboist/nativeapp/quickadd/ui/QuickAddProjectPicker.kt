@@ -102,7 +102,10 @@ internal fun ProjectPicker(
                 modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = searchLabel },
             )
         }
-        if (lockedToday) PickerFocusNote()
+        if (lockedToday) PickerFocusNote(stringResource(R.string.native_quickAdd_pickerFocus))
+        if (state.weekLockActive && state.draft.dueDate != null) {
+            PickerFocusNote(stringResource(R.string.native_quickAdd_pickerWeekFocusNote))
+        }
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(bottom = 24.dp),
@@ -160,7 +163,7 @@ internal fun ProjectPicker(
 
 /** What the lock does to this list, said once above it. */
 @Composable
-private fun PickerFocusNote() {
+private fun PickerFocusNote(text: String) {
     val tint = MaterialTheme.colorScheme.tertiary
     Row(
         modifier =
@@ -174,7 +177,7 @@ private fun PickerFocusNote() {
     ) {
         Icon(Icons.Outlined.Lock, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
         Text(
-            text = stringResource(R.string.native_quickAdd_pickerFocus),
+            text = text,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -122,6 +122,7 @@ class AppNavigationTest {
             // The Today lock reads the replicated preferences; the walk only
             // checks that it is offered on the Today screen and nowhere else.
             todayLock = { Box(modifier = Modifier.testTag(TODAY_LOCK_STUB_TAG)) },
+            weekLock = {},
             // The capture surface reads the replica for the places a task can go,
             // so it stands in for itself here. Nothing in this walk opens it.
             quickAdd = { _, _, _ -> },

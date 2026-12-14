@@ -323,4 +323,28 @@ class QuickAddSheetTest {
         assertFalse(presenter.state.value.todayLockConflict)
         compose.onNodeWithText(text(R.string.native_quickAdd_dueShifted, "Home")).assertIsDisplayed()
     }
+
+    @Test
+    fun `under the weekly lock a clash is explained and next Monday resolves it`() {
+        val nextMonday = today.with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY))
+        val weekUntil = nextMonday.atStartOfDay(zone).toInstant().toEpochMilli()
+        workspace.value = workspace.value.copy(weekAllowedProjectIds = setOf(3L), weekLockUntil = weekUntil)
+        launch()
+        type("Plan next week")
+        compose.runOnIdle {
+            presenter.chooseProject(1L)
+            presenter.setDueDate(today)
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText(text(R.string.native_quickAdd_weekConflictTitle, "Home")).assertIsDisplayed()
+        compose.onNodeWithContentDescription(text(R.string.dialog_quickAdd_submitSingle)).assertIsNotEnabled()
+
+        compose.onNodeWithText(text(R.string.native_quickAdd_weekConflictNextMonday)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(nextMonday, presenter.state.value.draft.dueDate)
+        assertFalse(presenter.state.value.weekLockConflict)
+        compose.onNodeWithContentDescription(text(R.string.dialog_quickAdd_submitSingle)).assertIsEnabled()
+    }
 }

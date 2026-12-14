@@ -47,7 +47,9 @@ import androidx.compose.ui.unit.dp
 import ru.tinyops.turboist.core.model.Project
 import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.quickadd.QuickAddUiState
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 
 /**
  * Where the task goes and when it is for, in one card.
@@ -66,7 +68,7 @@ internal fun PlacementCard(
     callbacks: QuickAddCallbacks,
     modifier: Modifier = Modifier,
 ) {
-    val conflict = state.todayLockConflict
+    val conflict = state.lockConflict
     val outline = if (conflict) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant
     val name = state.projectTitle ?: stringResource(R.string.nav_inbox)
     Surface(
@@ -76,7 +78,18 @@ internal fun PlacementCard(
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         Column {
-            if (state.todayLockActive) FocusStrip()
+            if (state.todayLockActive) {
+                FocusStrip(
+                    title = stringResource(R.string.native_quickAdd_focusTitle),
+                    body = stringResource(R.string.native_quickAdd_focusBody),
+                )
+            }
+            if (state.weekLockActive) {
+                FocusStrip(
+                    title = stringResource(R.string.native_quickAdd_weekFocusTitle),
+                    body = stringResource(R.string.native_quickAdd_weekFocusBody),
+                )
+            }
             Column(
                 modifier = Modifier.fillMaxWidth().padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -117,7 +130,14 @@ internal fun PlacementCard(
                     )
                 }
                 if (state.dueShiftedByLock && !conflict) ShiftNotice(name)
-                if (conflict) {
+                if (state.weekLockConflict) {
+                    val nextMonday = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
+                    WeekConflictNotice(
+                        projectTitle = name,
+                        onNextMonday = { callbacks.onDueDate(nextMonday) },
+                        onPickProject = { callbacks.onPickingProject(true) },
+                    )
+                } else if (state.todayLockConflict) {
                     ConflictNotice(
                         projectTitle = name,
                         onTomorrow = { callbacks.onDueDate(today.plusDays(1)) },
@@ -129,9 +149,12 @@ internal fun PlacementCard(
     }
 }
 
-/** The card's heading while the focus lock is on: what it is and until when. */
+/** The card's heading while a focus lock is on: what it is and until when. */
 @Composable
-private fun FocusStrip() {
+private fun FocusStrip(
+    title: String,
+    body: String,
+) {
     val tint = MaterialTheme.colorScheme.tertiary
     Row(
         modifier =
@@ -143,8 +166,6 @@ private fun FocusStrip() {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(Icons.Outlined.Lock, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-        val title = stringResource(R.string.native_quickAdd_focusTitle)
-        val body = stringResource(R.string.native_quickAdd_focusBody)
         Text(
             text =
                 buildAnnotatedString {
@@ -330,6 +351,59 @@ private fun ConflictNotice(
                 contentPadding = PaddingValues(horizontal = 12.dp),
                 modifier = Modifier.weight(1f),
             ) { Text(stringResource(R.string.native_quickAdd_conflictTomorrow), maxLines = 1) }
+            Button(
+                onClick = onPickProject,
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = tint,
+                        contentColor = MaterialTheme.colorScheme.onTertiary,
+                    ),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier.weight(WIDE_BUTTON_WEIGHT),
+            ) { Text(stringResource(R.string.native_quickAdd_conflictPickProject), maxLines = 1) }
+        }
+    }
+}
+
+@Composable
+private fun WeekConflictNotice(
+    projectTitle: String,
+    onNextMonday: () -> Unit,
+    onPickProject: () -> Unit,
+) {
+    val tint = MaterialTheme.colorScheme.tertiary
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp)
+                .background(tint.copy(alpha = CONFLICT_FILL_ALPHA), RoundedCornerShape(12.dp))
+                .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+            Icon(Icons.Outlined.Lock, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.native_quickAdd_weekConflictTitle, projectTitle),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.native_quickAdd_weekConflictBody),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = onNextMonday,
+                border = BorderStroke(1.dp, tint),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = tint),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier.weight(1f),
+            ) { Text(stringResource(R.string.native_quickAdd_weekConflictNextMonday), maxLines = 1) }
             Button(
                 onClick = onPickProject,
                 colors =

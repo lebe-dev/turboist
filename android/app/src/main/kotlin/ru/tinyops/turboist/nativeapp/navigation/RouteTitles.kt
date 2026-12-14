@@ -25,6 +25,7 @@ object RouteTitles {
             SettingsGeneralRoute::class to R.string.native_settings_section_general,
             SettingsWorkspaceRoute::class to R.string.native_settings_section_workspace,
             SettingsRulesRoute::class to R.string.native_settings_section_rules,
+            SettingsRestrictionsRoute::class to R.string.native_settings_section_restrictions,
             SettingsSecurityRoute::class to R.string.native_settings_section_security,
             SettingsDeviceRoute::class to R.string.native_settings_deviceHeading,
             SettingsAboutRoute::class to R.string.native_settings_aboutHeading,

@@ -8,6 +8,8 @@ import ru.tinyops.turboist.core.model.LinkTitleRule
 import ru.tinyops.turboist.core.model.ProjectSuggestionRule
 import ru.tinyops.turboist.core.network.ServerUrl
 import ru.tinyops.turboist.core.network.dto.PatchUserSettingsRequest
+import ru.tinyops.turboist.core.sync.write.ProjectEdit
+import ru.tinyops.turboist.core.sync.write.ProjectWriteRepo
 import ru.tinyops.turboist.core.sync.write.SettingsWriteRepo
 import ru.tinyops.turboist.nativeapp.auth.LocalReplica
 import ru.tinyops.turboist.nativeapp.auth.SessionManager
@@ -28,6 +30,7 @@ class WriteRepoSettingsActions
     @Inject
     constructor(
         private val settings: SettingsWriteRepo,
+        private val projects: ProjectWriteRepo,
     ) : SettingsActions {
         override suspend fun patchUserSettings(edit: PatchUserSettingsRequest) {
             settings.patchUserSettings(edit)
@@ -47,6 +50,17 @@ class WriteRepoSettingsActions
             rules: List<LinkTitleRule>?,
         ) {
             settings.putLinkTitles(enabled = enabled, template = template, rules = rules)
+        }
+
+        override suspend fun setProjectLockExemptions(
+            projectLocalId: Long,
+            todayLockExempt: Boolean?,
+            weekLockExempt: Boolean?,
+        ) {
+            projects.patch(
+                projectLocalId,
+                ProjectEdit(todayLockExempt = todayLockExempt, weekLockExempt = weekLockExempt),
+            )
         }
     }
 

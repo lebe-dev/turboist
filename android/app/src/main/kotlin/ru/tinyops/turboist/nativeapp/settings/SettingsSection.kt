@@ -19,6 +19,9 @@ enum class SettingsSection {
     /** The installation's two rule lists and the two label lists. */
     RULES,
 
+    /** Focus locks and per-project lock exemptions. */
+    RESTRICTIONS,
+
     /** How the account is signed into, and what else can reach it. */
     SECURITY,
 

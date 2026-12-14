@@ -120,7 +120,6 @@ class ProjectScreensTest {
             onTogglePin = { record("togglePin") },
             onSetTroiki = { record("troiki ${it?.wire}") },
             onSetPrivate = { record("private $it") },
-            onSetTodayLockExempt = {},
             onDelete = { record("delete") },
         )
 
