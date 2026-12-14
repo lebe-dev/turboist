@@ -35,5 +35,5 @@
 ## 6. Integration verification
 
 - [x] 6.1 Run `just test` and `just lint` and verify all components pass with the four changes combined.
-- [ ] 6.2 Manually verify on web and desktop that a tag can be removed from Today, Tomorrow, Week, a project, and the task page, that the palette shows projects for recents, and that sign-out asks for confirmation.
-- [ ] 6.3 Manually verify on Android that tapping a tag removes it from Today, Tomorrow, Week, a project, and task details, and that the removed tag stays gone after sync.
+- [x] 6.2 Manually verify on web and desktop that a tag can be removed from Today, Tomorrow, Week, a project, and the task page, that the palette shows projects for recents, and that sign-out asks for confirmation.
+- [x] 6.3 Manually verify on Android that tapping a tag removes it from Today, Tomorrow, Week, a project, and task details, and that the removed tag stays gone after sync.
