@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -944,4 +945,110 @@ func TestProjectScopeE2E_FailClosedDeletion(t *testing.T) {
 		"projectType": "software",
 	}))
 	assertForbidden(t, resp, body)
+}
+
+func TestProjectScope_E2E_LiveTokenPermissionUpdate(t *testing.T) {
+	f := setupProjectScopeE2E(t)
+
+	tokID, tok := issueAPITokenViaHTTP(t, f.env, map[string]any{
+		"name":             "live-update-tok",
+		"scopes":           []string{"projects:read", "tasks:read"},
+		"projectScopeMode": "project_type",
+		"projectType":      "software",
+	})
+	patchURL := fmt.Sprintf("/api/v1/api-tokens/%d", tokID)
+
+	// Initial state: software project allowed, generic project and inbox forbidden, tasks:write forbidden.
+	resp, body := doReq(t, f.env.app, tokenReq(http.MethodGet, fmt.Sprintf("/api/v1/projects/%d", f.swProj.ID), tok, nil))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("initial GET swProj: got %d; body: %s", resp.StatusCode, body)
+	}
+	resp, body = doReq(t, f.env.app, tokenReq(http.MethodGet, fmt.Sprintf("/api/v1/projects/%d", f.genProj.ID), tok, nil))
+	assertForbidden(t, resp, body)
+	resp, body = doReq(t, f.env.app, tokenReq(http.MethodGet, "/api/v1/inbox", tok, nil))
+	assertForbidden(t, resp, body)
+	resp, body = doReq(t, f.env.app, tokenReq(http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/tasks", f.swProj.ID), tok, map[string]any{
+		"title": "Blocked write",
+	}))
+	assertForbidden(t, resp, body)
+
+	perms := mcpPermissions(t, f.env.app, tok)
+	if perms.FullAccess {
+		t.Fatalf("initial FullAccess = true, want false")
+	}
+	if !slices.Equal(perms.GrantedScopes, []string{"projects:read", "tasks:read"}) {
+		t.Fatalf("initial GrantedScopes = %v", perms.GrantedScopes)
+	}
+	if perms.ProjectScopeMode != model.ProjectScopeProjectType || perms.ProjectType == nil || *perms.ProjectType != model.ProjectTypeSoftware {
+		t.Fatalf("initial ProjectScope = (%q, %v), want (project_type, software)", perms.ProjectScopeMode, perms.ProjectType)
+	}
+
+	// Switch token to explicit genProj + tasks:write via PATCH.
+	resp, body = doReq(t, f.env.app, f.env.authedReq(t, http.MethodPatch, patchURL, map[string]any{
+		"scopes":           []string{"projects:read", "tasks:read", "tasks:write"},
+		"projectScopeMode": "projects",
+		"projectIds":       []int64{f.genProj.ID},
+	}))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH to projects: got %d; body: %s", resp.StatusCode, body)
+	}
+
+	// Immediately enforced: genProj allowed + writable, swProj and inbox forbidden.
+	resp, body = doReq(t, f.env.app, tokenReq(http.MethodGet, fmt.Sprintf("/api/v1/projects/%d", f.genProj.ID), tok, nil))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("after PATCH GET genProj: got %d; body: %s", resp.StatusCode, body)
+	}
+	resp, body = doReq(t, f.env.app, tokenReq(http.MethodGet, fmt.Sprintf("/api/v1/projects/%d", f.swProj.ID), tok, nil))
+	assertForbidden(t, resp, body)
+	resp, body = doReq(t, f.env.app, tokenReq(http.MethodGet, "/api/v1/inbox", tok, nil))
+	assertForbidden(t, resp, body)
+	resp, body = doReq(t, f.env.app, tokenReq(http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/tasks", f.genProj.ID), tok, map[string]any{
+		"title": "Allowed after PATCH",
+	}))
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("after PATCH POST genProj task: got %d; body: %s", resp.StatusCode, body)
+	}
+
+	perms = mcpPermissions(t, f.env.app, tok)
+	if perms.FullAccess {
+		t.Fatalf("after PATCH FullAccess = true, want false")
+	}
+	if !slices.Equal(perms.GrantedScopes, []string{"projects:read", "tasks:read", "tasks:write"}) {
+		t.Fatalf("after PATCH GrantedScopes = %v", perms.GrantedScopes)
+	}
+	if perms.ProjectScopeMode != model.ProjectScopeProjects || perms.ProjectType != nil || !slices.Equal(perms.ProjectIDs, []int64{f.genProj.ID}) {
+		t.Fatalf("after PATCH ProjectScope = (%q, %v, %v)", perms.ProjectScopeMode, perms.ProjectType, perms.ProjectIDs)
+	}
+
+	// Widen token to wildcard + all projects via PATCH.
+	resp, body = doReq(t, f.env.app, f.env.authedReq(t, http.MethodPatch, patchURL, map[string]any{
+		"scopes":           []string{"*"},
+		"projectScopeMode": "all",
+	}))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH to all: got %d; body: %s", resp.StatusCode, body)
+	}
+
+	// Immediately enforced: both projects and inbox are accessible, MCP reports fullAccess=true.
+	for _, path := range []string{
+		fmt.Sprintf("/api/v1/projects/%d", f.swProj.ID),
+		fmt.Sprintf("/api/v1/projects/%d", f.genProj.ID),
+		"/api/v1/inbox",
+	} {
+		resp, body = doReq(t, f.env.app, tokenReq(http.MethodGet, path, tok, nil))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("after widen GET %s: got %d; body: %s", path, resp.StatusCode, body)
+		}
+	}
+
+	perms = mcpPermissions(t, f.env.app, tok)
+	if !perms.FullAccess {
+		t.Fatalf("after widen FullAccess = false, want true")
+	}
+	if !slices.Equal(perms.GrantedScopes, []string{"*"}) {
+		t.Fatalf("after widen GrantedScopes = %v", perms.GrantedScopes)
+	}
+	if perms.ProjectScopeMode != model.ProjectScopeAll || perms.ProjectType != nil || len(perms.ProjectIDs) != 0 {
+		t.Fatalf("after widen ProjectScope = (%q, %v, %v)", perms.ProjectScopeMode, perms.ProjectType, perms.ProjectIDs)
+	}
 }

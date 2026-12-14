@@ -17,6 +17,7 @@ import (
 //
 //	POST   /api/v1/api-tokens      -> create a token; plaintext value returned only here
 //	GET    /api/v1/api-tokens      -> list user's tokens (metadata only)
+//	PATCH  /api/v1/api-tokens/:id  -> update token scopes and/or project scope
 //	DELETE /api/v1/api-tokens/:id  -> revoke a token
 //
 // All routes require a JWT session; API-token authentication is rejected by
@@ -41,6 +42,7 @@ func (h *APITokensHandler) WithProjectRepo(projects *repo.ProjectRepo) *APIToken
 func (h *APITokensHandler) Register(r fiber.Router) {
 	r.Post("/", h.create)
 	r.Get("/", h.list)
+	r.Patch("/:id", h.update)
 	r.Delete("/:id", h.delete)
 }
 
@@ -48,6 +50,7 @@ const apiTokenNameMaxLen = 64
 
 const (
 	opAPITokenCreate = "handler.APIToken.Create"
+	opAPITokenUpdate = "handler.APIToken.Update"
 	opAPITokenDelete = "handler.APIToken.Delete"
 )
 
@@ -78,6 +81,29 @@ type apiTokenCreateReq struct {
 	ProjectScopeMode model.ProjectScopeMode `json:"projectScopeMode"`
 	ProjectType      *model.ProjectType     `json:"projectType"`
 	ProjectIDs       []int64                `json:"projectIds"`
+}
+
+type apiTokenUpdateReq struct {
+	Scopes           *[]string               `json:"scopes"`
+	ProjectScopeMode *model.ProjectScopeMode `json:"projectScopeMode"`
+	ProjectType      *model.ProjectType      `json:"projectType"`
+	ProjectIDs       *[]int64                `json:"projectIds"`
+}
+
+func (h *APITokensHandler) validateProjectIDsExist(c fiber.Ctx, op string, projectIDs []int64) error {
+	if h.projects == nil {
+		return nil
+	}
+	for _, pid := range projectIDs {
+		if _, err := h.projects.Get(c.Context(), pid); err != nil {
+			if errors.Is(err, repo.ErrNotFound) {
+				logValidation(c, op, "unknown project id", slog.Int64("project_id", pid))
+				return httpapi.ErrUnprocessable("unknown project_id")
+			}
+			return httpapi.ErrInternal("check project existence").WithCause(err)
+		}
+	}
+	return nil
 }
 
 func normalizeProjectScopeResponse(ps model.ProjectScope) (model.ProjectScopeMode, *model.ProjectType, []int64) {
@@ -134,15 +160,9 @@ func (h *APITokensHandler) create(c fiber.Ctx) error {
 		logValidation(c, opAPITokenCreate, "invalid project scope", slog.String("err", err.Error()))
 		return httpapi.ErrUnprocessable(err.Error())
 	}
-	if scope.Mode == model.ProjectScopeProjects && h.projects != nil {
-		for _, pid := range scope.ProjectIDs {
-			if _, err := h.projects.Get(c.Context(), pid); err != nil {
-				if errors.Is(err, repo.ErrNotFound) {
-					logValidation(c, opAPITokenCreate, "unknown project id", slog.Int64("project_id", pid))
-					return httpapi.ErrUnprocessable("unknown project_id")
-				}
-				return httpapi.ErrInternal("check project existence").WithCause(err)
-			}
+	if scope.Mode == model.ProjectScopeProjects {
+		if err := h.validateProjectIDsExist(c, opAPITokenCreate, scope.ProjectIDs); err != nil {
+			return err
 		}
 	}
 
@@ -191,6 +211,75 @@ func (h *APITokensHandler) list(c fiber.Ctx) error {
 		out = append(out, toAPITokenResp(&tokens[i]))
 	}
 	return c.JSON(out)
+}
+
+func (h *APITokensHandler) update(c fiber.Ctx) error {
+	userID := httpapi.GetUserID(c)
+	if userID == 0 {
+		return httpapi.ErrAuthInvalid(msgMissingAuthClaims)
+	}
+	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
+	if err != nil || id <= 0 {
+		logValidation(c, opAPITokenUpdate, "invalid id")
+		return httpapi.ErrValidation("invalid id")
+	}
+	logEntry(c, opAPITokenUpdate, slog.Int64("token_id", id), slog.Int64("user_id", userID))
+	var req apiTokenUpdateReq
+	if err := c.Bind().JSON(&req); err != nil {
+		logValidation(c, opAPITokenUpdate, "invalid JSON")
+		return httpapi.ErrValidation("invalid JSON")
+	}
+	if req.ProjectScopeMode == nil && (req.ProjectType != nil || req.ProjectIDs != nil) {
+		logValidation(c, opAPITokenUpdate, "projectScopeMode required with projectType or projectIds")
+		return httpapi.ErrUnprocessable("project_scope_mode is required when project_type or project_ids is provided")
+	}
+	if req.Scopes == nil && req.ProjectScopeMode == nil {
+		logValidation(c, opAPITokenUpdate, "empty update payload")
+		return httpapi.ErrUnprocessable("at least one of scopes or project_scope_mode is required")
+	}
+
+	var upd repo.APITokenPermissionsUpdate
+	if req.Scopes != nil {
+		if err := auth.ValidateScopes(*req.Scopes); err != nil {
+			logValidation(c, opAPITokenUpdate, "invalid scopes", slog.String("err", err.Error()))
+			return httpapi.ErrUnprocessable(err.Error())
+		}
+		upd.Scopes = req.Scopes
+	}
+	if req.ProjectScopeMode != nil {
+		if *req.ProjectScopeMode == "" {
+			logValidation(c, opAPITokenUpdate, "empty projectScopeMode")
+			return httpapi.ErrUnprocessable("invalid project_scope_mode")
+		}
+		var projectIDs []int64
+		if req.ProjectIDs != nil {
+			projectIDs = *req.ProjectIDs
+		}
+		scope, err := auth.ValidateProjectScope(*req.ProjectScopeMode, req.ProjectType, projectIDs)
+		if err != nil {
+			logValidation(c, opAPITokenUpdate, "invalid project scope", slog.String("err", err.Error()))
+			return httpapi.ErrUnprocessable(err.Error())
+		}
+		if scope.Mode == model.ProjectScopeProjects {
+			if err := h.validateProjectIDsExist(c, opAPITokenUpdate, scope.ProjectIDs); err != nil {
+				return err
+			}
+		}
+		upd.ProjectScope = &scope
+	}
+
+	updated, err := h.repo.UpdatePermissions(c.Context(), id, userID, upd)
+	if err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			return httpapi.ErrNotFound("api token not found")
+		}
+		return httpapi.ErrInternal("update api token").WithCause(err)
+	}
+	logMutation(c, opAPITokenUpdate,
+		slog.Int64("token_id", updated.ID),
+		slog.Int64("user_id", userID),
+	)
+	return c.JSON(toAPITokenResp(updated))
 }
 
 func (h *APITokensHandler) delete(c fiber.Ctx) error {

@@ -252,6 +252,7 @@ func Operations() []openapi.Operation {
 		{Method: del, Path: "/api/v1/sessions/:id", Tag: tagAccount, Auth: jwt, Summary: "Revoke a session"},
 		{Method: get, Path: "/api/v1/api-tokens", Tag: tagAccount, Auth: jwt, Summary: "List API tokens", Response: []apiTokenResp{}},
 		{Method: post, Path: "/api/v1/api-tokens", Tag: tagAccount, Auth: jwt, Summary: "Issue an API token", Request: apiTokenCreateReq{}, Response: apiTokenCreateResp{}, Status: http.StatusCreated},
+		{Method: patch, Path: "/api/v1/api-tokens/:id", Tag: tagAccount, Auth: jwt, Summary: "Update API token permissions", Request: apiTokenUpdateReq{}, Response: apiTokenResp{}},
 		{Method: del, Path: "/api/v1/api-tokens/:id", Tag: tagAccount, Auth: jwt, Summary: "Revoke an API token"},
 		{Method: get, Path: "/api/v1/passkeys", Tag: tagAccount, Auth: jwt, Summary: "List passkeys", Response: []dto.PasskeyDTO{}},
 		{Method: post, Path: "/api/v1/passkeys/register/begin", Tag: tagAccount, Auth: jwt, Summary: "Start a passkey registration ceremony", Response: dto.PasskeyCeremonyResponse{}},

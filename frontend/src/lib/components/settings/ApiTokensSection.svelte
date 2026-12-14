@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import TrashIcon from 'phosphor-svelte/lib/Trash';
+	import PencilSimpleIcon from 'phosphor-svelte/lib/PencilSimple';
 	import CopyIcon from 'phosphor-svelte/lib/Copy';
 	import PlusIcon from 'phosphor-svelte/lib/Plus';
 	import ArrowSquareOutIcon from 'phosphor-svelte/lib/ArrowSquareOut';
@@ -16,7 +17,8 @@
 		type APITokenWithSecret,
 		type Project,
 		type ProjectScopeMode,
-		type ProjectType
+		type ProjectType,
+		type UpdateAPITokenRequest
 	} from '$lib/api';
 	import type { CreateAPITokenOptions } from '$lib/api/endpoints/api-tokens';
 	import { describeError } from '$lib/utils/taskActions';
@@ -29,12 +31,63 @@
 	type ResourceKey = (typeof SCOPE_RESOURCES)[number]['resource'];
 	type ScopeState = Record<ResourceKey, { read: boolean; write: boolean }>;
 
+	interface PermissionsFormState {
+		fullAccess: boolean;
+		scopesState: ScopeState;
+		projectScopeMode: ProjectScopeMode;
+		selectedProjectType: ProjectType | null;
+		selectedProjectIds: number[];
+		projectSearch: string;
+	}
+
 	function makeEmptyScopes(): ScopeState {
 		const result = {} as ScopeState;
 		for (const r of SCOPE_RESOURCES) {
 			result[r.resource] = { read: false, write: false };
 		}
 		return result;
+	}
+
+	function parseScopesToState(scopes: string[]): { fullAccess: boolean; scopesState: ScopeState } {
+		if (scopes.includes('*')) {
+			return { fullAccess: true, scopesState: makeEmptyScopes() };
+		}
+		const next = makeEmptyScopes();
+		for (const scope of scopes) {
+			const [resource, action] = scope.split(':');
+			if (!(resource in next)) continue;
+			const key = resource as ResourceKey;
+			if (action === 'write') {
+				next[key].read = true;
+				next[key].write = true;
+			} else if (action === 'read') {
+				next[key].read = true;
+			}
+		}
+		return { fullAccess: false, scopesState: next };
+	}
+
+	function makePermissionsFormState(token?: APIToken): PermissionsFormState {
+		if (!token) {
+			return {
+				fullAccess: false,
+				scopesState: makeEmptyScopes(),
+				projectScopeMode: 'all',
+				selectedProjectType: null,
+				selectedProjectIds: [],
+				projectSearch: ''
+			};
+		}
+		const { fullAccess, scopesState } = parseScopesToState(token.scopes ?? []);
+		const mode = token.projectScopeMode ?? 'all';
+		return {
+			fullAccess,
+			scopesState,
+			projectScopeMode: mode,
+			selectedProjectType: mode === 'project_type' ? (token.projectType ?? null) : null,
+			selectedProjectIds: mode === 'projects' ? [...(token.projectIds ?? [])] : [],
+			projectSearch: ''
+		};
 	}
 
 	let tokens = $state<APIToken[]>([]);
@@ -45,39 +98,47 @@
 	let pendingDeleteId = $state<number | null>(null);
 	let deleteOpen = $state(false);
 
-	let fullAccess = $state(false);
-	let scopesState = $state<ScopeState>(makeEmptyScopes());
-
 	let availableProjects = $state<Project[]>([]);
-	let projectScopeMode = $state<ProjectScopeMode>('all');
-	let selectedProjectType = $state<ProjectType | null>(null);
-	let selectedProjectIds = $state<number[]>([]);
-	let projectSearch = $state('');
+	let createForm = $state<PermissionsFormState>(makePermissionsFormState());
+
+	let editingToken = $state<APIToken | null>(null);
+	let editForm = $state<PermissionsFormState>(makePermissionsFormState());
+	let savingEdit = $state(false);
 
 	const projectsById = $derived(new Map(availableProjects.map((p) => [p.id, p])));
 
-	const filteredProjects = $derived.by(() => {
-		const q = projectSearch.trim().toLowerCase();
+	function filteredProjectsFor(search: string): Project[] {
+		const q = search.trim().toLowerCase();
 		if (!q) return availableProjects;
 		return availableProjects.filter((p) => p.title.toLowerCase().includes(q));
-	});
+	}
 
-	const hasAnyScope = $derived(
-		fullAccess ||
-			SCOPE_RESOURCES.some((r) => scopesState[r.resource].read || scopesState[r.resource].write)
-	);
+	function hasAnyScope(form: PermissionsFormState): boolean {
+		return (
+			form.fullAccess ||
+			SCOPE_RESOURCES.some(
+				(r) => form.scopesState[r.resource].read || form.scopesState[r.resource].write
+			)
+		);
+	}
 
-	const isProjectScopeValid = $derived(
-		projectScopeMode === 'all' ||
-			(projectScopeMode === 'project_type' && selectedProjectType !== null) ||
-			(projectScopeMode === 'projects' && selectedProjectIds.length > 0)
-	);
+	function isProjectScopeValid(form: PermissionsFormState): boolean {
+		return (
+			form.projectScopeMode === 'all' ||
+			(form.projectScopeMode === 'project_type' && form.selectedProjectType !== null) ||
+			(form.projectScopeMode === 'projects' && form.selectedProjectIds.length > 0)
+		);
+	}
 
-	function normalizeScopes(): string[] {
-		if (fullAccess) return ['*'];
+	function isPermissionsValid(form: PermissionsFormState): boolean {
+		return hasAnyScope(form) && isProjectScopeValid(form);
+	}
+
+	function normalizeScopes(form: PermissionsFormState): string[] {
+		if (form.fullAccess) return ['*'];
 		const result: string[] = [];
 		for (const r of SCOPE_RESOURCES) {
-			const s = scopesState[r.resource];
+			const s = form.scopesState[r.resource];
 			if (s.write && r.hasWrite) {
 				result.push(`${r.resource}:read`, `${r.resource}:write`);
 			} else if (s.read) {
@@ -87,65 +148,87 @@
 		return Array.from(new Set(result));
 	}
 
-	function applyPresetFull() {
-		fullAccess = true;
+	function buildProjectScopeOptions(form: PermissionsFormState): CreateAPITokenOptions {
+		if (form.projectScopeMode === 'project_type') {
+			return { projectScopeMode: 'project_type', projectType: form.selectedProjectType };
+		}
+		if (form.projectScopeMode === 'projects') {
+			return { projectScopeMode: 'projects', projectIds: [...form.selectedProjectIds] };
+		}
+		return { projectScopeMode: 'all' };
 	}
 
-	function applyPresetReadonly() {
-		fullAccess = false;
+	function validatePermissionsForm(form: PermissionsFormState): string[] | null {
+		const scopes = normalizeScopes(form);
+		if (scopes.length === 0) {
+			toast.error($t('settings.api.scopes.emptyError'));
+			return null;
+		}
+		if (form.projectScopeMode === 'project_type' && !form.selectedProjectType) {
+			toast.error($t('settings.api.projectScope.typeRequired'));
+			return null;
+		}
+		if (form.projectScopeMode === 'projects' && form.selectedProjectIds.length === 0) {
+			toast.error($t('settings.api.projectScope.projectsRequired'));
+			return null;
+		}
+		return scopes;
+	}
+
+	function applyPresetFull(form: PermissionsFormState) {
+		form.fullAccess = true;
+	}
+
+	function applyPresetReadonly(form: PermissionsFormState) {
+		form.fullAccess = false;
 		const next = makeEmptyScopes();
 		for (const r of SCOPE_RESOURCES) {
 			next[r.resource].read = true;
 		}
-		scopesState = next;
+		form.scopesState = next;
 	}
 
-	function applyPresetTasksFull() {
-		fullAccess = false;
+	function applyPresetTasksFull(form: PermissionsFormState) {
+		form.fullAccess = false;
 		const next = makeEmptyScopes();
 		next.tasks.read = true;
 		next.tasks.write = true;
-		scopesState = next;
+		form.scopesState = next;
 	}
 
-	function onReadToggle(resource: ResourceKey, checked: boolean) {
-		fullAccess = false;
-		scopesState[resource].read = checked;
+	function onReadToggle(form: PermissionsFormState, resource: ResourceKey, checked: boolean) {
+		form.fullAccess = false;
+		form.scopesState[resource].read = checked;
 		if (!checked) {
-			scopesState[resource].write = false;
+			form.scopesState[resource].write = false;
 		}
 	}
 
-	function onWriteToggle(resource: ResourceKey, checked: boolean) {
-		fullAccess = false;
-		scopesState[resource].write = checked;
+	function onWriteToggle(form: PermissionsFormState, resource: ResourceKey, checked: boolean) {
+		form.fullAccess = false;
+		form.scopesState[resource].write = checked;
 		if (checked) {
-			scopesState[resource].read = true;
+			form.scopesState[resource].read = true;
 		}
 	}
 
-	function setProjectScopeMode(mode: ProjectScopeMode) {
-		projectScopeMode = mode;
+	function setProjectScopeMode(form: PermissionsFormState, mode: ProjectScopeMode) {
+		form.projectScopeMode = mode;
 	}
 
-	function toggleProject(id: number, checked: boolean) {
+	function toggleProject(form: PermissionsFormState, id: number, checked: boolean) {
 		if (checked) {
-			if (!selectedProjectIds.includes(id)) {
-				selectedProjectIds = [...selectedProjectIds, id];
+			if (!form.selectedProjectIds.includes(id)) {
+				form.selectedProjectIds = [...form.selectedProjectIds, id];
 			}
 		} else {
-			selectedProjectIds = selectedProjectIds.filter((pid) => pid !== id);
+			form.selectedProjectIds = form.selectedProjectIds.filter((pid) => pid !== id);
 		}
 	}
 
-	function resetForm() {
+	function resetCreateForm() {
 		newName = '';
-		fullAccess = false;
-		scopesState = makeEmptyScopes();
-		projectScopeMode = 'all';
-		selectedProjectType = null;
-		selectedProjectIds = [];
-		projectSearch = '';
+		createForm = makePermissionsFormState();
 	}
 
 	onMount(async () => {
@@ -180,27 +263,11 @@
 	async function onGenerate() {
 		const name = newName.trim();
 		if (!name || creating) return;
-		const scopes = normalizeScopes();
-		if (scopes.length === 0) {
-			toast.error($t('settings.api.scopes.emptyError'));
-			return;
-		}
-		if (projectScopeMode === 'project_type' && !selectedProjectType) {
-			toast.error($t('settings.api.projectScope.typeRequired'));
-			return;
-		}
-		if (projectScopeMode === 'projects' && selectedProjectIds.length === 0) {
-			toast.error($t('settings.api.projectScope.projectsRequired'));
-			return;
-		}
+		const scopes = validatePermissionsForm(createForm);
+		if (!scopes) return;
 		const client = getApiClient();
 		if (!client) return;
-		const options: CreateAPITokenOptions =
-			projectScopeMode === 'project_type'
-				? { projectScopeMode: 'project_type', projectType: selectedProjectType }
-				: projectScopeMode === 'projects'
-					? { projectScopeMode: 'projects', projectIds: selectedProjectIds }
-					: { projectScopeMode: 'all' };
+		const options = buildProjectScopeOptions(createForm);
 		creating = true;
 		try {
 			const created = await apiTokens.create(client, name, scopes, options);
@@ -217,11 +284,45 @@
 				},
 				...tokens
 			];
-			resetForm();
+			resetCreateForm();
 		} catch (err) {
 			toast.error(describeError(err, $t('settings.api.createFailed')));
 		} finally {
 			creating = false;
+		}
+	}
+
+	function openEdit(tk: APIToken) {
+		editingToken = tk;
+		editForm = makePermissionsFormState(tk);
+	}
+
+	function closeEdit() {
+		if (savingEdit) return;
+		editingToken = null;
+	}
+
+	async function onSaveEdit() {
+		if (!editingToken || savingEdit) return;
+		const scopes = validatePermissionsForm(editForm);
+		if (!scopes) return;
+		const client = getApiClient();
+		if (!client) return;
+		const payload: UpdateAPITokenRequest = {
+			scopes,
+			...buildProjectScopeOptions(editForm)
+		};
+		const id = editingToken.id;
+		savingEdit = true;
+		try {
+			const updated = await apiTokens.update(client, id, payload);
+			tokens = tokens.map((tk) => (tk.id === updated.id ? updated : tk));
+			toast.success($t('settings.api.updateSuccess'));
+			editingToken = null;
+		} catch (err) {
+			toast.error(describeError(err, $t('settings.api.updateFailed')));
+		} finally {
+			savingEdit = false;
 		}
 	}
 
@@ -307,6 +408,231 @@
 	}
 </script>
 
+{#snippet permissionsFields(form: PermissionsFormState, disabled: boolean)}
+	{@const filtered = filteredProjectsFor(form.projectSearch)}
+	<div class="flex flex-col gap-2">
+		<div class="flex flex-wrap items-center gap-2">
+			<span class="text-xs font-medium text-muted-foreground">
+				{$t('settings.api.scopes.presetsLabel')}
+			</span>
+			<Button
+				type="button"
+				variant={form.fullAccess ? 'default' : 'outline'}
+				size="sm"
+				onclick={() => applyPresetFull(form)}
+				{disabled}
+			>
+				{$t('settings.api.scopes.presets.full')}
+			</Button>
+			<Button
+				type="button"
+				variant="outline"
+				size="sm"
+				onclick={() => applyPresetReadonly(form)}
+				{disabled}
+			>
+				{$t('settings.api.scopes.presets.readonly')}
+			</Button>
+			<Button
+				type="button"
+				variant="outline"
+				size="sm"
+				onclick={() => applyPresetTasksFull(form)}
+				{disabled}
+			>
+				{$t('settings.api.scopes.presets.tasksFull')}
+			</Button>
+		</div>
+
+		<div class="overflow-hidden rounded-md border border-border">
+			<table class="w-full text-sm">
+				<thead class="bg-muted/40 text-xs text-muted-foreground">
+					<tr>
+						<th class="px-3 py-1.5 text-left font-medium">
+							{$t('settings.api.scopes.headers.resource')}
+						</th>
+						<th class="w-20 px-3 py-1.5 text-center font-medium">
+							{$t('settings.api.scopes.headers.read')}
+						</th>
+						<th class="w-20 px-3 py-1.5 text-center font-medium">
+							{$t('settings.api.scopes.headers.write')}
+						</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each SCOPE_RESOURCES as r (r.resource)}
+						{@const state = form.scopesState[r.resource]}
+						{@const readChecked = form.fullAccess || state.read}
+						{@const writeChecked = r.hasWrite && (form.fullAccess || state.write)}
+						{@const readDisabled =
+							disabled || form.fullAccess || (r.hasWrite && state.write)}
+						{@const writeDisabled = disabled || form.fullAccess}
+						<tr class="border-t border-border">
+							<td class="px-3 py-1.5">
+								{$t(`settings.api.scopes.resources.${r.resource}`)}
+							</td>
+							<td class="px-3 py-1.5 text-center">
+								<div class="flex justify-center">
+									<Checkbox
+										checked={readChecked}
+										disabled={readDisabled}
+										aria-label={$t(`settings.api.scopes.resources.${r.resource}`) +
+											' — ' +
+											$t('settings.api.scopes.headers.read')}
+										onCheckedChange={(v) => onReadToggle(form, r.resource, v === true)}
+									/>
+								</div>
+							</td>
+							<td class="px-3 py-1.5 text-center">
+								{#if r.hasWrite}
+									<div class="flex justify-center">
+										<Checkbox
+											checked={writeChecked}
+											disabled={writeDisabled}
+											aria-label={$t(`settings.api.scopes.resources.${r.resource}`) +
+												' — ' +
+												$t('settings.api.scopes.headers.write')}
+											onCheckedChange={(v) => onWriteToggle(form, r.resource, v === true)}
+										/>
+									</div>
+								{:else}
+									<span class="text-muted-foreground">—</span>
+								{/if}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+	</div>
+
+	<div class="flex flex-col gap-2">
+		<span class="text-xs font-medium text-muted-foreground">
+			{$t('settings.api.projectScope.title')}
+		</span>
+		<div
+			class="flex flex-wrap gap-2"
+			role="radiogroup"
+			aria-label={$t('settings.api.projectScope.title')}
+		>
+			<Button
+				type="button"
+				role="radio"
+				aria-checked={form.projectScopeMode === 'all'}
+				variant={form.projectScopeMode === 'all' ? 'default' : 'outline'}
+				size="sm"
+				onclick={() => setProjectScopeMode(form, 'all')}
+				{disabled}
+			>
+				{$t('settings.api.projectScope.modes.all')}
+			</Button>
+			<Button
+				type="button"
+				role="radio"
+				aria-checked={form.projectScopeMode === 'project_type'}
+				variant={form.projectScopeMode === 'project_type' ? 'default' : 'outline'}
+				size="sm"
+				onclick={() => setProjectScopeMode(form, 'project_type')}
+				{disabled}
+			>
+				{$t('settings.api.projectScope.modes.projectType')}
+			</Button>
+			<Button
+				type="button"
+				role="radio"
+				aria-checked={form.projectScopeMode === 'projects'}
+				variant={form.projectScopeMode === 'projects' ? 'default' : 'outline'}
+				size="sm"
+				onclick={() => setProjectScopeMode(form, 'projects')}
+				{disabled}
+			>
+				{$t('settings.api.projectScope.modes.projects')}
+			</Button>
+		</div>
+
+		{#if form.projectScopeMode === 'project_type'}
+			<div class="flex flex-col gap-1.5 rounded-md border border-border bg-muted/20 p-3">
+				<span class="text-xs font-medium text-muted-foreground">
+					{$t('settings.api.projectScope.typeLabel')}
+				</span>
+				<div
+					class="flex flex-wrap gap-2"
+					role="radiogroup"
+					aria-label={$t('settings.api.projectScope.typeLabel')}
+				>
+					<Button
+						type="button"
+						role="radio"
+						aria-checked={form.selectedProjectType === 'generic'}
+						variant={form.selectedProjectType === 'generic' ? 'default' : 'outline'}
+						size="sm"
+						onclick={() => (form.selectedProjectType = 'generic')}
+						{disabled}
+					>
+						{$t('settings.api.projectScope.types.generic')}
+					</Button>
+					<Button
+						type="button"
+						role="radio"
+						aria-checked={form.selectedProjectType === 'software'}
+						variant={form.selectedProjectType === 'software' ? 'default' : 'outline'}
+						size="sm"
+						onclick={() => (form.selectedProjectType = 'software')}
+						{disabled}
+					>
+						{$t('settings.api.projectScope.types.software')}
+					</Button>
+				</div>
+				{#if form.selectedProjectType === null}
+					<p class="text-xs text-muted-foreground">
+						{$t('settings.api.projectScope.typeRequired')}
+					</p>
+				{/if}
+			</div>
+		{:else if form.projectScopeMode === 'projects'}
+			<div class="flex flex-col gap-2 rounded-md border border-border bg-muted/20 p-3">
+				<Input
+					type="text"
+					placeholder={$t('settings.api.projectScope.searchPlaceholder')}
+					bind:value={form.projectSearch}
+					{disabled}
+					class="sm:max-w-xs"
+				/>
+				{#if availableProjects.length === 0}
+					<p class="text-xs text-muted-foreground">
+						{$t('settings.api.projectScope.noProjects')}
+					</p>
+				{:else if filtered.length === 0}
+					<p class="text-xs text-muted-foreground">
+						{$t('settings.api.projectScope.noMatchingProjects')}
+					</p>
+				{:else}
+					<ul class="flex max-h-44 flex-col gap-1 overflow-y-auto rounded-md border border-border bg-background p-2">
+						{#each filtered as proj (proj.id)}
+							<li>
+								<label class="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-muted/40">
+									<Checkbox
+										checked={form.selectedProjectIds.includes(proj.id)}
+										{disabled}
+										aria-label={proj.title}
+										onCheckedChange={(v) => toggleProject(form, proj.id, v === true)}
+									/>
+									<span class="truncate text-sm">{proj.title}</span>
+								</label>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if form.selectedProjectIds.length === 0}
+					<p class="text-xs text-muted-foreground">
+						{$t('settings.api.projectScope.projectsRequired')}
+					</p>
+				{/if}
+			</div>
+		{/if}
+	</div>
+{/snippet}
+
 <section class="flex flex-col gap-4 rounded-lg border border-border bg-card p-5 shadow-sm">
 	<div class="flex items-start justify-between gap-3">
 		<div class="flex flex-col gap-0.5">
@@ -342,233 +668,13 @@
 			class="sm:max-w-xs"
 		/>
 
-		<div class="flex flex-col gap-2">
-			<div class="flex flex-wrap items-center gap-2">
-				<span class="text-xs font-medium text-muted-foreground">
-					{$t('settings.api.scopes.presetsLabel')}
-				</span>
-				<Button
-					type="button"
-					variant={fullAccess ? 'default' : 'outline'}
-					size="sm"
-					onclick={applyPresetFull}
-					disabled={creating}
-				>
-					{$t('settings.api.scopes.presets.full')}
-				</Button>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					onclick={applyPresetReadonly}
-					disabled={creating}
-				>
-					{$t('settings.api.scopes.presets.readonly')}
-				</Button>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					onclick={applyPresetTasksFull}
-					disabled={creating}
-				>
-					{$t('settings.api.scopes.presets.tasksFull')}
-				</Button>
-			</div>
-
-			<div class="overflow-hidden rounded-md border border-border">
-				<table class="w-full text-sm">
-					<thead class="bg-muted/40 text-xs text-muted-foreground">
-						<tr>
-							<th class="px-3 py-1.5 text-left font-medium">
-								{$t('settings.api.scopes.headers.resource')}
-							</th>
-							<th class="w-20 px-3 py-1.5 text-center font-medium">
-								{$t('settings.api.scopes.headers.read')}
-							</th>
-							<th class="w-20 px-3 py-1.5 text-center font-medium">
-								{$t('settings.api.scopes.headers.write')}
-							</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each SCOPE_RESOURCES as r (r.resource)}
-							{@const state = scopesState[r.resource]}
-							{@const readChecked = fullAccess || state.read}
-							{@const writeChecked = r.hasWrite && (fullAccess || state.write)}
-							{@const readDisabled =
-								creating || fullAccess || (r.hasWrite && state.write)}
-							{@const writeDisabled = creating || fullAccess}
-							<tr class="border-t border-border">
-								<td class="px-3 py-1.5">
-									{$t(`settings.api.scopes.resources.${r.resource}`)}
-								</td>
-								<td class="px-3 py-1.5 text-center">
-									<div class="flex justify-center">
-										<Checkbox
-											checked={readChecked}
-											disabled={readDisabled}
-											aria-label={$t(`settings.api.scopes.resources.${r.resource}`) +
-												' — ' +
-												$t('settings.api.scopes.headers.read')}
-											onCheckedChange={(v) => onReadToggle(r.resource, v === true)}
-										/>
-									</div>
-								</td>
-								<td class="px-3 py-1.5 text-center">
-									{#if r.hasWrite}
-										<div class="flex justify-center">
-											<Checkbox
-												checked={writeChecked}
-												disabled={writeDisabled}
-												aria-label={$t(`settings.api.scopes.resources.${r.resource}`) +
-													' — ' +
-													$t('settings.api.scopes.headers.write')}
-												onCheckedChange={(v) => onWriteToggle(r.resource, v === true)}
-											/>
-										</div>
-									{:else}
-										<span class="text-muted-foreground">—</span>
-									{/if}
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-		</div>
-
-		<div class="flex flex-col gap-2">
-			<span class="text-xs font-medium text-muted-foreground">
-				{$t('settings.api.projectScope.title')}
-			</span>
-			<div
-				class="flex flex-wrap gap-2"
-				role="radiogroup"
-				aria-label={$t('settings.api.projectScope.title')}
-			>
-				<Button
-					type="button"
-					role="radio"
-					aria-checked={projectScopeMode === 'all'}
-					variant={projectScopeMode === 'all' ? 'default' : 'outline'}
-					size="sm"
-					onclick={() => setProjectScopeMode('all')}
-					disabled={creating}
-				>
-					{$t('settings.api.projectScope.modes.all')}
-				</Button>
-				<Button
-					type="button"
-					role="radio"
-					aria-checked={projectScopeMode === 'project_type'}
-					variant={projectScopeMode === 'project_type' ? 'default' : 'outline'}
-					size="sm"
-					onclick={() => setProjectScopeMode('project_type')}
-					disabled={creating}
-				>
-					{$t('settings.api.projectScope.modes.projectType')}
-				</Button>
-				<Button
-					type="button"
-					role="radio"
-					aria-checked={projectScopeMode === 'projects'}
-					variant={projectScopeMode === 'projects' ? 'default' : 'outline'}
-					size="sm"
-					onclick={() => setProjectScopeMode('projects')}
-					disabled={creating}
-				>
-					{$t('settings.api.projectScope.modes.projects')}
-				</Button>
-			</div>
-
-			{#if projectScopeMode === 'project_type'}
-				<div class="flex flex-col gap-1.5 rounded-md border border-border bg-muted/20 p-3">
-					<span class="text-xs font-medium text-muted-foreground">
-						{$t('settings.api.projectScope.typeLabel')}
-					</span>
-					<div
-						class="flex flex-wrap gap-2"
-						role="radiogroup"
-						aria-label={$t('settings.api.projectScope.typeLabel')}
-					>
-						<Button
-							type="button"
-							role="radio"
-							aria-checked={selectedProjectType === 'generic'}
-							variant={selectedProjectType === 'generic' ? 'default' : 'outline'}
-							size="sm"
-							onclick={() => (selectedProjectType = 'generic')}
-							disabled={creating}
-						>
-							{$t('settings.api.projectScope.types.generic')}
-						</Button>
-						<Button
-							type="button"
-							role="radio"
-							aria-checked={selectedProjectType === 'software'}
-							variant={selectedProjectType === 'software' ? 'default' : 'outline'}
-							size="sm"
-							onclick={() => (selectedProjectType = 'software')}
-							disabled={creating}
-						>
-							{$t('settings.api.projectScope.types.software')}
-						</Button>
-					</div>
-					{#if selectedProjectType === null}
-						<p class="text-xs text-muted-foreground">
-							{$t('settings.api.projectScope.typeRequired')}
-						</p>
-					{/if}
-				</div>
-			{:else if projectScopeMode === 'projects'}
-				<div class="flex flex-col gap-2 rounded-md border border-border bg-muted/20 p-3">
-					<Input
-						type="text"
-						placeholder={$t('settings.api.projectScope.searchPlaceholder')}
-						bind:value={projectSearch}
-						disabled={creating}
-						class="sm:max-w-xs"
-					/>
-					{#if availableProjects.length === 0}
-						<p class="text-xs text-muted-foreground">
-							{$t('settings.api.projectScope.noProjects')}
-						</p>
-					{:else if filteredProjects.length === 0}
-						<p class="text-xs text-muted-foreground">
-							{$t('settings.api.projectScope.noMatchingProjects')}
-						</p>
-					{:else}
-						<ul class="flex max-h-44 flex-col gap-1 overflow-y-auto rounded-md border border-border bg-background p-2">
-							{#each filteredProjects as proj (proj.id)}
-								<li>
-									<label class="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-muted/40">
-										<Checkbox
-											checked={selectedProjectIds.includes(proj.id)}
-											disabled={creating}
-											aria-label={proj.title}
-											onCheckedChange={(v) => toggleProject(proj.id, v === true)}
-										/>
-										<span class="truncate text-sm">{proj.title}</span>
-									</label>
-								</li>
-							{/each}
-						</ul>
-					{/if}
-					{#if selectedProjectIds.length === 0}
-						<p class="text-xs text-muted-foreground">
-							{$t('settings.api.projectScope.projectsRequired')}
-						</p>
-					{/if}
-				</div>
-			{/if}
-		</div>
+		{@render permissionsFields(createForm, creating)}
 
 		<div>
 			<Button
 				type="submit"
 				variant="secondary"
-				disabled={creating || newName.trim() === '' || !hasAnyScope || !isProjectScopeValid}
+				disabled={creating || newName.trim() === '' || !isPermissionsValid(createForm)}
 			>
 				<PlusIcon class="size-4" />
 				{creating ? $t('settings.api.generating') : $t('settings.api.generate')}
@@ -604,19 +710,65 @@
 							<Badge variant="outline">{projectScopeBadgeLabel(tk)}</Badge>
 						</div>
 					</div>
-					<button
-						type="button"
-						class="rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-destructive"
-						aria-label={$t('settings.api.delete')}
-						onclick={() => askDelete(tk.id)}
-					>
-						<TrashIcon class="size-4" />
-					</button>
+					<div class="flex shrink-0 items-center gap-1">
+						<button
+							type="button"
+							class="rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+							aria-label={$t('settings.api.edit')}
+							title={$t('settings.api.edit')}
+							onclick={() => openEdit(tk)}
+						>
+							<PencilSimpleIcon class="size-4" />
+						</button>
+						<button
+							type="button"
+							class="rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-destructive"
+							aria-label={$t('settings.api.delete')}
+							title={$t('settings.api.delete')}
+							onclick={() => askDelete(tk.id)}
+						>
+							<TrashIcon class="size-4" />
+						</button>
+					</div>
 				</li>
 			{/each}
 		</ul>
 	{/if}
 </section>
+
+<AlertDialog.Root
+	open={editingToken !== null}
+	onOpenChange={(open) => {
+		if (!open) closeEdit();
+	}}
+>
+	<AlertDialog.Content size="lg" class="max-h-[90vh] overflow-y-auto">
+		<AlertDialog.Header>
+			<AlertDialog.Title>
+				{$t('settings.api.editTitle', { values: { name: editingToken?.name ?? '' } })}
+			</AlertDialog.Title>
+			<AlertDialog.Description>{$t('settings.api.editDescription')}</AlertDialog.Description>
+		</AlertDialog.Header>
+		<form
+			class="flex flex-col gap-4"
+			onsubmit={(e) => {
+				e.preventDefault();
+				onSaveEdit();
+			}}
+		>
+			{@render permissionsFields(editForm, savingEdit)}
+
+			<AlertDialog.Footer>
+				<Button type="button" variant="outline" onclick={closeEdit} disabled={savingEdit}>
+					{$t('common.cancel')}
+				</Button>
+				<Button type="submit" disabled={savingEdit || !isPermissionsValid(editForm)}>
+					{savingEdit ? $t('settings.api.saving') : $t('common.save')}
+				</Button>
+			</AlertDialog.Footer>
+		</form>
+	</AlertDialog.Content>
+</AlertDialog.Root>
 
 <AlertDialog.Root bind:open={deleteOpen}>
 	<AlertDialog.Content>

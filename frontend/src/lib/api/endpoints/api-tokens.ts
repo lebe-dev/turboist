@@ -1,5 +1,11 @@
 import type { ApiClient } from '../client';
-import type { APIToken, APITokenWithSecret, ProjectScopeMode, ProjectType } from '../types';
+import type {
+	APIToken,
+	APITokenWithSecret,
+	ProjectScopeMode,
+	ProjectType,
+	UpdateAPITokenRequest
+} from '../types';
 
 export interface CreateAPITokenOptions {
 	projectScopeMode?: ProjectScopeMode;
@@ -21,6 +27,13 @@ export const apiTokens = {
 		return client.fetch('/api/v1/api-tokens', {
 			method: 'POST',
 			body: { name, scopes, ...options }
+		});
+	},
+
+	update(client: ApiClient, id: number, payload: UpdateAPITokenRequest): Promise<APIToken> {
+		return client.fetch(`/api/v1/api-tokens/${id}`, {
+			method: 'PATCH',
+			body: payload
 		});
 	},
 
