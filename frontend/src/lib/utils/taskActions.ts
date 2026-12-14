@@ -8,6 +8,7 @@ import { followUpStore } from '$lib/stores/followUp.svelte';
 import { configStore } from '$lib/stores/config.svelte';
 import { soundStore } from '$lib/stores/sound.svelte';
 import { labelsStore } from '$lib/stores/labels.svelte';
+import { appSettingsStore } from '$lib/stores/appSettings.svelte';
 import {
 	isOverdue,
 	dayStartUtcInTz,
@@ -51,6 +52,8 @@ export function describeError(err: unknown, fallback: string): string {
 		// A write the Today focus lock refused: it would have taken a task from a
 		// project that is not on Today (or from the inbox) into the day.
 		if (err.code === 'today_locked') return tr('task.toast.todayLocked');
+		if (err.code === 'week_locked') return tr('task.toast.weekLocked');
+		if (err.code === 'project_locked') return tr('task.toast.projectLocked');
 		return err.message || fallback;
 	}
 	if (err instanceof Error) return err.message;
@@ -68,6 +71,10 @@ export function describeError(err: unknown, fallback: string): string {
 export function describeCompleteError(err: unknown, fallback: string): string {
 	if (err instanceof ApiError && err.code === 'today_locked')
 		return tr('task.toast.todayLockedComplete');
+	if (err instanceof ApiError && err.code === 'week_locked')
+		return tr('task.toast.weekLockedComplete');
+	if (err instanceof ApiError && err.code === 'project_locked')
+		return tr('task.toast.projectLockedComplete');
 	return describeError(err, fallback);
 }
 
@@ -251,6 +258,27 @@ export async function updateTaskFields(
 	} catch (err) {
 		toast.error(describeError(err, tr('task.toast.failedUpdate')));
 	}
+}
+
+/**
+ * Removes one label from a task in place.
+ *
+ * The request carries the full remaining label set, so every other label stays
+ * on the task. A label produced by an auto-label rule is also recorded in
+ * `removedAutoLabels`, so editing the title does not bring it back. The row only
+ * changes once the request succeeds; `updateTaskFields` reports a failure.
+ */
+export async function removeTaskLabel(
+	task: Task,
+	label: Label,
+	mutator: ListMutator,
+	options: BelongsOption = {}
+): Promise<void> {
+	const labels = task.labels.filter((l) => l.id !== label.id).map((l) => l.name);
+	const isAutoLabel = appSettingsStore.autoLabels.some((rule) => rule.labelIds.includes(label.id));
+	const patch: TaskInput = { labels };
+	if (isAutoLabel) patch.removedAutoLabels = [label.name];
+	await updateTaskFields(task, mutator, patch, options);
 }
 
 // A task moved to another day takes its open subtasks with it, at any depth.
@@ -478,7 +506,15 @@ export async function moveTaskToProject(
 				updated = await tasksApi.complete(client, updated.id);
 				completedHere = true;
 			} catch (err) {
-				if (!(err instanceof ApiError && err.code === 'today_locked')) throw err;
+				if (
+					!(
+						err instanceof ApiError &&
+						(err.code === 'today_locked' ||
+							err.code === 'week_locked' ||
+							err.code === 'project_locked')
+					)
+				)
+					throw err;
 				toast.warning(tr('task.toast.lockedNotCompletedOnMove'));
 			}
 		}

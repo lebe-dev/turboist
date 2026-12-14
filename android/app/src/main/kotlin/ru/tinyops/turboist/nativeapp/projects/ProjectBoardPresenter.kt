@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import ru.tinyops.turboist.core.model.Label
 import ru.tinyops.turboist.core.model.Project
 import ru.tinyops.turboist.core.model.ProjectStatus
 import ru.tinyops.turboist.core.model.ProjectType
@@ -26,9 +27,12 @@ import ru.tinyops.turboist.core.model.view.nestDropRefusal
 import ru.tinyops.turboist.core.sync.write.ProjectEdit
 import ru.tinyops.turboist.core.sync.write.ProjectStatusAction
 import ru.tinyops.turboist.core.sync.write.TaskDestination
+import ru.tinyops.turboist.core.sync.write.TaskEdit
 import ru.tinyops.turboist.nativeapp.sync.SyncScheduler
 import ru.tinyops.turboist.nativeapp.tasks.DependencyAdded
 import ru.tinyops.turboist.nativeapp.tasks.TaskListActions
+import ru.tinyops.turboist.nativeapp.tasks.labelRemovalEdit
+import java.time.LocalDate
 
 /** Everything the project board renders. */
 data class ProjectBoardUiState(
@@ -174,6 +178,8 @@ class ProjectBoardPresenter(
         val completing = task.status != TaskStatus.COMPLETED
         queue(
             locked = if (completing) ProjectMessage.TodayLockedCompletion else ProjectMessage.TodayLocked,
+            weekLocked = if (completing) ProjectMessage.WeekLockedCompletion else ProjectMessage.WeekLocked,
+            projectLocked = if (completing) ProjectMessage.ProjectLockedCompletion else ProjectMessage.ProjectLocked,
         ) {
             if (completing) {
                 taskActions.complete(task.localId)
@@ -188,6 +194,16 @@ class ProjectBoardPresenter(
 
     /** Commits a task to the current week, taking the open work under it along. */
     fun planForWeek(task: Task) = queue { taskActions.planForWeek(task.localId) }
+
+    /** Takes one tag off a task on the board, leaving its other tags on it. */
+    fun removeLabel(
+        task: Task,
+        label: Label,
+    ) {
+        val edit = labelRemovalEdit(task, label)
+        if (edit == TaskEdit()) return
+        queue { taskActions.edit(task.localId, edit) }
+    }
 
     /** Writes down a task in one column, or in the project itself when [sectionLocalId] is null. */
     fun addTask(
@@ -316,8 +332,6 @@ class ProjectBoardPresenter(
 
     fun setPrivate(isPrivate: Boolean) = edit(ProjectEdit(isPrivate = isPrivate))
 
-    fun setTodayLockExempt(exempt: Boolean) = edit(ProjectEdit(todayLockExempt = exempt))
-
     /** Finishes, reopens, abandons, files away or brings back the project. */
     fun setStatus(action: ProjectStatusAction) {
         val projectLocalId = state.value.project?.localId ?: return
@@ -345,6 +359,12 @@ class ProjectBoardPresenter(
         queue { actions.deleteProject(projectLocalId) }
     }
 
+    /** Activates or extends an irreversible work lock on this project until 00:00 of [untilDate]. */
+    fun lockWork(untilDate: LocalDate) {
+        val projectLocalId = state.value.project?.localId ?: return
+        queue { actions.lockProjectWork(projectLocalId, untilDate) }
+    }
+
     private fun edit(change: ProjectEdit) {
         val projectLocalId = state.value.project?.localId ?: return
         queue { actions.editProject(projectLocalId, change) }
@@ -362,9 +382,11 @@ class ProjectBoardPresenter(
 
     private fun queue(
         locked: ProjectMessage = ProjectMessage.TodayLocked,
+        weekLocked: ProjectMessage = ProjectMessage.WeekLocked,
+        projectLocked: ProjectMessage = ProjectMessage.ProjectLocked,
         write: suspend () -> Unit,
     ) {
-        scope.launch { outgoing.reporting(locked, write) }
+        scope.launch { outgoing.reporting(locked, weekLocked, projectLocked, write) }
     }
 
     private companion object {

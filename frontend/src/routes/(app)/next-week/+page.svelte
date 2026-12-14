@@ -2,6 +2,7 @@
 	import ArrowLeftIcon from 'phosphor-svelte/lib/ArrowLeft';
 	import ArrowRightIcon from 'phosphor-svelte/lib/ArrowRight';
 	import CalendarCheckIcon from 'phosphor-svelte/lib/CalendarCheck';
+	import LockSimpleIcon from 'phosphor-svelte/lib/LockSimple';
 	import StackIcon from 'phosphor-svelte/lib/Stack';
 	import { toast } from 'svelte-sonner';
 	import { views as viewsApi } from '$lib/api/endpoints/views';
@@ -14,11 +15,14 @@
 	import ViewHeader from '$lib/components/view/ViewHeader.svelte';
 	import PlanSectionHeader from '$lib/components/view/PlanSectionHeader.svelte';
 	import WeekPlanStats from '$lib/components/view/WeekPlanStats.svelte';
+	import WeekLockButton from '$lib/components/app/WeekLockButton.svelte';
 	import { configStore } from '$lib/stores/config.svelte';
 	import { userStateStore } from '$lib/stores/userState.svelte';
 	import { planStatsStore } from '$lib/stores/planStats.svelte';
 	import { projectsStore } from '$lib/stores/projects.svelte';
 	import { settingsStore } from '$lib/stores/settings.svelte';
+	import { weekLockStore } from '$lib/stores/weekLock.svelte';
+	import { nowStore } from '$lib/stores/now.svelte';
 	import { weekPlanStats } from '$lib/utils/weekPlanStats';
 	import { refreshSidebarBundle } from '$lib/realtime/refresh';
 	import { toggleComplete, describeError } from '$lib/utils/taskActions';
@@ -61,6 +65,7 @@
 	);
 	const weekFull = $derived(weeklyLimit !== null && weekCount >= weeklyLimit);
 	const backlogFull = $derived(backlogLimit !== null && backlogCount >= backlogLimit);
+	const weekLocked = $derived(weekLockStore.isActive(nowStore.now));
 
 	const loader = usePageLoad(
 		async (isValid) => {
@@ -124,6 +129,10 @@
 	}
 
 	async function planForWeek(task: Task): Promise<void> {
+		if (weekLocked) {
+			toast.error($t('page.nextWeek.weekLockedHint'));
+			return;
+		}
 		if (weekFull) {
 			toast.error(
 				$t('page.nextWeek.weeklyLimitReached', {
@@ -165,6 +174,23 @@
 		<p class="text-sm text-muted-foreground">{headerSubtitle}</p>
 		<WeekPlanStats stats={planStats} showTroiki={settingsStore.troikiEnabled} />
 	{/snippet}
+	{#snippet actions()}
+		{#if settingsStore.weekLockEnabled}
+			<WeekLockButton />
+		{/if}
+	{/snippet}
+	{#snippet banner()}
+		{#if weekLocked}
+			<div
+				role="status"
+				data-testid="next-week-lock-banner"
+				class="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground"
+			>
+				<LockSimpleIcon class="size-4 shrink-0 text-primary" weight="fill" />
+				<span>{$t('page.nextWeek.weekLockedBanner')}</span>
+			</div>
+		{/if}
+	{/snippet}
 </ViewHeader>
 
 <div class="grid grid-cols-1 gap-4 px-2 py-3 sm:grid-cols-2 sm:px-4">
@@ -198,13 +224,15 @@
 								<button
 									type="button"
 									onclick={() => void planForWeek(node.task)}
-									disabled={weekFull}
+									disabled={weekFull || weekLocked}
 									aria-label={$t('page.nextWeek.planForWeek')}
-									title={weekFull
-										? $t('page.nextWeek.weeklyLimitReachedShort', {
-												values: { limit: weeklyLimit ?? 0 }
-											})
-										: $t('page.nextWeek.planForWeek')}
+									title={weekLocked
+										? $t('page.nextWeek.weekLockedHint')
+										: weekFull
+											? $t('page.nextWeek.weeklyLimitReachedShort', {
+													values: { limit: weeklyLimit ?? 0 }
+												})
+											: $t('page.nextWeek.planForWeek')}
 									class="flex w-10 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
 								>
 									<ArrowRightIcon class="size-4" weight="bold" />

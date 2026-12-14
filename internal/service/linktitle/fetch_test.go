@@ -166,3 +166,56 @@ func TestRendererRequestURL(t *testing.T) {
 		t.Error("empty template must disable the renderer")
 	}
 }
+
+func TestDirectFetcherYouTubeOEmbed(t *testing.T) {
+	var requestedURL string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/oembed" {
+			t.Fatalf("unexpected path %q", r.URL.Path)
+		}
+		requestedURL = r.URL.Query().Get("url")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"title":"Don't Train the Model","author_name":"Hugging Face"}`))
+	}))
+	defer srv.Close()
+
+	p, err := testFetcher(t, srv).Fetch(context.Background(), mustURL(t, "https://youtu.be/yZS9o1nhwBw?si=abc"))
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if requestedURL != "https://youtu.be/yZS9o1nhwBw?si=abc" {
+		t.Fatalf("oembed url = %q", requestedURL)
+	}
+	if p.Title != "Don't Train the Model - Hugging Face" {
+		t.Fatalf("title = %q", p.Title)
+	}
+	if p.Description != "" {
+		t.Fatalf("description = %q, want empty", p.Description)
+	}
+}
+
+func TestDirectFetcherYouTubeOEmbedFallbackDropsGenericShell(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/oembed" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<html><head><title>- YouTube</title><meta property="og:site_name" content="YouTube"><meta name="description" content="Enjoy the videos and music you love"></head></html>`))
+	}))
+	defer srv.Close()
+
+	p, err := testFetcher(t, srv).Fetch(context.Background(), mustURL(t, "https://youtu.be/yZS9o1nhwBw"))
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if p.Title != "" || p.Description != "" {
+		t.Fatalf("expected empty generic shell page, got %+v", p)
+	}
+}
+
+func TestFormatYouTubeTitleAvoidsDuplicateAuthor(t *testing.T) {
+	if got := formatYouTubeTitle("Hugging Face: New Release", "Hugging Face"); got != "Hugging Face: New Release" {
+		t.Fatalf("got %q", got)
+	}
+}

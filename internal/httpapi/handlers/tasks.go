@@ -265,11 +265,33 @@ func (h *TaskHandler) patch(c fiber.Ctx) error {
 	} else if u.DueAt != nil {
 		after.DueAt = u.DueAt
 	}
+	projAfter := service.ProjectPlacementOf(t)
+	projAfter.DueAt = after.DueAt
+	if u.PlanState != nil {
+		projAfter.PlanState = *u.PlanState
+	}
+	if err := h.taskSvc.CheckProjectLock(c.Context(), t, projAfter); err != nil {
+		if locked := projectLockedErr(c, opTaskPatch, err); locked != nil {
+			return locked
+		}
+		return httpapi.ErrInternal("check project lock").WithCause(err)
+	}
 	if err := h.taskSvc.CheckTodayLock(c.Context(), t, after); err != nil {
 		if locked := todayLockedErr(c, opTaskPatch, err); locked != nil {
 			return locked
 		}
 		return httpapi.ErrInternal("check today lock").WithCause(err)
+	}
+	weekAfter := service.WeekPlacementOf(t)
+	weekAfter.DueAt = after.DueAt
+	if u.PlanState != nil {
+		weekAfter.PlanState = *u.PlanState
+	}
+	if err := h.taskSvc.CheckWeekLock(c.Context(), t, weekAfter); err != nil {
+		if locked := weekLockedErr(c, opTaskPatch, err); locked != nil {
+			return locked
+		}
+		return httpapi.ErrInternal("check week lock").WithCause(err)
 	}
 
 	u.IncPostponeCount = shouldIncPostpone(t, u, time.Now())
@@ -482,17 +504,7 @@ func (h *TaskHandler) createSubtask(c fiber.Ctx) error {
 	if appErr != nil {
 		return appErr
 	}
-	// Inherit parent's labels when caller omits the field. Explicit empty array
-	// (req.Labels == []) decodes to non-nil empty slice and is treated as
-	// "no labels", so users can still create unlabelled subtasks.
-	labels := req.Labels
-	if labels == nil && len(parent.Labels) > 0 {
-		labels = make([]string, len(parent.Labels))
-		for i, l := range parent.Labels {
-			labels[i] = l.Name
-		}
-	}
-	t, err := h.taskSvc.Create(c.Context(), in, labels, req.RemovedAutoLabels)
+	t, err := h.taskSvc.Create(c.Context(), in, req.Labels, req.RemovedAutoLabels)
 	if err != nil {
 		return handleTaskCreateErr(c, err)
 	}
@@ -719,6 +731,9 @@ func (h *TaskHandler) decompose(c fiber.Ctx) error {
 // handleTaskCreateErr maps TaskService.Create errors to API errors.
 func handleTaskCreateErr(c fiber.Ctx, err error) *httpapi.AppError {
 	if locked := todayLockedErr(c, "handler.Task.Create", err); locked != nil {
+		return locked
+	}
+	if locked := weekLockedErr(c, "handler.Task.Create", err); locked != nil {
 		return locked
 	}
 	var ule *service.UnknownLabelError

@@ -40,6 +40,8 @@ data class Label(
  *
  * @property todayLockExempt the Today focus lock never keeps this project out: work
  *   for today can be added to it even while it has no open task there.
+ * @property weekLockExempt the Week focus lock never keeps this project out: work
+ *   for the current week can be scheduled or completed in it even with no week-planned task.
  * @property troikiCategory set only while the project sits in a capacity bucket
  *   of the daily plan.
  */
@@ -56,6 +58,8 @@ data class Project(
     val pinnedAt: Long? = null,
     val isPrivate: Boolean = false,
     val todayLockExempt: Boolean = false,
+    val weekLockExempt: Boolean = false,
+    val workLockedUntil: Long? = null,
     val troikiCategory: TroikiCategory? = null,
     val labels: List<Label> = emptyList(),
     val createdAt: Long,

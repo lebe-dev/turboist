@@ -16,6 +16,7 @@
 /plans/
 /coverage.*
 /dist/
+/.svelte-kit/
 .playwright-mcp
 *.log
 .DS_Store

@@ -65,10 +65,77 @@ describe('recentItemsStore', () => {
 		expect(JSON.parse(localStorage.getItem('turboist:recentItems')!)).toHaveLength(1);
 	});
 
+	it('remembers the project with a task', () => {
+		recentItemsStore.visitTask({
+			id: 5,
+			title: 'Plant tulips',
+			labels: [],
+			projectId: 7,
+			projectTitle: 'Garden'
+		});
+
+		expect(recentItemsStore.entries[0]).toEqual({
+			kind: 'task',
+			id: 5,
+			title: 'Plant tulips',
+			labels: [],
+			projectId: 7,
+			projectTitle: 'Garden'
+		});
+	});
+
+	it('remembers that a task has no project', () => {
+		recentItemsStore.visitTask({ id: 5, title: 'Call mom', labels: [], projectId: null });
+		expect(recentItemsStore.entries[0].projectId).toBeNull();
+	});
+
+	it('keeps the remembered project when the task is visited again without it', () => {
+		recentItemsStore.visitTask({ id: 5, title: 'Plant tulips', labels: [], projectId: 7 });
+		recentItemsStore.visit({ kind: 'task', id: 5, title: 'Plant tulips v2', labels: [] });
+
+		expect(recentItemsStore.entries[0]).toMatchObject({
+			id: 5,
+			title: 'Plant tulips v2',
+			projectId: 7
+		});
+	});
+
+	it('loads entries stored before projects were remembered', () => {
+		localStorage.setItem(
+			'turboist:recentItems',
+			JSON.stringify([
+				{ kind: 'task', id: 1, title: 'Legacy task', labels: ['work'] },
+				{ kind: 'project', id: 2, title: 'Legacy project', labels: [] }
+			])
+		);
+
+		expect(readRecentItems()).toEqual([
+			{ kind: 'task', id: 1, title: 'Legacy task', labels: ['work'] },
+			{ kind: 'project', id: 2, title: 'Legacy project', labels: [] }
+		]);
+	});
+
+	it('drops an entry whose project fields have the wrong shape', () => {
+		localStorage.setItem(
+			'turboist:recentItems',
+			JSON.stringify([
+				{ kind: 'task', id: 1, title: 'Broken', labels: [], projectId: 'garden' },
+				{ kind: 'task', id: 2, title: 'Fine', labels: [], projectId: 7, projectTitle: 'Garden' }
+			])
+		);
+
+		expect(readRecentItems().map((e) => e.id)).toEqual([2]);
+	});
+
 	it('records a task snapshot and reloads entries persisted from another window', () => {
 		const key = recentItemsWorkspaceKey('https://app.example', 9);
 		recentItemsStore.useStorageKey(key);
-		recentItemsStore.visitTask({ id: 10, title: 'First', labels: [{ name: 'work' }] });
+		recentItemsStore.visitTask({
+			id: 10,
+			title: 'First',
+			labels: [{ name: 'work' }],
+			projectId: 7
+		});
 
 		visitRecentItemInStorage(
 			key,
@@ -81,6 +148,36 @@ describe('recentItemsStore', () => {
 			'task:10:First'
 		]);
 		recentItemsStore.useStorageKey('turboist:recentItems');
+	});
+});
+
+describe('taskToRecentEntry', () => {
+	it('copies the project fields of the task', () => {
+		expect(
+			taskToRecentEntry({
+				id: 5,
+				title: 'Plant tulips',
+				labels: [{ name: 'garden' }],
+				projectId: 7,
+				projectTitle: 'Garden'
+			})
+		).toEqual({
+			kind: 'task',
+			id: 5,
+			title: 'Plant tulips',
+			labels: ['garden'],
+			projectId: 7,
+			projectTitle: 'Garden'
+		});
+	});
+
+	it('leaves the project fields out when the snapshot does not know them', () => {
+		expect(taskToRecentEntry({ id: 5, title: 'Call mom' })).toEqual({
+			kind: 'task',
+			id: 5,
+			title: 'Call mom',
+			labels: []
+		});
 	});
 });
 

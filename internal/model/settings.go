@@ -66,4 +66,11 @@ type UserSettings struct {
 	// through POST /today/lock — PATCH /settings does not accept it, so the lock
 	// cannot be lifted before it runs out.
 	TodayLockUntil string `json:"todayLockUntil,omitempty"`
+
+	// WeekLockEnabled controls whether the weekly lock button is shown on the Planning screen.
+	WeekLockEnabled bool `json:"weekLockEnabled"`
+
+	// WeekLockUntil is the moment the weekly lock ends (next Monday 00:00), as a
+	// model.FormatUTC string; empty means the lock was never turned on.
+	WeekLockUntil string `json:"weekLockUntil,omitempty"`
 }

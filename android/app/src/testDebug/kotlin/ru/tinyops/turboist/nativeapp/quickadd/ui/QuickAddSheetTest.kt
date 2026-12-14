@@ -323,4 +323,59 @@ class QuickAddSheetTest {
         assertFalse(presenter.state.value.todayLockConflict)
         compose.onNodeWithText(text(R.string.native_quickAdd_dueShifted, "Home")).assertIsDisplayed()
     }
+
+    @Test
+    fun `under the weekly lock a clash is explained and next Monday resolves it`() {
+        val nextMonday = today.with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY))
+        val weekUntil = nextMonday.atStartOfDay(zone).toInstant().toEpochMilli()
+        workspace.value = workspace.value.copy(weekAllowedProjectIds = setOf(3L), weekLockUntil = weekUntil)
+        launch()
+        type("Plan next week")
+        compose.runOnIdle {
+            presenter.chooseProject(1L)
+            presenter.setDueDate(today)
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText(text(R.string.native_quickAdd_weekConflictTitle, "Home")).assertIsDisplayed()
+        compose.onNodeWithContentDescription(text(R.string.dialog_quickAdd_submitSingle)).assertIsNotEnabled()
+
+        compose.onNodeWithText(text(R.string.native_quickAdd_weekConflictNextMonday)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(nextMonday, presenter.state.value.draft.dueDate)
+        assertFalse(presenter.state.value.weekLockConflict)
+        compose.onNodeWithContentDescription(text(R.string.dialog_quickAdd_submitSingle)).assertIsEnabled()
+    }
+
+    @Test
+    fun `under a project work lock a dated draft shows an inline hint and clearing date resolves it`() {
+        val unlockDate = today.plusDays(10)
+        val unlockMillis = unlockDate.atStartOfDay(zone).toInstant().toEpochMilli()
+        workspace.value =
+            workspace.value.copy(
+                projects =
+                    workspace.value.projects.map { p ->
+                        if (p.localId == 1L) p.copy(workLockedUntil = unlockMillis) else p
+                    },
+            )
+        launch()
+        type("Blocked by project lock")
+        compose.runOnIdle {
+            presenter.chooseProject(1L)
+            presenter.setDueDate(today.plusDays(2))
+        }
+        compose.waitForIdle()
+
+        val formatted = ru.tinyops.turboist.nativeapp.projects.ui.formatProjectLockDate(unlockDate)
+        compose.onNodeWithText(text(R.string.native_quickAdd_projectLockTitle, "Home", formatted)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(text(R.string.dialog_quickAdd_submitSingle)).assertIsNotEnabled()
+
+        compose.onNodeWithText(text(R.string.native_quickAdd_projectLockClearDate)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(null, presenter.state.value.draft.dueDate)
+        assertFalse(presenter.state.value.projectLockConflict)
+        compose.onNodeWithContentDescription(text(R.string.dialog_quickAdd_submitSingle)).assertIsEnabled()
+    }
 }

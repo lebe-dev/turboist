@@ -20,6 +20,13 @@ export interface RecentEntry {
 	id: number;
 	title: string;
 	labels: string[];
+	/**
+	 * The owning project of a remembered task, `null` when it has none. Absent
+	 * for entries stored before projects were remembered, and for projects.
+	 */
+	projectId?: number | null;
+	/** The project title as it was when the task was remembered. */
+	projectTitle?: string;
 }
 
 export interface SwitcherResult {
@@ -30,6 +37,9 @@ export interface SwitcherResult {
 	/** The full record when the search returned it; absent for a remembered snapshot. */
 	task?: Task;
 	project?: Project;
+	/** The remembered project of a recent row, used until a search answer replaces it. */
+	projectId?: number | null;
+	projectTitle?: string;
 }
 
 /** Match rank: 0 = title, 1 = a label, 2 = the description. */
@@ -68,6 +78,14 @@ function projectMatchable(p: Project): Matchable {
 	return { title: p.title, labels: p.labels.map((l) => l.name), description: p.description };
 }
 
+/** The project a remembered entry carries, if any, so a row can name it without a search answer. */
+function rememberedProject(r: RecentEntry): Pick<SwitcherResult, 'projectId' | 'projectTitle'> {
+	const out: Pick<SwitcherResult, 'projectId' | 'projectTitle'> = {};
+	if (r.projectId !== undefined) out.projectId = r.projectId;
+	if (r.projectTitle !== undefined) out.projectTitle = r.projectTitle;
+	return out;
+}
+
 /**
  * The rows the switcher shows for `query`.
  *
@@ -83,7 +101,13 @@ export function switcherResults(
 ): SwitcherResult[] {
 	const q = query.trim();
 	if (!q) {
-		return recents.map((r) => ({ kind: r.kind, id: r.id, title: r.title, recent: true }));
+		return recents.map((r) => ({
+			kind: r.kind,
+			id: r.id,
+			title: r.title,
+			recent: true,
+			...rememberedProject(r)
+		}));
 	}
 
 	const fresh = new Map<string, SwitcherResult & { rank: MatchRank; order: number }>();
@@ -128,12 +152,21 @@ export function switcherResults(
 		if (hit) {
 			fresh.delete(k);
 			const { order: _order, ...row } = hit;
-			ranked.push({ ...row, recent: true, recentOrder, order: 0 });
+			ranked.push({ ...row, ...rememberedProject(r), recent: true, recentOrder, order: 0 });
 			return;
 		}
 		const rank = matchRank(q, r);
 		if (rank === null) return;
-		ranked.push({ kind: r.kind, id: r.id, title: r.title, recent: true, rank, recentOrder, order: 0 });
+		ranked.push({
+			kind: r.kind,
+			id: r.id,
+			title: r.title,
+			...rememberedProject(r),
+			recent: true,
+			rank,
+			recentOrder,
+			order: 0
+		});
 	});
 
 	for (const hit of fresh.values()) {

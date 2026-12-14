@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Task } from '$lib/api/types';
+import type { Label, Project, Task } from '$lib/api/types';
 
 const api = vi.hoisted(() => ({
 	get: vi.fn(),
@@ -19,7 +19,24 @@ vi.mock('$lib/api/endpoints/tasks', () => ({ tasks: api }));
 vi.mock('$lib/stores/sound.svelte', () => ({ soundStore: { playTaskStatus: vi.fn() } }));
 vi.mock('$lib/stores/followUp.svelte', () => ({ followUpStore: { push: vi.fn() } }));
 
+import { labelsStore } from '$lib/stores/labels.svelte';
+import { projectsStore } from '$lib/stores/projects.svelte';
+import { recentItemsStore } from '$lib/stores/recentItems.svelte';
 import TaskPage from './+page.svelte';
+
+function label(overrides: Partial<Label> = {}): Label {
+	return {
+		id: 1,
+		name: 'home',
+		color: 'blue',
+		description: '',
+		isFavourite: false,
+		isPrivate: false,
+		createdAt: '2026-10-01T09:00:00.000Z',
+		updatedAt: '2026-10-01T09:00:00.000Z',
+		...overrides
+	};
+}
 
 function task(overrides: Partial<Task> = {}): Task {
 	return {
@@ -56,6 +73,25 @@ function task(overrides: Partial<Task> = {}): Task {
 		createdAt: '2026-09-13T09:00:00.000Z',
 		updatedAt: '2026-09-13T09:00:00.000Z',
 		...overrides
+	};
+}
+
+function project(id: number, title: string): Project {
+	return {
+		id,
+		contextId: 1,
+		title,
+		description: '',
+		color: 'blue',
+		status: 'open',
+		projectType: 'generic',
+		isPinned: false,
+		pinnedAt: null,
+		isPrivate: false,
+		labels: [],
+		troikiCategory: null,
+		createdAt: '2026-01-01T00:00:00.000Z',
+		updatedAt: '2026-01-01T00:00:00.000Z'
 	};
 }
 
@@ -188,5 +224,79 @@ describe('task detail dependencies', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+});
+
+describe('task detail label removal', () => {
+	beforeEach(() => vi.resetAllMocks());
+
+	it('removes a label from its chip without opening the picker', async () => {
+		const home = label();
+		labelsStore.setItems([home]);
+		api.get.mockResolvedValue(task({ labels: [home] }));
+		api.update.mockResolvedValue(task({ labels: [] }));
+		render(TaskPage);
+
+		const chip = await screen.findByRole('button', { name: 'Remove tag home' });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		vi.useFakeTimers();
+		try {
+			await fireEvent.click(chip);
+			await vi.advanceTimersByTimeAsync(1600);
+			await tick();
+			expect(api.update).toHaveBeenCalledWith(
+				expect.anything(),
+				7,
+				expect.objectContaining({ labels: [] })
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
+
+describe('task detail recents', () => {
+	beforeEach(() => {
+		vi.resetAllMocks();
+		recentItemsStore.clear();
+		projectsStore.setItems([project(3, 'Garden')]);
+	});
+
+	it('remembers the project of the task being opened', async () => {
+		api.get.mockResolvedValue(task({ projectId: 3, title: 'Plant tulips' }));
+		render(TaskPage);
+
+		await waitFor(() =>
+			expect(recentItemsStore.entries[0]).toEqual({
+				kind: 'task',
+				id: 7,
+				title: 'Plant tulips',
+				labels: [],
+				projectId: 3,
+				projectTitle: 'Garden'
+			})
+		);
+	});
+
+	it('updates an older entry that was remembered without its project', async () => {
+		recentItemsStore.visit({ kind: 'task', id: 7, title: 'Plant tulips', labels: [] });
+		api.get.mockResolvedValue(task({ projectId: 3, title: 'Plant tulips again' }));
+		render(TaskPage);
+
+		await waitFor(() =>
+			expect(recentItemsStore.entries[0]).toMatchObject({
+				id: 7,
+				title: 'Plant tulips again',
+				projectId: 3,
+				projectTitle: 'Garden'
+			})
+		);
+	});
+
+	it('remembers that a task in the Inbox has no project', async () => {
+		api.get.mockResolvedValue(task({ inboxId: 1, projectId: null }));
+		render(TaskPage);
+
+		await waitFor(() => expect(recentItemsStore.entries[0]?.projectId).toBeNull());
 	});
 });

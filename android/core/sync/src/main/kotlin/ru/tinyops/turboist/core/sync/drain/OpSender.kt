@@ -30,6 +30,7 @@ import ru.tinyops.turboist.core.network.dto.HarpoonRefRequest
 import ru.tinyops.turboist.core.network.dto.InstantiateTemplateRequest
 import ru.tinyops.turboist.core.network.dto.LinkTitleRuleDto
 import ru.tinyops.turboist.core.network.dto.LinkTitlesRequest
+import ru.tinyops.turboist.core.network.dto.LockProjectRequest
 import ru.tinyops.turboist.core.network.dto.MoveTaskRequest
 import ru.tinyops.turboist.core.network.dto.PatchProjectRequest
 import ru.tinyops.turboist.core.network.dto.PlanTaskRequest
@@ -65,7 +66,9 @@ import ru.tinyops.turboist.core.sync.write.DuplicateTaskOp
 import ru.tinyops.turboist.core.sync.write.GroupTasksOp
 import ru.tinyops.turboist.core.sync.write.HarpoonTarget
 import ru.tinyops.turboist.core.sync.write.InstantiateTemplateOp
+import ru.tinyops.turboist.core.sync.write.LockProjectOp
 import ru.tinyops.turboist.core.sync.write.LockTodayOp
+import ru.tinyops.turboist.core.sync.write.LockWeekOp
 import ru.tinyops.turboist.core.sync.write.MoveTaskOp
 import ru.tinyops.turboist.core.sync.write.OpRef
 import ru.tinyops.turboist.core.sync.write.OutboxOp
@@ -239,6 +242,13 @@ class OpSender(
                     key,
                 ).outcome()
 
+            is LockProjectOp ->
+                projects.lock(
+                    projectId(op.projectLocalId),
+                    LockProjectRequest(op.until),
+                    key,
+                ).outcome()
+
             is CreateSectionOp -> createSection(op, key)
             is PatchSectionOp -> projects.patchSection(sectionId(op.sectionLocalId), op.body, key).outcome()
             is DeleteSectionOp -> projects.deleteSection(op.serverId ?: sectionId(op.sectionLocalId), key).outcome()
@@ -282,6 +292,7 @@ class OpSender(
             StartTroikiOp -> troiki.start(key).outcome()
             ResetTroikiOp -> troiki.reset(key).outcome()
             LockTodayOp -> settings.lockToday(key).outcome()
+            LockWeekOp -> settings.lockWeek(key).outcome()
             is AttachHarpoonOp -> settings.attachHarpoon(harpoonRef(op.target, op.localId), key).outcome()
             is DetachHarpoonOp -> settings.detachHarpoon(harpoonRef(op.target, op.localId), key).outcome()
         }
@@ -499,6 +510,7 @@ class OpSender(
                 labels = op.labels,
                 isPrivate = op.isPrivate,
                 todayLockExempt = op.todayLockExempt,
+                weekLockExempt = op.weekLockExempt,
                 projectType = op.projectType,
             ),
             key,

@@ -60,6 +60,7 @@ import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.labels.ui.LabelDot
 import ru.tinyops.turboist.nativeapp.labels.ui.labelTint
+import ru.tinyops.turboist.nativeapp.weeklock.ui.LocalWeekLockActive
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -121,20 +122,30 @@ internal fun SheetChoiceRow(
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
     supporting: String? = null,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .selectable(selected = selected, onClick = onSelect)
+                .selectable(selected = selected, enabled = enabled, onClick = onSelect)
                 .defaultMinSize(minHeight = 56.dp)
                 .padding(horizontal = 24.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = null)
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = text, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyLarge,
+                color =
+                    if (enabled) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+            )
             if (supporting != null) {
                 Text(
                     text = supporting,
@@ -348,10 +359,21 @@ internal fun PlanSheet(
     onDismiss: () -> Unit,
 ) {
     FieldSheet(title = stringResource(R.string.native_task_plan), onDismiss = onDismiss) {
+        val weekLocked = LocalWeekLockActive.current && planState != PlanState.WEEK
+        if (weekLocked) {
+            Text(
+                text = stringResource(R.string.native_weekLock_planDisabledHint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+            )
+        }
         for (state in PLAN_CHOICES) {
+            val disabled = weekLocked && state == PlanState.WEEK
             SheetChoiceRow(
                 text = planLabel(state),
                 selected = state == planState,
+                enabled = !disabled,
                 onSelect = {
                     onSelect(state)
                     onDismiss()

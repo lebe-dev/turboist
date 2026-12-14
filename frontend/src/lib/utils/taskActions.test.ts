@@ -24,6 +24,7 @@ vi.mock('$lib/api/endpoints/tasks', async (importOriginal) => {
 
 import { toast } from 'svelte-sonner';
 import { tasks as tasksApi } from '$lib/api/endpoints/tasks';
+import { appSettingsStore } from '$lib/stores/appSettings.svelte';
 import {
 	describeCompleteError,
 	describeError,
@@ -32,6 +33,7 @@ import {
 	isBlocked,
 	type ListMutator,
 	moveTaskToProject,
+	removeTaskLabel,
 	taskToJson,
 	toggleComplete,
 	tomorrowDuplicateDue,
@@ -61,6 +63,26 @@ describe('describeError', () => {
 		);
 		expect(describeError(err, 'Fallback')).toBe(
 			'Until midnight, today takes only today’s projects and this week’s tasks. Pick another day.'
+		);
+	});
+
+	it('explains a write the Week lock refused instead of the backend wording', () => {
+		const err = new ApiError('week_locked', 'week is locked', 409, {
+			until: '2026-11-16T00:00:00.000Z',
+			projectId: 4
+		});
+		expect(describeError(err, 'Fallback')).toBe(
+			'This week is locked to planned projects. Pick next week or an exempt project.'
+		);
+	});
+
+	it('explains a write the project work lock refused instead of the backend wording', () => {
+		const err = new ApiError('project_locked', 'project is locked', 409, {
+			until: '2026-12-25T00:00:00.000Z',
+			projectId: 4
+		});
+		expect(describeError(err, 'Fallback')).toBe(
+			'This project is locked: scheduling and weekly planning are disabled.'
 		);
 	});
 
@@ -119,6 +141,20 @@ describe('describeCompleteError', () => {
 	it('explains a completion the Today lock refused in terms of finishing work', () => {
 		expect(describeCompleteError(locked(), 'Fallback')).toBe(
 			'Until midnight, only the work of today’s projects can be finished.'
+		);
+	});
+
+	it('explains a completion the Week lock refused in terms of finishing work', () => {
+		const err = new ApiError('week_locked', 'week is locked', 409);
+		expect(describeCompleteError(err, 'Fallback')).toBe(
+			'This week is locked: only tasks from planned or exempt projects can be completed.'
+		);
+	});
+
+	it('explains a completion the project work lock refused in terms of finishing work', () => {
+		const err = new ApiError('project_locked', 'project is locked', 409);
+		expect(describeCompleteError(err, 'Fallback')).toBe(
+			'This project is locked: tasks cannot be completed until the lock ends.'
 		);
 	});
 
@@ -472,6 +508,107 @@ describe('updateTaskFields', () => {
 		await updateTaskFields(subtree[0], mutator, { dueAt }, { belongs: () => false });
 
 		expect(removed).toEqual([2, 3, 1]);
+		spy.mockRestore();
+	});
+});
+
+describe('removeTaskLabel', () => {
+	function label(id: number, name: string): Label {
+		return {
+			id,
+			name,
+			color: 'blue',
+			description: '',
+			isFavourite: false,
+			isPrivate: false,
+			createdAt: '2026-10-01T09:00:00.000Z',
+			updatedAt: '2026-10-01T09:00:00.000Z'
+		};
+	}
+
+	const home = label(1, 'home');
+	const work = label(2, 'work');
+	const urgent = label(3, 'urgent');
+
+	function task(extra: Partial<Task> = {}): Task {
+		return {
+			id: 7,
+			status: 'open',
+			labels: [home, work, urgent],
+			blockedByCount: 0,
+			relationCount: 0,
+			...extra
+		} as Task;
+	}
+
+	const mutator = (): ListMutator => ({ replace: vi.fn(), remove: vi.fn() });
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		appSettingsStore.setValue({
+			autoLabels: [],
+			projectSuggestions: [],
+			inboxProcessing: { prompt: '', paused: false }
+		});
+	});
+
+	it('sends the remaining names and keeps every other label', async () => {
+		const current = task();
+		const spy = vi.spyOn(tasksApi, 'update').mockResolvedValue(current);
+		const list = mutator();
+
+		await removeTaskLabel(current, work, list);
+
+		expect(tasksApi.update).toHaveBeenCalledWith(expect.anything(), 7, {
+			labels: ['home', 'urgent']
+		});
+		expect(list.replace).toHaveBeenCalledWith(current);
+		expect(toast.error).not.toHaveBeenCalled();
+		spy.mockRestore();
+	});
+
+	it('records a removed auto-label so the rule does not reapply it', async () => {
+		appSettingsStore.setValue({
+			autoLabels: [{ mask: 'urgent', labelIds: [urgent.id], ignoreCase: true }],
+			projectSuggestions: [],
+			inboxProcessing: { prompt: '', paused: false }
+		});
+		const current = task();
+		const spy = vi.spyOn(tasksApi, 'update').mockResolvedValue(current);
+
+		await removeTaskLabel(current, urgent, mutator());
+
+		expect(tasksApi.update).toHaveBeenCalledWith(expect.anything(), 7, {
+			labels: ['home', 'work'],
+			removedAutoLabels: ['urgent']
+		});
+		spy.mockRestore();
+	});
+
+	it('removes a label from a completed task as well', async () => {
+		const current = task({ status: 'completed', completedAt: '2026-10-02T10:00:00.000Z' });
+		const spy = vi.spyOn(tasksApi, 'update').mockResolvedValue(current);
+		const list = mutator();
+
+		await removeTaskLabel(current, home, list);
+
+		expect(tasksApi.update).toHaveBeenCalledWith(expect.anything(), 7, {
+			labels: ['work', 'urgent']
+		});
+		expect(list.replace).toHaveBeenCalledWith(current);
+		spy.mockRestore();
+	});
+
+	it('keeps the label and reports an error when the request fails', async () => {
+		const spy = vi
+			.spyOn(tasksApi, 'update')
+			.mockRejectedValue(new ApiError('internal_error', 'server exploded', 500));
+		const list = mutator();
+
+		await removeTaskLabel(task(), work, list);
+
+		expect(toast.error).toHaveBeenCalledWith('server exploded');
+		expect(list.replace).not.toHaveBeenCalled();
 		spy.mockRestore();
 	});
 });

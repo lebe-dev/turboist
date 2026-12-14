@@ -111,18 +111,30 @@ fun troikiLabel(category: TroikiCategory): Int? =
 @Composable
 fun projectMessageText(message: ProjectMessage): String =
     when (message) {
-        is ProjectMessage.Blocked -> stringResource(R.string.task_toast_blockedCannotComplete)
-        is ProjectMessage.TodayLocked -> stringResource(R.string.task_toast_todayLocked)
-        is ProjectMessage.TodayLockedCompletion -> stringResource(R.string.task_toast_todayLockedComplete)
         is ProjectMessage.PinLimitReached -> stringResource(R.string.native_project_pinLimit, message.limit)
         is ProjectMessage.TroikiSlotFull -> stringResource(R.string.native_project_troikiFull, message.capacity)
-        is ProjectMessage.PlanLimitReached ->
-            if (message.planState == PlanState.WEEK) {
-                stringResource(R.string.native_task_weekFull)
-            } else {
-                stringResource(R.string.native_task_backlogFull)
-            }
-        is ProjectMessage.RelationExists -> stringResource(R.string.native_task_relationExists)
-        is ProjectMessage.RelationCycle -> stringResource(R.string.native_task_relationCycle)
-        is ProjectMessage.Failed -> stringResource(R.string.task_toast_failedUpdate)
+        is ProjectMessage.PlanLimitReached -> {
+            val res =
+                if (message.planState == PlanState.WEEK) {
+                    R.string.native_task_weekFull
+                } else {
+                    R.string.native_task_backlogFull
+                }
+            stringResource(res)
+        }
+        else -> stringResource(SIMPLE_PROJECT_MESSAGES[message] ?: R.string.task_toast_failedUpdate)
     }
+
+private val SIMPLE_PROJECT_MESSAGES: Map<ProjectMessage, Int> =
+    mapOf(
+        ProjectMessage.Blocked to R.string.task_toast_blockedCannotComplete,
+        ProjectMessage.TodayLocked to R.string.task_toast_todayLocked,
+        ProjectMessage.TodayLockedCompletion to R.string.task_toast_todayLockedComplete,
+        ProjectMessage.WeekLocked to R.string.native_task_toast_weekLocked,
+        ProjectMessage.WeekLockedCompletion to R.string.native_task_toast_weekLockedComplete,
+        ProjectMessage.ProjectLocked to R.string.native_task_toast_projectLocked,
+        ProjectMessage.ProjectLockedCompletion to R.string.native_task_toast_projectLockedComplete,
+        ProjectMessage.RelationExists to R.string.native_task_relationExists,
+        ProjectMessage.RelationCycle to R.string.native_task_relationCycle,
+        ProjectMessage.Failed to R.string.task_toast_failedUpdate,
+    )

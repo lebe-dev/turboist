@@ -278,6 +278,36 @@ func TestGroupTasks_HappyPath(t *testing.T) {
 	}
 }
 
+func TestGroupTasks_OmittedLabelsDoNotInheritProjectLabels(t *testing.T) {
+	e := setupAPIEnv(t)
+	ctx := createTestContext(t, e, "Work")
+	createTestLabel(t, e, "garden")
+	proj := createTestProjectWithLabels(t, e, ctx.ID, "Garden", []string{"garden"})
+	t1 := createTestTask(t, e, ctx.ID, "Task 1")
+
+	resp, body := doReq(t, e.app, e.authedReq(t, http.MethodPost,
+		"/api/v1/tasks/group",
+		map[string]any{
+			"title":     "Wrap-up",
+			"contextId": ctx.ID,
+			"projectId": proj.ID,
+			"childIds":  []int64{t1.ID},
+		}))
+	if resp.StatusCode != 201 {
+		t.Fatalf("group: got %d, want 201; body: %s", resp.StatusCode, body)
+	}
+	var result groupResp
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if result.Parent.ProjectID == nil || *result.Parent.ProjectID != proj.ID {
+		t.Errorf("parent projectId: got %v, want %d", result.Parent.ProjectID, proj.ID)
+	}
+	if len(result.Parent.Labels) != 0 {
+		t.Errorf("parent labels: got %v, want none", result.Parent.Labels)
+	}
+}
+
 func TestGroupTasks_RejectsInboxTarget(t *testing.T) {
 	e := setupAPIEnv(t)
 	ctx := createTestContext(t, e, "Work")

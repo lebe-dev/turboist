@@ -69,6 +69,7 @@ import ru.tinyops.turboist.nativeapp.navigation.AppNavHost
 import ru.tinyops.turboist.nativeapp.navigation.AppScreens
 import ru.tinyops.turboist.nativeapp.navigation.DrawerDestination
 import ru.tinyops.turboist.nativeapp.navigation.LabelsRoute
+import ru.tinyops.turboist.nativeapp.navigation.NextWeekRoute
 import ru.tinyops.turboist.nativeapp.navigation.PendingTaskLinks
 import ru.tinyops.turboist.nativeapp.navigation.ProjectRoute
 import ru.tinyops.turboist.nativeapp.navigation.QuickSwitcherSlot
@@ -378,6 +379,7 @@ private fun ShellScaffold(
     val captureButton = currentDestination.allowsCaptureButton() && !screenOwnsChrome && !chrome.selectionActive
     // The Today screen leads the capture sheet with its projects and carries the focus lock.
     val onTodayScreen = currentDestination?.hasRoute(TodayRoute::class) == true
+    val onNextWeekScreen = currentDestination?.hasRoute(NextWeekRoute::class) == true
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         // A screen that draws its own bar insets it from the status bar itself;
@@ -484,7 +486,13 @@ private fun ShellScaffold(
                     // web: it belongs to the day it locks.
                     LargeTopAppBar(
                         title = {
-                            TitleWithLock(title = title, lock = onTodayScreen, collapsed = collapsed, screens = screens)
+                            TitleWithLock(
+                                title = title,
+                                todayLock = onTodayScreen,
+                                weekLock = onNextWeekScreen,
+                                collapsed = collapsed,
+                                screens = screens,
+                            )
                         },
                         navigationIcon = navigationIcon,
                         actions = actions,
@@ -620,7 +628,8 @@ private fun titleResFor(destination: NavDestination?): Int =
 @Composable
 private fun TitleWithLock(
     title: String,
-    lock: Boolean,
+    todayLock: Boolean,
+    weekLock: Boolean,
     collapsed: Boolean,
     screens: AppScreens,
 ) {
@@ -632,6 +641,7 @@ private fun TitleWithLock(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        if (lock && expandedRow != collapsed) screens.todayLock()
+        if (todayLock && expandedRow != collapsed) screens.todayLock()
+        if (weekLock && expandedRow != collapsed) screens.weekLock()
     }
 }

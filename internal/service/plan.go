@@ -25,6 +25,22 @@ type PlanService struct {
 	contexts     *repo.ContextRepo
 	weeklyLimit  int
 	backlogLimit int
+	weekLock     *WeekLockService
+	projectLock  *ProjectLockService
+}
+
+// WithWeekLock makes SetPlanState ask the weekly lock before changing plan_state.
+// Returns the service for chaining.
+func (s *PlanService) WithWeekLock(l *WeekLockService) *PlanService {
+	s.weekLock = l
+	return s
+}
+
+// WithProjectLock makes SetPlanState ask the project work lock before changing
+// plan_state. Returns the service for chaining.
+func (s *PlanService) WithProjectLock(l *ProjectLockService) *PlanService {
+	s.projectLock = l
+	return s
 }
 
 func NewPlanService(tasks *repo.TaskRepo, contexts *repo.ContextRepo, weeklyLimit, backlogLimit int) *PlanService {
@@ -42,6 +58,22 @@ func (s *PlanService) SetPlanState(ctx context.Context, taskID int64, state mode
 	}
 	if t.PlanState == state {
 		return t, nil
+	}
+	projAfter := ProjectPlacementOf(t)
+	projAfter.PlanState = state
+	if state == model.PlanStateWeek || state == model.PlanStateBacklog {
+		projAfter.DueAt = nil
+	}
+	if err := s.projectLock.Check(ctx, t, projAfter); err != nil {
+		return nil, err
+	}
+	weekAfter := WeekPlacementOf(t)
+	weekAfter.PlanState = state
+	if state == model.PlanStateWeek || state == model.PlanStateBacklog {
+		weekAfter.DueAt = nil
+	}
+	if err := s.weekLock.Check(ctx, t, weekAfter); err != nil {
+		return nil, err
 	}
 	// Limit checks must count the full workspace regardless of token project scope.
 	limitCtx := model.WithProjectScope(ctx, model.ProjectScope{Mode: model.ProjectScopeAll})

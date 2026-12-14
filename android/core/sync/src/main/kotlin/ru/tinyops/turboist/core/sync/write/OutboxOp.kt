@@ -69,6 +69,7 @@ import ru.tinyops.turboist.core.network.dto.PatchUserSettingsRequest
  * | `project.pin` | POST | `api/v1/projects/{id}/pin` |
  * | `project.unpin` | POST | `api/v1/projects/{id}/unpin` |
  * | `project.troiki` | POST | `api/v1/projects/{id}/troiki` |
+ * | `project.lock` | POST | `api/v1/projects/{id}/lock` |
  * | `section.create` | POST | `api/v1/projects/{id}/sections` |
  * | `section.patch` | PATCH | `api/v1/sections/{id}` |
  * | `section.delete` | DELETE | `api/v1/sections/{id}` |
@@ -145,6 +146,7 @@ enum class OutboxOpKind(val stored: String) {
     PROJECT_PIN(OpNames.PROJECT_PIN),
     PROJECT_UNPIN(OpNames.PROJECT_UNPIN),
     PROJECT_TROIKI(OpNames.PROJECT_TROIKI),
+    PROJECT_LOCK(OpNames.PROJECT_LOCK),
     SECTION_CREATE(OpNames.SECTION_CREATE),
     SECTION_PATCH(OpNames.SECTION_PATCH),
     SECTION_DELETE(OpNames.SECTION_DELETE),
@@ -169,6 +171,7 @@ enum class OutboxOpKind(val stored: String) {
     HARPOON_ATTACH(OpNames.HARPOON_ATTACH),
     HARPOON_DETACH(OpNames.HARPOON_DETACH),
     TODAY_LOCK(OpNames.TODAY_LOCK),
+    WEEK_LOCK(OpNames.WEEK_LOCK),
     ;
 
     /**
@@ -227,6 +230,7 @@ object OpNames {
     const val PROJECT_PIN = "project.pin"
     const val PROJECT_UNPIN = "project.unpin"
     const val PROJECT_TROIKI = "project.troiki"
+    const val PROJECT_LOCK = "project.lock"
     const val SECTION_CREATE = "section.create"
     const val SECTION_PATCH = "section.patch"
     const val SECTION_DELETE = "section.delete"
@@ -249,6 +253,7 @@ object OpNames {
     const val TROIKI_START = "troiki.start"
     const val TROIKI_RESET = "troiki.reset"
     const val TODAY_LOCK = "today.lock"
+    const val WEEK_LOCK = "week.lock"
     const val HARPOON_ATTACH = "harpoon.attach"
     const val HARPOON_DETACH = "harpoon.detach"
 }
@@ -709,6 +714,7 @@ data class PatchProjectOp(
     val isPrivate: Boolean? = null,
     val projectType: String? = null,
     val todayLockExempt: Boolean? = null,
+    val weekLockExempt: Boolean? = null,
 ) : OutboxOp {
     override val kind: OutboxOpKind get() = OutboxOpKind.PROJECT_PATCH
 }
@@ -751,6 +757,16 @@ data class SetProjectTroikiOp(
     val category: String? = null,
 ) : OutboxOp {
     override val kind: OutboxOpKind get() = OutboxOpKind.PROJECT_TROIKI
+}
+
+/** Activates or extends an irreversible work lock on a project until [until] (YYYY-MM-DD). */
+@Serializable
+@SerialName(OpNames.PROJECT_LOCK)
+data class LockProjectOp(
+    val projectLocalId: Long,
+    val until: String,
+) : OutboxOp {
+    override val kind: OutboxOpKind get() = OutboxOpKind.PROJECT_LOCK
 }
 
 @Serializable
@@ -1032,6 +1048,16 @@ data object LockTodayOp : OutboxOp {
     override val kind: OutboxOpKind get() = OutboxOpKind.TODAY_LOCK
 }
 
+/**
+ * Turns on the weekly focus lock. The server decides when it ends (its own next
+ * Monday 00:00) and keeps a running lock as it is, so the op carries nothing.
+ */
+@Serializable
+@SerialName(OpNames.WEEK_LOCK)
+data object LockWeekOp : OutboxOp {
+    override val kind: OutboxOpKind get() = OutboxOpKind.WEEK_LOCK
+}
+
 // --- the endpoint mapping ---------------------------------------------------
 
 private const val TASKS = "api/v1/tasks"
@@ -1077,13 +1103,7 @@ fun OutboxOp.endpoint(): OpEndpoint =
         is DuplicateTaskOp -> OpEndpoint(OpMethod.POST, "$TASKS/{id}/duplicate", taskRef(taskLocalId))
         is DecomposeTaskOp -> OpEndpoint(OpMethod.POST, "$TASKS/{id}/decompose", taskRef(taskLocalId))
         is AddTaskRelationOp -> OpEndpoint(OpMethod.POST, "$TASKS/{id}/relations", taskRef(taskLocalId))
-        is RemoveTaskRelationOp ->
-            OpEndpoint(
-                OpMethod.DELETE,
-                "$TASKS/{id}/relations/{relationId}",
-                taskRef(taskLocalId),
-                relationRef(relationLocalId),
-            )
+        is RemoveTaskRelationOp -> removeRelationEndpoint()
         is BulkCompleteTasksOp -> OpEndpoint(OpMethod.POST, "$TASKS/bulk/complete")
         is BulkMoveTasksOp -> OpEndpoint(OpMethod.POST, "$TASKS/bulk/move")
         is BulkTaskPriorityOp -> OpEndpoint(OpMethod.POST, "$TASKS/bulk/priority")
@@ -1096,6 +1116,7 @@ fun OutboxOp.endpoint(): OpEndpoint =
         is PinProjectOp -> OpEndpoint(OpMethod.POST, "$PROJECTS/{id}/pin", projectRef(projectLocalId))
         is UnpinProjectOp -> OpEndpoint(OpMethod.POST, "$PROJECTS/{id}/unpin", projectRef(projectLocalId))
         is SetProjectTroikiOp -> OpEndpoint(OpMethod.POST, "$PROJECTS/{id}/troiki", projectRef(projectLocalId))
+        is LockProjectOp -> OpEndpoint(OpMethod.POST, "$PROJECTS/{id}/lock", projectRef(projectLocalId))
         is CreateSectionOp -> OpEndpoint(OpMethod.POST, "$PROJECTS/{id}/sections", projectRef(projectLocalId))
         is PatchSectionOp -> OpEndpoint(OpMethod.PATCH, "$SECTIONS/{id}", sectionRef(sectionLocalId))
         is DeleteSectionOp -> OpEndpoint(OpMethod.DELETE, "$SECTIONS/{id}", sectionRef(sectionLocalId))
@@ -1121,7 +1142,16 @@ fun OutboxOp.endpoint(): OpEndpoint =
         is AttachHarpoonOp -> OpEndpoint(OpMethod.POST, "api/v1/harpoon/attach")
         is DetachHarpoonOp -> OpEndpoint(OpMethod.POST, "api/v1/harpoon/detach")
         LockTodayOp -> OpEndpoint(OpMethod.POST, "api/v1/today/lock")
+        LockWeekOp -> OpEndpoint(OpMethod.POST, "api/v1/week/lock")
     }
+
+private fun RemoveTaskRelationOp.removeRelationEndpoint(): OpEndpoint =
+    OpEndpoint(
+        OpMethod.DELETE,
+        "$TASKS/{id}/relations/{relationId}",
+        taskRef(taskLocalId),
+        relationRef(relationLocalId),
+    )
 
 /**
  * A task is created under whatever it belongs to, so the destination picks the

@@ -360,3 +360,56 @@ func TestProjectRepo_UpdateStatus_ArchiveUnpins(t *testing.T) {
 		t.Errorf("pinnedAt after archive: got %v, want nil", got.PinnedAt)
 	}
 }
+
+func TestProjectRepo_WeekLockExemptRoundTripsAndClears(t *testing.T) {
+	_, projects, _, _, ctxID := newProjectFixtures(t)
+	ctx := context.Background()
+
+	p, err := projects.Create(ctx, CreateProject{ContextID: ctxID, Title: "p", Color: "blue"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if p.WeekLockExempt {
+		t.Errorf("default WeekLockExempt: got true, want false")
+	}
+
+	yes, no := true, false
+	p, err = projects.Update(ctx, p.ID, ProjectUpdate{WeekLockExempt: &yes})
+	if err != nil || !p.WeekLockExempt {
+		t.Fatalf("enable WeekLockExempt: p=%+v err=%v", p, err)
+	}
+	p, err = projects.Update(ctx, p.ID, ProjectUpdate{WeekLockExempt: &no})
+	if err != nil || p.WeekLockExempt {
+		t.Fatalf("clear WeekLockExempt: p=%+v err=%v", p, err)
+	}
+}
+
+func TestProjectRepo_LockWorkUntilRoundTrips(t *testing.T) {
+	_, projects, _, _, ctxID := newProjectFixtures(t)
+	ctx := context.Background()
+
+	p, err := projects.Create(ctx, CreateProject{ContextID: ctxID, Title: "p", Color: "blue"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if p.WorkLockedUntil != nil {
+		t.Errorf("default WorkLockedUntil: got %v, want nil", p.WorkLockedUntil)
+	}
+
+	until := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	p, err = projects.LockWorkUntil(ctx, p.ID, until)
+	if err != nil {
+		t.Fatalf("LockWorkUntil: %v", err)
+	}
+	if p.WorkLockedUntil == nil || !p.WorkLockedUntil.Equal(until) {
+		t.Fatalf("WorkLockedUntil: got %v, want %v", p.WorkLockedUntil, until)
+	}
+
+	got, err := projects.Get(ctx, p.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got.WorkLockedUntil == nil || !got.WorkLockedUntil.Equal(until) {
+		t.Fatalf("get WorkLockedUntil: got %v, want %v", got.WorkLockedUntil, until)
+	}
+}

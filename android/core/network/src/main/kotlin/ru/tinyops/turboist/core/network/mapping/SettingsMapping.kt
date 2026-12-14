@@ -54,6 +54,8 @@ fun UserSettingsDto.toUserSettings(harpoon: List<HarpoonRef> = emptyList()): Use
         maxPinnedProjects = normalizeMaxPinned(maxPinnedProjects),
         harpoon = harpoon,
         todayLockUntil = WireTime.parseOrNull(todayLockUntil),
+        weekLockEnabled = weekLockEnabled,
+        weekLockUntil = WireTime.parseOrNull(weekLockUntil),
     )
 
 /** The jump pair. Its ids are server ids for the same reason the settings blob's are. */

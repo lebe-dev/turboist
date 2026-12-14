@@ -122,6 +122,81 @@ class MigrationTest {
             }
         }
 
+    @Test
+    fun `version 4 projects are not exempt from the week lock`() =
+        runTest {
+            val app = RuntimeEnvironment.getApplication()
+            val file = app.getDatabasePath("migration-v4.db")
+            file.parentFile?.mkdirs()
+            file.delete()
+
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { legacy ->
+                createFromExport(legacy, version = 4)
+                legacy.execSQL(
+                    "INSERT INTO contexts (serverId, name, color, isFavourite, createdAt, updatedAt) " +
+                        "VALUES (1, 'work', 'blue', 0, 1, 1)",
+                )
+                legacy.execSQL(
+                    "INSERT INTO projects (serverId, contextLocalId, title, description, color, status, type, " +
+                        "isPinned, isPrivate, todayLockExempt, createdAt, updatedAt) " +
+                        "VALUES (7, 1, 'Home', '', '', 'open', 'generic', 0, 0, 1, 1, 1)",
+                )
+                legacy.version = 4
+            }
+
+            val db =
+                Room.databaseBuilder(app, TurboistDatabase::class.java, file.absolutePath)
+                    .allowMainThreadQueries()
+                    .build()
+            try {
+                val project = db.projects().byServerId(7)
+                assertEquals("Home", project?.title)
+                assertEquals(true, project?.todayLockExempt)
+                assertEquals(false, project?.weekLockExempt)
+            } finally {
+                db.close()
+                file.delete()
+            }
+        }
+
+    @Test
+    fun `version 5 projects have no work lock`() =
+        runTest {
+            val app = RuntimeEnvironment.getApplication()
+            val file = app.getDatabasePath("migration-v5.db")
+            file.parentFile?.mkdirs()
+            file.delete()
+
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { legacy ->
+                createFromExport(legacy, version = 5)
+                legacy.execSQL(
+                    "INSERT INTO contexts (serverId, name, color, isFavourite, createdAt, updatedAt) " +
+                        "VALUES (1, 'work', 'blue', 0, 1, 1)",
+                )
+                legacy.execSQL(
+                    "INSERT INTO projects (serverId, contextLocalId, title, description, color, status, type, " +
+                        "isPinned, isPrivate, todayLockExempt, weekLockExempt, createdAt, updatedAt) " +
+                        "VALUES (7, 1, 'Home', '', '', 'open', 'generic', 0, 0, 1, 1, 1, 1)",
+                )
+                legacy.version = 5
+            }
+
+            val db =
+                Room.databaseBuilder(app, TurboistDatabase::class.java, file.absolutePath)
+                    .allowMainThreadQueries()
+                    .build()
+            try {
+                val project = db.projects().byServerId(7)
+                assertEquals("Home", project?.title)
+                assertEquals(true, project?.todayLockExempt)
+                assertEquals(true, project?.weekLockExempt)
+                assertEquals(null, project?.workLockedUntil)
+            } finally {
+                db.close()
+                file.delete()
+            }
+        }
+
     private fun createFromExport(
         target: SQLiteDatabase,
         version: Int,

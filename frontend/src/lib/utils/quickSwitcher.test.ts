@@ -83,6 +83,38 @@ describe('switcherResults', () => {
 		expect(out[0]).toMatchObject({ kind: 'task', id: 10, title: 'Garden fence v2' });
 	});
 
+	it('carries the remembered project of a recent into its row', () => {
+		const withProjects: RecentEntry[] = [
+			{
+				kind: 'task',
+				id: 10,
+				title: 'Garden fence',
+				labels: [],
+				projectId: 7,
+				projectTitle: 'Garden'
+			},
+			{ kind: 'task', id: 11, title: 'Call mom', labels: [], projectId: null }
+		];
+		const out = switcherResults('', withProjects, [], []);
+		expect(out[0]).toMatchObject({ id: 10, projectId: 7, projectTitle: 'Garden' });
+		expect(out[1]).toMatchObject({ id: 11, projectId: null });
+	});
+
+	it('keeps the remembered project when a search answer replaces the recent', () => {
+		const withProjects: RecentEntry[] = [
+			{
+				kind: 'task',
+				id: 10,
+				title: 'Garden fence',
+				labels: [],
+				projectId: 7,
+				projectTitle: 'Garden'
+			}
+		];
+		const out = switcherResults('garden', withProjects, [task(10, 'Garden fence v2')], []);
+		expect(out[0]).toMatchObject({ kind: 'task', id: 10, title: 'Garden fence v2', projectId: 7 });
+	});
+
 	it('puts title hits ahead of recent label hits', () => {
 		const taggedRecents: RecentEntry[] = Array.from({ length: 35 }, (_, i) => ({
 			kind: 'task' as const,

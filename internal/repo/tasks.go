@@ -1208,6 +1208,30 @@ func (r *TaskRepo) TodayProjectIDs(ctx context.Context, end time.Time, excludeTa
 	return ids, rows.Err()
 }
 
+// WeekProjectIDs returns the distinct projects that have an open task with
+// plan_state = 'week', plus projects marked week_lock_exempt.
+func (r *TaskRepo) WeekProjectIDs(ctx context.Context) ([]int64, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT project_id FROM tasks
+		  WHERE status = 'open' AND project_id IS NOT NULL AND plan_state = 'week'
+		  UNION
+		 SELECT id FROM projects WHERE week_lock_exempt = 1
+		  ORDER BY 1`)
+	if err != nil {
+		return nil, fmt.Errorf("week project ids: %w", err)
+	}
+	defer logging.LogClose(ctx, "repo.tasks.WeekProjectIDs", rows)
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("week project ids: scan: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 func (r *TaskRepo) scalarCount(ctx context.Context, q string, args ...any) (int, error) {
 	var n int
 	if err := r.db.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {

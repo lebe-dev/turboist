@@ -57,6 +57,7 @@ type apiEnv struct {
 	processor    *inboxproc.Processor
 	previewFetch *previewFetcher
 	mcp          *mcpserver.Handler
+	projectLock  *service.ProjectLockService
 }
 
 // previewFetcher stands in for the direct fetcher the preview endpoint uses.
@@ -166,18 +167,20 @@ func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier
 	appSettings := repo.NewAppSettingsRepo(d)
 	autoLabelsSvc := service.NewAutoLabelsService(lbls, appSettings)
 	todayLockSvc := service.NewTodayLockService(users, tasks, cfg.Location)
-	taskSvc := service.NewTaskService(tasks, projs, tlabels, autoLabelsSvc).WithTodayLock(todayLockSvc)
-	completeSvc := service.NewCompleteService(tasks, projs, users, trelations).WithTodayLock(todayLockSvc)
-	moveSvc := service.NewMoveService(tasks, projs).WithTodayLock(todayLockSvc)
+	weekLockSvc := service.NewWeekLockService(users, tasks, cfg.Location)
+	projectLockSvc := service.NewProjectLockService(projs, cfg.Location)
+	taskSvc := service.NewTaskService(tasks, projs, tlabels, autoLabelsSvc).WithTodayLock(todayLockSvc).WithWeekLock(weekLockSvc).WithProjectLock(projectLockSvc)
+	completeSvc := service.NewCompleteService(tasks, projs, users, trelations).WithTodayLock(todayLockSvc).WithWeekLock(weekLockSvc).WithProjectLock(projectLockSvc)
+	moveSvc := service.NewMoveService(tasks, projs).WithTodayLock(todayLockSvc).WithWeekLock(weekLockSvc).WithProjectLock(projectLockSvc)
 	groupSvc := service.NewGroupService(taskSvc, moveSvc, tasks, tlabels)
-	planSvc := service.NewPlanService(tasks, ctxs, cfg.Weekly.Limit, cfg.Backlog.Limit)
+	planSvc := service.NewPlanService(tasks, ctxs, cfg.Weekly.Limit, cfg.Backlog.Limit).WithWeekLock(weekLockSvc).WithProjectLock(projectLockSvc)
 	searchRepo := repo.NewSearchRepo(tasks, projs)
 	handlers.NewContextHandler(ctxs, projs, tasks, taskSvc, testBaseURL).Register(api.Group("/contexts"))
 	handlers.NewLabelHandler(lbls, projs, tasks, cfg, testBaseURL).Register(api.Group("/labels"))
 	templateSvc := service.NewTemplateService(templates, projs, taskSvc)
 	handlers.NewTemplateHandler(templates, tasks, projs, templateSvc, testBaseURL).Register(api.Group("/task-templates"))
 	handlers.NewSectionHandler(secs, projs, tasks, taskSvc, testBaseURL).Register(api.Group("/sections"))
-	handlers.NewProjectHandler(projs, secs, tasks, taskSvc, lbls, ctxs, pinSvc, testBaseURL).Register(api)
+	handlers.NewProjectHandler(projs, secs, tasks, taskSvc, lbls, ctxs, pinSvc, testBaseURL).WithLocation(cfg.Location).WithProjectLock(projectLockSvc).Register(api)
 	handlers.NewInboxHandler(tasks, taskSvc, cfg, testBaseURL).Register(api.Group("/inbox"))
 	handlers.NewTaskBulkHandler(tasks, projs, completeSvc, moveSvc, groupSvc, taskSvc, testBaseURL).Register(api)
 	troikiSvc := service.NewTroikiService(tasks, projs, users)
@@ -192,6 +195,7 @@ func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier
 	handlers.NewSettingsHandler(users).Register(api)
 	handlers.NewHarpoonHandler(harpoonSvc, tasks, projs).Register(api)
 	handlers.NewTodayLockHandler(todayLockSvc).Register(api)
+	handlers.NewWeekLockHandler(weekLockSvc).Register(api)
 	handlers.NewAppSettingsHandler(appSettings, lbls, projs, handlers.PlanLimitsOf(cfg)).Register(api)
 	previewFetch := &previewFetcher{fn: func(context.Context, *url.URL) (linktitle.Page, error) {
 		return linktitle.Page{Title: "Preview title", Description: "Preview summary"}, nil
@@ -209,7 +213,7 @@ func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier
 		Timeout:    time.Second,
 	}, inboxLLM, inboxproc.Deps{
 		Tasks: tasks, TaskLabels: tlabels, State: inboxProc, Contexts: ctxs, Projects: projs, Labels: lbls,
-		AppSettings: appSettings, Users: users, Move: moveSvc, TodayLock: todayLockSvc, Hub: hub, Location: cfg.Location, Log: slog.Default(),
+		AppSettings: appSettings, Users: users, Move: moveSvc, TodayLock: todayLockSvc, WeekLock: weekLockSvc, ProjectLock: projectLockSvc, Hub: hub, Location: cfg.Location, Log: slog.Default(),
 	})
 	handlers.NewInboxProcessingHandler(processor, inboxProc, appSettings, testBaseURL, handlers.PlanLimitsOf(cfg)).Register(api)
 	handlers.NewStateHandler(users).Register(api)
@@ -256,6 +260,7 @@ func buildAPIEnv(t *testing.T, cfg *config.Config, inboxLLM inboxproc.Classifier
 		idempotency:  idempotency,
 		passkeys:     webauthnRepo,
 		eventsHub:    hub,
+		projectLock:  projectLockSvc,
 		eventsTix:    tix,
 		appSettings:  appSettings,
 		inboxProc:    inboxProc,

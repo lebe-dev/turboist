@@ -101,13 +101,22 @@ func (h *TaskActionHandler) complete(c fiber.Ctx) error {
 		t, err = h.completeSvc.Complete(c.Context(), id)
 	}
 	if err != nil {
+		if locked := weekLockedErr(c, opTaskPlan, err); locked != nil {
+			return locked
+		}
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgTaskNotFound)
 		}
 		if blocked := taskBlockedErr(err); blocked != nil {
 			return blocked
 		}
+		if locked := projectLockedErr(c, opTaskComplete, err); locked != nil {
+			return locked
+		}
 		if locked := todayLockedErr(c, opTaskComplete, err); locked != nil {
+			return locked
+		}
+		if locked := weekLockedErr(c, opTaskComplete, err); locked != nil {
 			return locked
 		}
 		var re *service.RecurrenceError
@@ -131,13 +140,22 @@ func (h *TaskActionHandler) uncomplete(c fiber.Ctx) error {
 	}
 	t, err := h.completeSvc.Uncomplete(c.Context(), id)
 	if err != nil {
+		if locked := weekLockedErr(c, opTaskPlan, err); locked != nil {
+			return locked
+		}
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgTaskNotFound)
 		}
 		if errors.Is(err, service.ErrTroikiSlotFull) {
 			return httpapi.ErrTroikiSlotFull("troiki slot is full")
 		}
+		if locked := projectLockedErr(c, "handler.Task.Uncomplete", err); locked != nil {
+			return locked
+		}
 		if locked := todayLockedErr(c, "handler.Task.Uncomplete", err); locked != nil {
+			return locked
+		}
+		if locked := weekLockedErr(c, "handler.Task.Uncomplete", err); locked != nil {
 			return locked
 		}
 		return httpapi.ErrInternal("uncomplete task").WithCause(err)
@@ -157,6 +175,9 @@ func (h *TaskActionHandler) cancel(c fiber.Ctx) error {
 	}
 	t, err := h.completeSvc.Cancel(c.Context(), id)
 	if err != nil {
+		if locked := weekLockedErr(c, opTaskPlan, err); locked != nil {
+			return locked
+		}
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgTaskNotFound)
 		}
@@ -206,6 +227,9 @@ func (h *TaskActionHandler) move(c fiber.Ctx) error {
 	}
 	t, err := h.moveSvc.Move(c.Context(), id, target)
 	if err != nil {
+		if locked := weekLockedErr(c, opTaskPlan, err); locked != nil {
+			return locked
+		}
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgTaskNotFound)
 		}
@@ -213,7 +237,13 @@ func (h *TaskActionHandler) move(c fiber.Ctx) error {
 			logValidation(c, opTaskMove, "invalid placement")
 			return httpapi.ErrForbiddenPlacement("invalid task placement")
 		}
+		if locked := projectLockedErr(c, opTaskMove, err); locked != nil {
+			return locked
+		}
 		if locked := todayLockedErr(c, opTaskMove, err); locked != nil {
+			return locked
+		}
+		if locked := weekLockedErr(c, opTaskMove, err); locked != nil {
 			return locked
 		}
 		return httpapi.ErrInternal("move task").WithCause(err)
@@ -248,6 +278,12 @@ func (h *TaskActionHandler) plan(c fiber.Ctx) error {
 	}
 	t, err := h.planSvc.SetPlanState(c.Context(), id, state)
 	if err != nil {
+		if locked := projectLockedErr(c, opTaskPlan, err); locked != nil {
+			return locked
+		}
+		if locked := weekLockedErr(c, opTaskPlan, err); locked != nil {
+			return locked
+		}
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgTaskNotFound)
 		}
@@ -274,6 +310,9 @@ func (h *TaskActionHandler) pin(c fiber.Ctx) error {
 		return appErr
 	}
 	if err := h.pinSvc.PinTask(c.Context(), id); err != nil {
+		if locked := weekLockedErr(c, opTaskPlan, err); locked != nil {
+			return locked
+		}
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgTaskNotFound)
 		}
@@ -300,6 +339,9 @@ func (h *TaskActionHandler) unpin(c fiber.Ctx) error {
 		return appErr
 	}
 	if err := h.pinSvc.UnpinTask(c.Context(), id); err != nil {
+		if locked := weekLockedErr(c, opTaskPlan, err); locked != nil {
+			return locked
+		}
 		if errors.Is(err, repo.ErrNotFound) {
 			return httpapi.ErrNotFound(msgTaskNotFound)
 		}

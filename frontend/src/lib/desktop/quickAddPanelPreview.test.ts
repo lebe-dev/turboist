@@ -12,7 +12,7 @@ import {
 	createQuickAddDraft,
 	type QuickAddDraft
 } from '$lib/utils/quickAddDraft';
-import { PREVIEW_DEBOUNCE_MS } from './linkPreview';
+import { PREVIEW_DEBOUNCE_MS } from '$lib/utils/linkPreview';
 import { submitPanelDraft } from './quickAddPanel';
 import { createQuickAddPanel, type PanelSaveResult } from './quickAddPanel.svelte';
 import type { ClipboardPayload } from './quickAddPanel';
@@ -45,12 +45,18 @@ function previewResponse(url: string, title = 'Page title'): LinkPreviewResponse
 	return { url, title, description: 'Page summary', fallback: false };
 }
 
-function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+function deferred<T>(): {
+	promise: Promise<T>;
+	resolve: (value: T) => void;
+	reject: (reason?: unknown) => void;
+} {
 	let resolve!: (value: T) => void;
-	const promise = new Promise<T>((done) => {
+	let reject!: (reason?: unknown) => void;
+	const promise = new Promise<T>((done, fail) => {
 		resolve = done;
+		reject = fail;
 	});
-	return { promise, resolve };
+	return { promise, resolve, reject };
 }
 
 interface PanelHarness {
@@ -363,5 +369,79 @@ describe('quick add preview', () => {
 		expect(queue).toHaveLength(1);
 		expect((queue[0].payload.input as { title: string }).title).toBe(LINK);
 		db.close();
+	});
+
+	it('tracks previewLoading across debounce, in-flight request, and settlement', async () => {
+		const pending = deferred<LinkPreviewResponse>();
+		const { panel } = panelWith({ request: () => pending.promise });
+		expect(panel.previewLoading).toBe(false);
+
+		panel.applyText(LINK);
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS - 1);
+		expect(panel.previewLoading).toBe(false);
+
+		await vi.advanceTimersByTimeAsync(1);
+		expect(panel.previewLoading).toBe(true);
+
+		pending.resolve(previewResponse(LINK));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(panel.previewLoading).toBe(false);
+		expect(panel.draft.title).toBe('Page title');
+	});
+
+	it('clears previewLoading when the preview request fails', async () => {
+		const pending = deferred<LinkPreviewResponse>();
+		const { panel } = panelWith({ request: () => pending.promise });
+		panel.applyText(LINK);
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		expect(panel.previewLoading).toBe(true);
+
+		pending.reject(new ApiError('link_preview_timeout', 'timed out', 504));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(panel.previewLoading).toBe(false);
+	});
+
+	it('clears previewLoading on cancelPreview, reset, and submit', async () => {
+		const first = deferred<LinkPreviewResponse>();
+		const second = deferred<LinkPreviewResponse>();
+		const third = deferred<LinkPreviewResponse>();
+		const queue = [first.promise, second.promise, third.promise];
+		const { panel, save } = panelWith({ request: () => queue.shift()! });
+
+		// Cancel (panel hide)
+		panel.applyText(LINK);
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		expect(panel.previewLoading).toBe(true);
+		panel.cancelPreview();
+		expect(panel.previewLoading).toBe(false);
+		first.resolve(previewResponse(LINK));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(panel.draft.title).toBe(LINK);
+
+		// Reset
+		panel.applyText(OTHER, true);
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		expect(panel.previewLoading).toBe(true);
+		panel.reset();
+		expect(panel.previewLoading).toBe(false);
+		second.resolve(previewResponse(OTHER));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(panel.draft.title).toBe('');
+
+		// Submit while in flight
+		panel.applyText(LINK);
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		expect(panel.previewLoading).toBe(true);
+		await panel.submit();
+		expect(panel.previewLoading).toBe(false);
+		expect(save).toHaveBeenCalledTimes(1);
+		third.resolve(previewResponse(LINK));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(panel.previewLoading).toBe(false);
+		expect(panel.draft.title).toBe('');
 	});
 });

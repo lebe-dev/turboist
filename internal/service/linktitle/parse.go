@@ -198,10 +198,16 @@ func cleanTitle(title, siteName string, u *url.URL) string {
 			names = append(names, host[:i])
 		}
 	}
-	for _, sep := range titleSeparators {
-		for _, n := range names {
-			if n == "" {
-				continue
+	for _, n := range names {
+		if n == "" {
+			continue
+		}
+		if strings.EqualFold(title, n) {
+			return ""
+		}
+		for _, sep := range titleSeparators {
+			if bare := strings.TrimSpace(sep) + " " + n; strings.EqualFold(title, bare) {
+				return ""
 			}
 			if suffix := sep + n; len(title) > len(suffix) && strings.EqualFold(title[len(title)-len(suffix):], suffix) {
 				return truncateRunes(strings.TrimSpace(title[:len(title)-len(suffix)]), maxTitleRunes)

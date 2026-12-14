@@ -65,6 +65,9 @@ fun SettingsSectionScreen(
                 onSetBugButtonEnabled = presenter::setBugButtonEnabled,
                 onSetCalendarEnabled = presenter::setCalendarEnabled,
                 onSetCalendarHidePastEvents = presenter::setCalendarHidePastEvents,
+                onSetWeekLockEnabled = presenter::setWeekLockEnabled,
+                onSetProjectTodayLockExempt = presenter::setProjectTodayLockExempt,
+                onSetProjectWeekLockExempt = presenter::setProjectWeekLockExempt,
                 onEditBannerText = presenter::editBannerText,
                 onSaveBannerText = presenter::saveBannerText,
                 onSetBannerPublished = presenter::setBannerPublished,
@@ -138,6 +141,7 @@ fun SettingsSectionScreen(
                 SettingsSection.GENERAL -> GeneralSection(state, callbacks)
                 SettingsSection.WORKSPACE -> WorkspaceSection(state, callbacks)
                 SettingsSection.RULES -> RulesSection(state, callbacks)
+                SettingsSection.RESTRICTIONS -> RestrictionsSection(state, callbacks)
                 SettingsSection.SECURITY -> SettingsSectionLinks(section, destinations)
                 SettingsSection.DEVICE -> DeviceSection(state, callbacks, destinations, suggestions)
                 SettingsSection.ABOUT -> {

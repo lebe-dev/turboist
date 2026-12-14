@@ -12,7 +12,7 @@ import {
 	planPaste,
 	type ClipboardPayload
 } from './quickAddPanel';
-import { createLinkPreviewScheduler, requestedPreviewUrl } from './linkPreview';
+import { createLinkPreviewScheduler, requestedPreviewUrl } from '$lib/utils/linkPreview';
 import { setQuickAddDraftPending } from './quickAddDraftMarker';
 import type { SharedDraftRecord } from './shareInbox';
 
@@ -77,6 +77,7 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 	let notice = $state<PanelNotice | null>(null);
 	let pendingText = $state<string | null>(null);
 	let busy = $state(false);
+	let previewLoading = $state(false);
 	let touched = $state<PanelTouched>({ title: false, description: false });
 	// Share drafts that arrived while another draft was on screen.
 	let shareQueue = $state<SharedDraftRecord[]>([]);
@@ -111,12 +112,19 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 				},
 				request: options.preview.request,
 				enabled: options.preview.enabled,
+				onLoadingChange: (loading) => {
+					previewLoading = loading;
+				},
 				debounceMs: options.preview.debounceMs
 			})
 		: null;
 
 	function syncPreview(): void {
 		previewer?.sync();
+	}
+
+	function cancelPreview(): void {
+		previewer?.cancel();
 	}
 
 	function reset(): void {
@@ -319,6 +327,9 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 		get busy(): boolean {
 			return busy;
 		},
+		get previewLoading(): boolean {
+			return previewLoading;
+		},
 		get touched(): PanelTouched {
 			return touched;
 		},
@@ -352,6 +363,7 @@ export function createQuickAddPanel(options: QuickAddPanelOptions) {
 		 * arrives or a caller (Share) has just replaced the draft.
 		 */
 		refreshPreview: syncPreview,
+		cancelPreview,
 		submit
 	};
 }

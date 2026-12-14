@@ -379,19 +379,47 @@ func truncate(s string, n int) string {
 // with no date is what the user would have had to make of it anyway.
 func (p *Processor) dueAllowed(ctx context.Context, taskID, projectID int64, due *time.Time) bool {
 	const op = "inboxproc.Processor.dueAllowed"
-	err := p.d.TodayLock.Check(ctx, nil, service.TodayPlacement{
+	err := p.d.ProjectLock.Check(ctx, nil, service.ProjectPlacement{
 		TaskID: taskID, ProjectID: &projectID, DueAt: due, Status: model.TaskStatusOpen,
 	})
-	if err == nil {
-		return true
-	}
-	var locked *service.TodayLockedError
-	if errors.As(err, &locked) {
-		p.log.InfoContext(ctx, "inbox processing left the proposed date off because today is locked",
-			slog.String("op", op), slog.Int64("task_id", taskID), slog.Int64("project_id", projectID))
+	if err != nil {
+		var locked *service.ProjectLockedError
+		if errors.As(err, &locked) {
+			p.log.InfoContext(ctx, "inbox processing left the proposed date off because the project is locked",
+				slog.String("op", op), slog.Int64("task_id", taskID), slog.Int64("project_id", projectID))
+			return false
+		}
+		p.log.ErrorContext(ctx, "inbox processing could not check the project lock and left the date off",
+			slog.String("op", op), slog.Int64("task_id", taskID), slog.String("err", err.Error()))
 		return false
 	}
-	p.log.ErrorContext(ctx, "inbox processing could not check the today lock and left the date off",
-		slog.String("op", op), slog.Int64("task_id", taskID), slog.String("err", err.Error()))
-	return false
+	err = p.d.TodayLock.Check(ctx, nil, service.TodayPlacement{
+		TaskID: taskID, ProjectID: &projectID, DueAt: due, Status: model.TaskStatusOpen,
+	})
+	if err != nil {
+		var locked *service.TodayLockedError
+		if errors.As(err, &locked) {
+			p.log.InfoContext(ctx, "inbox processing left the proposed date off because today is locked",
+				slog.String("op", op), slog.Int64("task_id", taskID), slog.Int64("project_id", projectID))
+			return false
+		}
+		p.log.ErrorContext(ctx, "inbox processing could not check the today lock and left the date off",
+			slog.String("op", op), slog.Int64("task_id", taskID), slog.String("err", err.Error()))
+		return false
+	}
+	err = p.d.WeekLock.Check(ctx, nil, service.WeekPlacement{
+		TaskID: taskID, ProjectID: &projectID, DueAt: due, Status: model.TaskStatusOpen,
+	})
+	if err != nil {
+		var locked *service.WeekLockedError
+		if errors.As(err, &locked) {
+			p.log.InfoContext(ctx, "inbox processing left the proposed date off because the week is locked",
+				slog.String("op", op), slog.Int64("task_id", taskID), slog.Int64("project_id", projectID))
+			return false
+		}
+		p.log.ErrorContext(ctx, "inbox processing could not check the week lock and left the date off",
+			slog.String("op", op), slog.Int64("task_id", taskID), slog.String("err", err.Error()))
+		return false
+	}
+	return true
 }

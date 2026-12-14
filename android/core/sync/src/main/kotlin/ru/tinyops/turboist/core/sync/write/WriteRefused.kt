@@ -44,6 +44,21 @@ sealed class WriteRefused(
     class TodayLocked(val untilMillis: Long) :
         WriteRefused(ApiErrorCodes.TODAY_LOCKED, "today is locked to the projects already planned for it")
 
+    /**
+     * The weekly focus lock keeps the task out of the current week or week plan:
+     * it would land in the current week or `planState = week` in a non-allowed
+     * project or the inbox. The lock ends at [untilMillis] and cannot be lifted before.
+     */
+    class WeekLocked(val untilMillis: Long) :
+        WriteRefused(ApiErrorCodes.WEEK_LOCKED, "week is locked to the projects planned for it")
+
+    /**
+     * A per-project work lock prevents scheduling, week-planning, or completing
+     * tasks in [projectLocalId] until [untilMillis].
+     */
+    class ProjectLocked(val projectLocalId: Long, val untilMillis: Long) :
+        WriteRefused(ApiErrorCodes.PROJECT_LOCKED, "project is work-locked")
+
     /** The pinned shelf is full. Its size is the user's own setting, read fresh on every pin. */
     class PinLimitReached(val limit: Int) :
         WriteRefused(ApiErrorCodes.LIMIT_EXCEEDED, "no more than $limit may be pinned")

@@ -4,6 +4,7 @@
 	import CaretUpDownIcon from 'phosphor-svelte/lib/CaretUpDown';
 	import ClipboardTextIcon from 'phosphor-svelte/lib/ClipboardText';
 	import PlusIcon from 'phosphor-svelte/lib/Plus';
+	import SpinnerIcon from 'phosphor-svelte/lib/Spinner';
 	import XIcon from 'phosphor-svelte/lib/X';
 	import SparkleIcon from 'phosphor-svelte/lib/Sparkle';
 	import { setApiClient } from '$lib/api/client';
@@ -87,7 +88,7 @@
 		save: saveDraft,
 		hide: hidePanel,
 		preview: {
-			enabled: () => previewCapable,
+			enabled: () => previewCapable && workspace?.appSettings?.linkTitles?.enabled === true,
 			request: (url) => {
 				if (!connection) throw new Error('quick add panel is not connected');
 				return linkPreview.preview(connection.client, url);
@@ -202,6 +203,7 @@
 		selectedParent = null;
 		panel.chooseProject(undefined);
 		previewCapable = false;
+		panel.cancelPreview();
 	}
 
 	async function refreshDestinations(ready: PanelConnection): Promise<void> {
@@ -223,6 +225,7 @@
 			workspace = cfg;
 			const locale = cfg.settings?.locale;
 			if (isSupportedLocale(locale)) setLocale(locale);
+			panel.refreshPreview();
 		} catch (error) {
 			console.warn('quick-add panel: workspace unavailable', error);
 		}
@@ -287,6 +290,7 @@
 	}
 
 	async function hidePanel(): Promise<void> {
+		panel.cancelPreview();
 		try {
 			await tauriQuickAddIpc.hidePanel();
 		} catch (error) {
@@ -453,6 +457,7 @@
 			disposed = true;
 			stop?.();
 			stopShare?.();
+			panel.cancelPreview();
 		};
 	});
 </script>
@@ -477,6 +482,16 @@
 			>
 			{#if signIn}
 				<span class="text-[11px] text-muted-foreground">{$t('quickAddPanel.signIn')}</span>
+			{:else if panel.previewLoading}
+				<span
+					role="status"
+					aria-live="polite"
+					data-testid="quick-add-panel-preview-loading"
+					class="inline-flex items-center gap-1 text-[11px] text-muted-foreground"
+				>
+					<SpinnerIcon class="size-3 animate-spin" aria-hidden="true" />
+					{$t('dialog.quickAdd.fetchingLinkPreview')}
+				</span>
 			{/if}
 		</div>
 		<button

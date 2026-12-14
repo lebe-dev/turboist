@@ -24,6 +24,8 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,6 +82,10 @@ import java.time.ZoneId
  * to other work, and whether it has been planned for the week or parked. A pin
  * is not marked: a pinned task already sorts to the top of every list it is in,
  * and a marker would repeat what its place says.
+ *
+ * Tags are the one fact here that can be acted on: tapping a tag offers to take
+ * it off the task, on a row whose host can write. A row drawn by a screen with
+ * no write path keeps its tags static.
  */
 @Composable
 fun TaskRow(
@@ -93,6 +99,11 @@ fun TaskRow(
     onSelectToggle: () -> Unit,
     onStartSelection: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * Takes a tag off this task. `null` on a row that cannot write, which leaves
+     * the tags inert.
+     */
+    onRemoveLabel: ((Task, Label) -> Unit)? = null,
 ) {
     val task = row.task
     val completed = task.status == TaskStatus.COMPLETED || row.ancestorCompleted
@@ -143,6 +154,7 @@ fun TaskRow(
                 today = today,
                 completed = completed,
                 selectionMode = selectionMode,
+                onRemoveLabel = onRemoveLabel,
             )
         }
     }
@@ -328,6 +340,7 @@ private fun MetaLine(
     today: LocalDate,
     completed: Boolean,
     selectionMode: Boolean,
+    onRemoveLabel: ((Task, Label) -> Unit)?,
 ) {
     val due = dueLabel(task, zone, today)
     val recurring = task.recurrenceRule != null || task.sourceTaskLocalId != null
@@ -369,7 +382,12 @@ private fun MetaLine(
                 MetaText(projectTitle)
             }
         }
-        Tags(task.labels, completed = completed, explainable = !selectionMode)
+        Tags(
+            task = task,
+            completed = completed,
+            explainable = !selectionMode,
+            onRemoveLabel = onRemoveLabel,
+        )
         if (plan == PlanState.WEEK) MarkerIcon(Icons.Outlined.EventAvailable, R.string.task_weekPlannedLabel)
         if (plan == PlanState.BACKLOG) {
             MarkerIcon(
@@ -441,25 +459,69 @@ private fun MetaText(text: String) {
  * title into a row of buttons; a quiet hashtag stays a fact. The whole tag
  * carries the label's colour, as the web client draws it, so labels read apart
  * before their names are read.
+ *
+ * On a row that can write, tapping a tag opens the one thing a tag has to offer:
+ * taking it off the task. A cross on every tag would crowd the line and be easy
+ * to catch by accident, so the action waits to be asked for.
  */
 @Composable
-private fun LabelChip(label: Label) {
+private fun LabelChip(
+    task: Task,
+    label: Label,
+    onRemoveLabel: ((Task, Label) -> Unit)?,
+) {
+    val removal = tagRemovalAction(task, label, onRemoveLabel)
+    if (removal == null) {
+        LabelChipText(label)
+        return
+    }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        LabelChipText(label, Modifier.clickable { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.native_labels_remove)) },
+                onClick = {
+                    open = false
+                    removal()
+                },
+            )
+        }
+    }
+}
+
+/** The action a tap on a tag offers, or `null` on a row that cannot write. */
+internal fun tagRemovalAction(
+    task: Task,
+    label: Label,
+    onRemoveLabel: ((Task, Label) -> Unit)?,
+): (() -> Unit)? = onRemoveLabel?.let { remove -> { remove(task, label) } }
+
+@Composable
+private fun LabelChipText(
+    label: Label,
+    modifier: Modifier = Modifier,
+) {
     Text(
         text = "#" + label.name,
         style = MaterialTheme.typography.labelMedium,
         color = labelTint(label) ?: MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier,
     )
 }
 
 /** The task's tags, or — on open work that has none — the mark saying so. */
 @Composable
 private fun Tags(
-    labels: List<Label>,
+    task: Task,
     completed: Boolean,
     explainable: Boolean,
+    onRemoveLabel: ((Task, Label) -> Unit)?,
 ) {
-    for (label in labels) LabelChip(label)
-    if (labels.isEmpty() && !completed) NoLabelsMark(explainable)
+    // While tasks are being picked a tap picks the row, so the tags stay inert.
+    val remove = if (explainable) onRemoveLabel else null
+    for (label in task.labels) LabelChip(task, label, remove)
+    if (task.labels.isEmpty() && !completed) NoLabelsMark(explainable)
 }
 
 /**

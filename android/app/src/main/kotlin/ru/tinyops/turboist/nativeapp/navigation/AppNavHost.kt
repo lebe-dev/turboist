@@ -114,6 +114,9 @@ fun AppNavHost(
         composable<SettingsGeneralRoute> { screens.settingsSection(SettingsSection.GENERAL, settingsDestinations) }
         composable<SettingsWorkspaceRoute> { screens.settingsSection(SettingsSection.WORKSPACE, settingsDestinations) }
         composable<SettingsRulesRoute> { screens.settingsSection(SettingsSection.RULES, settingsDestinations) }
+        composable<SettingsRestrictionsRoute> {
+            screens.settingsSection(SettingsSection.RESTRICTIONS, settingsDestinations)
+        }
         composable<SettingsSecurityRoute> { screens.settingsSection(SettingsSection.SECURITY, settingsDestinations) }
         composable<SettingsDeviceRoute> { screens.settingsSection(SettingsSection.DEVICE, settingsDestinations) }
         composable<SettingsAboutRoute> { screens.settingsSection(SettingsSection.ABOUT, settingsDestinations) }

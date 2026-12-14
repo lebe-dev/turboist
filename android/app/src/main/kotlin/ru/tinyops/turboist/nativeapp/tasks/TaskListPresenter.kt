@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ru.tinyops.turboist.core.model.DayPart
+import ru.tinyops.turboist.core.model.Label
 import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.Task
@@ -87,6 +88,18 @@ enum class TaskListMessage {
      * of the projects already on Today may be ticked off.
      */
     TODAY_LOCKED_COMPLETE,
+
+    /** The weekly focus lock keeps the task out of the current week or week plan. */
+    WEEK_LOCKED,
+
+    /** The weekly focus lock keeps the task from being completed. */
+    WEEK_LOCKED_COMPLETE,
+
+    /** A project work lock keeps the task from being scheduled or week-planned. */
+    PROJECT_LOCKED,
+
+    /** A project work lock keeps the task from being completed. */
+    PROJECT_LOCKED_COMPLETE,
 
     /** The two tasks are already linked that way, so there is nothing to add. */
     RELATION_EXISTS,
@@ -300,7 +313,10 @@ class TaskListPresenter(
         val completing = task.status != TaskStatus.COMPLETED
         scope.launch {
             report(
-                locked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
+                todayLocked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
+                weekLocked = if (completing) TaskListMessage.WEEK_LOCKED_COMPLETE else TaskListMessage.WEEK_LOCKED,
+                projectLocked =
+                    if (completing) TaskListMessage.PROJECT_LOCKED_COMPLETE else TaskListMessage.PROJECT_LOCKED,
             ) {
                 if (completing) actions.complete(task.localId) else actions.uncomplete(task.localId)
             }
@@ -316,7 +332,11 @@ class TaskListPresenter(
         completedAt: Long,
     ) {
         scope.launch {
-            report(locked = TaskListMessage.TODAY_LOCKED_COMPLETE) {
+            report(
+                todayLocked = TaskListMessage.TODAY_LOCKED_COMPLETE,
+                weekLocked = TaskListMessage.WEEK_LOCKED_COMPLETE,
+                projectLocked = TaskListMessage.PROJECT_LOCKED_COMPLETE,
+            ) {
                 actions.complete(task.localId, completedAt)
             }
         }
@@ -382,6 +402,22 @@ class TaskListPresenter(
                 for (sub in followers) actions.edit(sub.localId, dayPartEdit(sub, part))
             }
         }
+    }
+
+    /**
+     * Takes one tag off a task.
+     *
+     * The edit carries the labels that stay, which is how the field is written;
+     * recording an automatic label as deliberately removed is the sync layer's
+     * job, so an offline removal is retried exactly like any other write.
+     */
+    fun removeLabel(
+        task: Task,
+        label: Label,
+    ) {
+        val edit = labelRemovalEdit(task, label)
+        if (edit == TaskEdit()) return
+        scope.launch { report { actions.edit(task.localId, edit) } }
     }
 
     /** Starts picking tasks, with the one that was long-pressed already picked. */
@@ -510,7 +546,9 @@ class TaskListPresenter(
      * rather than help.
      */
     private suspend fun report(
-        locked: TaskListMessage = TaskListMessage.TODAY_LOCKED,
+        todayLocked: TaskListMessage = TaskListMessage.TODAY_LOCKED,
+        weekLocked: TaskListMessage = TaskListMessage.WEEK_LOCKED,
+        projectLocked: TaskListMessage = TaskListMessage.PROJECT_LOCKED,
         write: suspend () -> Unit,
     ) {
         try {
@@ -519,7 +557,9 @@ class TaskListPresenter(
             outgoing.emit(
                 when (refusal) {
                     is WriteRefused.TaskBlocked -> TaskListMessage.BLOCKED
-                    is WriteRefused.TodayLocked -> locked
+                    is WriteRefused.TodayLocked -> todayLocked
+                    is WriteRefused.WeekLocked -> weekLocked
+                    is WriteRefused.ProjectLocked -> projectLocked
                     is WriteRefused.PlanLimitReached -> refusal.planMessage()
                     else -> TaskListMessage.FAILED
                 },

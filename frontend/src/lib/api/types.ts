@@ -113,6 +113,10 @@ export interface Project {
 	troikiCategory: TroikiCategory | null;
 	/** Marked as always allowed on Today while the focus lock runs. */
 	todayLockExempt?: boolean;
+	/** Marked as always allowed in the current week while the weekly lock runs. */
+	weekLockExempt?: boolean;
+	/** When the per-project work lock ends (ISO-8601 UTC), or null if unlocked. */
+	workLockedUntil?: string | null;
 	createdAt: string;
 	updatedAt: string;
 }
@@ -397,6 +401,8 @@ export interface UserSettings {
 	calendarEnabled: boolean;
 	calendarHidePastEvents: boolean;
 	troikiEnabled: boolean;
+	/** Enables the weekly lock button on the Planning screen. */
+	weekLockEnabled: boolean;
 	/** Max simultaneously pinned tasks (1..50). Independent of maxPinnedProjects. */
 	maxPinnedTasks: number;
 	/** Max simultaneously pinned projects (1..50). Independent of maxPinnedTasks. */
@@ -407,6 +413,12 @@ export interface UserSettings {
 	 * `POST /api/v1/today/lock`, never through a settings PATCH.
 	 */
 	todayLockUntil?: string | null;
+	/**
+	 * When the weekly lock ends (ISO-8601 UTC), or null if it was never turned
+	 * on. A moment already past means no lock runs. Read-only: set through
+	 * `POST /api/v1/week/lock`, never through a settings PATCH.
+	 */
+	weekLockUntil?: string | null;
 }
 
 /** Answer of `GET /api/v1/today/lock`: the running lock and who may still enter Today. */
@@ -418,6 +430,18 @@ export interface TodayLockState {
 
 /** Answer of `POST /api/v1/today/lock`. */
 export interface TodayLockResponse {
+	lockedUntil: string;
+}
+
+/** Answer of `GET /api/v1/week/lock`: the running lock and who may still enter this week. */
+export interface WeekLockState {
+	active: boolean;
+	lockedUntil: string | null;
+	projectIds: number[];
+}
+
+/** Answer of `POST /api/v1/week/lock`. */
+export interface WeekLockResponse {
 	lockedUntil: string;
 }
 
@@ -710,6 +734,8 @@ export interface ProjectInput {
 	labels?: string[];
 	isPrivate?: boolean;
 	projectType?: ProjectType;
+	todayLockExempt?: boolean;
+	weekLockExempt?: boolean;
 }
 
 export interface SectionInput {

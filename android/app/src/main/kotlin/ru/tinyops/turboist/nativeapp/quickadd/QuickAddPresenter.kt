@@ -23,10 +23,13 @@ import kotlinx.coroutines.launch
 import ru.tinyops.turboist.core.model.DayPart
 import ru.tinyops.turboist.core.model.Label
 import ru.tinyops.turboist.core.model.LinkCleanup
+import ru.tinyops.turboist.core.model.PlanState
 import ru.tinyops.turboist.core.model.Priority
 import ru.tinyops.turboist.core.model.Project
+import ru.tinyops.turboist.core.model.ProjectLock
 import ru.tinyops.turboist.core.model.ProjectType
 import ru.tinyops.turboist.core.model.TodayLock
+import ru.tinyops.turboist.core.model.WeekLock
 import ru.tinyops.turboist.core.model.diagnostics.Faults
 import ru.tinyops.turboist.core.model.labelsuggest.LabelSuggestionRecipe
 import ru.tinyops.turboist.core.model.labelsuggest.ProjectSuggestionRecipe
@@ -95,6 +98,14 @@ data class QuickAddUiState(
     val lockAllowedIds: Set<Long> = emptySet(),
     /** True while the Today focus lock would refuse the draft as it stands: dated today, outside today's projects. */
     val todayLockConflict: Boolean = false,
+    /** True while the weekly focus lock is on. */
+    val weekLockActive: Boolean = false,
+    /** True while the weekly focus lock would refuse the draft as it stands. */
+    val weekLockConflict: Boolean = false,
+    /** Unlock date of the chosen project if its work lock is active, or `null`. */
+    val projectLockUntil: LocalDate? = null,
+    /** True while the chosen project's work lock would refuse the dated draft. */
+    val projectLockConflict: Boolean = false,
     /** True when choosing a project outside today's plan moved the draft's date from today to tomorrow. */
     val dueShiftedByLock: Boolean = false,
     /** Will be attached on save unless taken off. */
@@ -124,7 +135,10 @@ data class QuickAddUiState(
     val holdsInput: Boolean = false,
     /** True while the sheet is asking whether what it holds may be thrown away. */
     val confirmingDiscard: Boolean = false,
-)
+) {
+    /** True when Today, Week, or project work lock would refuse the draft. */
+    val lockConflict: Boolean get() = todayLockConflict || weekLockConflict || projectLockConflict
+}
 
 /**
  * Something the capture sheet has to say back after a save.
@@ -147,6 +161,18 @@ enum class QuickAddMessage {
      * what was typed, ready for another day or one of today's projects.
      */
     TODAY_LOCKED,
+
+    /**
+     * The weekly focus lock kept the task out of the current week; the sheet
+     * still holds what was typed, ready for next week or an allowed project.
+     */
+    WEEK_LOCKED,
+
+    /**
+     * A project work lock refused the dated task; the sheet still holds what
+     * was typed, ready to clear the date or choose another project.
+     */
+    PROJECT_LOCKED,
 }
 
 /**
@@ -469,6 +495,12 @@ class QuickAddPresenter(
             } catch (_: WriteRefused.TodayLocked) {
                 stopAfter(draft, pending, written, QuickAddMessage.TODAY_LOCKED)
                 return@launch
+            } catch (_: WriteRefused.WeekLocked) {
+                stopAfter(draft, pending, written, QuickAddMessage.WEEK_LOCKED)
+                return@launch
+            } catch (_: WriteRefused.ProjectLocked) {
+                stopAfter(draft, pending, written, QuickAddMessage.PROJECT_LOCKED)
+                return@launch
             } catch (_: WriteRefused) {
                 stopAfter(draft, pending, written)
                 return@launch
@@ -587,9 +619,13 @@ class QuickAddPresenter(
         val leading = pickRecent(order, offered, Project::localId)
         val lifted = leading.mapTo(HashSet()) { it.localId }
         val chosen = edit.draft.projectLocalId
-        val lockActive = space.todayLockUntil?.let { it > now().toEpochMilli() } == true
-        val today = now().atZone(zone).toLocalDate()
-        val lockedToday = lockActive && !edit.draft.isInbox && edit.draft.dueDate == today
+        val chosenProject = space.projects.firstOrNull { it.localId == chosen }
+        val nowMillis = now().toEpochMilli()
+        val lockActive = space.todayLockUntil?.let { it > nowMillis } == true
+        val weekLockActive = WeekLock.isActive(space.weekLockUntil, nowMillis)
+        val projectLockUntilMillis = chosenProject?.workLockedUntil?.takeIf { ProjectLock.isActive(it, nowMillis) }
+        val projectLockUntil = projectLockUntilMillis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+        val projectLockConflict = projectLockUntilMillis != null && !edit.draft.isInbox && edit.draft.dueDate != null
         // Everything already spoken for is kept out of the suggestions: the
         // project the draft points at, and every label already on it or already
         // rejected.
@@ -605,21 +641,15 @@ class QuickAddPresenter(
             suggestedProjects =
                 space.appSettings.suggestedProjects(edit.draft.titles, offerable, setOfNotNull(chosen)),
             todayProjects =
-                if (edit.offerTodayProjects || lockedToday) {
-                    // The project the user was in last leads: the one they opened, or
-                    // opened a task of, or added to most recently on this device.
-                    byRecentActivity(
-                        space.todayProjectLocalIds.mapNotNull { id -> offerable.firstOrNull { it.localId == id } },
-                        touched,
-                        Project::localId,
-                    )
-                } else {
-                    emptyList()
-                },
+                todayProjectsFor(edit, space, offerable, touched, lockActive),
             todayLockActive = lockActive,
             todayPlanIds = space.todayProjectLocalIds.toSet(),
             lockAllowedIds = lockAllowedIds(space),
             todayLockConflict = todayLockConflict(edit.draft, space),
+            weekLockActive = weekLockActive,
+            weekLockConflict = weekLockConflict(edit.draft, space),
+            projectLockUntil = projectLockUntil,
+            projectLockConflict = projectLockConflict,
             dueShiftedByLock = edit.dueShiftedByLock,
             autoLabels = space.appSettings.autoLabelNames(edit.draft.titles, space.labels, spokenFor),
             knownLabels = space.labels,
@@ -629,7 +659,7 @@ class QuickAddPresenter(
             lastProject =
                 order.firstNotNullOfOrNull { id -> offerable.firstOrNull { it.localId == id } }
                     ?.takeIf { it.localId != chosen },
-            projectTitle = space.projects.firstOrNull { it.localId == chosen }?.title,
+            projectTitle = chosenProject?.title,
             holdsInput = edit.draft.holdsInput(edit.opened),
             confirmingDiscard = edit.confirmingDiscard,
         )
@@ -650,6 +680,38 @@ class QuickAddPresenter(
             before = null,
             after = TodayLock.Placement(draft.projectLocalId, dueAt, open = true),
             todayProjects = { lockAllowedIds(space) },
+        )
+    }
+
+    /** Whether the weekly focus lock would refuse the draft as it stands. */
+    private fun weekLockConflict(
+        draft: QuickAddDraft,
+        space: QuickAddWorkspace,
+    ): Boolean {
+        val dueAt = draft.dueDate.takeUnless { draft.isInbox }?.atStartOfDay(zone)?.toInstant()?.toEpochMilli()
+        return WeekLock.refuses(
+            until = space.weekLockUntil,
+            now = now().toEpochMilli(),
+            before = null,
+            after = WeekLock.Placement(draft.projectLocalId, dueAt, open = true, planState = PlanState.NONE),
+            weekProjects = { space.weekAllowedProjectIds },
+        )
+    }
+
+    private fun todayProjectsFor(
+        edit: Editing,
+        space: QuickAddWorkspace,
+        offerable: List<Project>,
+        touched: Map<Long, Long>,
+        lockActive: Boolean,
+    ): List<Project> {
+        val today = now().atZone(zone).toLocalDate()
+        val lockedToday = lockActive && !edit.draft.isInbox && edit.draft.dueDate == today
+        if (!edit.offerTodayProjects && !lockedToday) return emptyList()
+        return byRecentActivity(
+            space.todayProjectLocalIds.mapNotNull { id -> offerable.firstOrNull { it.localId == id } },
+            touched,
+            Project::localId,
         )
     }
 

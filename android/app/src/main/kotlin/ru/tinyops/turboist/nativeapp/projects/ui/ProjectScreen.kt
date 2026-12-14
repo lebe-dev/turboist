@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,6 +56,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import ru.tinyops.turboist.core.model.Label
 import ru.tinyops.turboist.core.model.ProjectStatus
 import ru.tinyops.turboist.core.model.Task
 import ru.tinyops.turboist.core.model.TaskStatus
@@ -77,6 +79,7 @@ import ru.tinyops.turboist.nativeapp.tasks.ui.TaskRow
 import ru.tinyops.turboist.nativeapp.tasks.ui.subtaskDragFade
 import ru.tinyops.turboist.nativeapp.tasks.ui.subtaskDragSource
 import ru.tinyops.turboist.nativeapp.ui.ListRowType
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -97,8 +100,9 @@ data class ProjectBoardCallbacks(
     val onTogglePin: () -> Unit,
     val onSetTroiki: (TroikiCategory?) -> Unit,
     val onSetPrivate: (Boolean) -> Unit,
-    val onSetTodayLockExempt: (Boolean) -> Unit,
     val onDelete: () -> Unit,
+    /** Activates or extends an irreversible work lock on this project. */
+    val onLockWork: (LocalDate) -> Unit = {},
     /** A task was dropped onto another's edge: the first now waits for the second. */
     val onMakeDependent: (draggedLocalId: Long, targetLocalId: Long) -> Unit = { _, _ -> },
     /** Takes back a wait a drop just added. */
@@ -107,6 +111,11 @@ data class ProjectBoardCallbacks(
     val onNestUnder: (draggedLocalId: Long, targetLocalId: Long) -> Unit = { _, _ -> },
     /** A subtask was dropped onto the detach zone: it moves to the top of its column. */
     val onDetach: (taskLocalId: Long) -> Unit = {},
+    /**
+     * Takes one tag off a task on the board, which is what a tapped tag offers.
+     * `null` leaves the tags static.
+     */
+    val onRemoveLabel: ((Task, Label) -> Unit)? = null,
 )
 
 /**
@@ -166,6 +175,12 @@ fun ProjectScreen(
     var addingSection by remember { mutableStateOf(false) }
     var renamingProject by remember { mutableStateOf(false) }
     var deletingProject by remember { mutableStateOf(false) }
+    var lockingProject by remember { mutableStateOf(false) }
+
+    val activeLockDate =
+        state.project?.workLockedUntil?.let { untilMillis ->
+            Instant.ofEpochMilli(untilMillis).atZone(zone).toLocalDate().takeIf { it.isAfter(today) }
+        }
 
     Box(modifier = modifier.fillMaxSize()) {
         val project = state.project
@@ -180,9 +195,11 @@ fun ProjectScreen(
                 Column(modifier = Modifier.fillMaxSize()) {
                     ProjectHeader(
                         state = state,
+                        activeLockDate = activeLockDate,
                         onRename = { renamingProject = true },
                         onAddTask = { state.columns.firstOrNull { it.sectionLocalId == null }?.let { addingTo = it } },
                         onAddSection = { addingSection = true },
+                        onLockWork = { lockingProject = true },
                         onDelete = { deletingProject = true },
                         callbacks = callbacks,
                     )
@@ -203,6 +220,8 @@ fun ProjectScreen(
 
     BoardDialogs(
         state = state,
+        today = today,
+        activeLockDate = activeLockDate,
         addingTo = addingTo,
         renaming = renaming,
         deleting = deleting,
@@ -210,6 +229,7 @@ fun ProjectScreen(
         addingSection = addingSection,
         renamingProject = renamingProject,
         deletingProject = deletingProject,
+        lockingProject = lockingProject,
         dismissAll = {
             addingTo = null
             renaming = null
@@ -218,6 +238,7 @@ fun ProjectScreen(
             addingSection = false
             renamingProject = false
             deletingProject = false
+            lockingProject = false
         },
         callbacks = callbacks,
     )
@@ -266,17 +287,18 @@ fun ProjectScreen(
                     onTogglePin = presenter::togglePin,
                     onSetTroiki = presenter::setTroikiCategory,
                     onSetPrivate = presenter::setPrivate,
-                    onSetTodayLockExempt = presenter::setTodayLockExempt,
                     // Deleting the project takes the screen with it: what it was
                     // showing no longer exists anywhere.
                     onDelete = {
                         presenter.delete()
                         onLeave()
                     },
+                    onLockWork = presenter::lockWork,
                     onMakeDependent = presenter::makeDependent,
                     onUndoDependency = presenter::undoDependency,
                     onNestUnder = presenter::nestUnder,
                     onDetach = presenter::detach,
+                    onRemoveLabel = presenter::removeLabel,
                 )
             },
         modifier = modifier,
@@ -287,9 +309,11 @@ fun ProjectScreen(
 @Composable
 private fun ProjectHeader(
     state: ProjectBoardUiState,
+    activeLockDate: LocalDate?,
     onRename: () -> Unit,
     onAddTask: () -> Unit,
     onAddSection: () -> Unit,
+    onLockWork: () -> Unit,
     onDelete: () -> Unit,
     callbacks: ProjectBoardCallbacks,
 ) {
@@ -328,6 +352,25 @@ private fun ProjectHeader(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (activeLockDate != null) {
+                Row(
+                    modifier = Modifier.padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.native_projectLock_badge, formatProjectLockDate(activeLockDate)),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
+            }
         }
         Box {
             IconButton(onClick = { open = true }) {
@@ -339,10 +382,12 @@ private fun ProjectHeader(
             ProjectActionsMenu(
                 expanded = open,
                 state = state,
+                activeLockDate = activeLockDate,
                 onDismiss = { open = false },
                 onRename = onRename,
                 onAddTask = onAddTask,
                 onAddSection = onAddSection,
+                onLockWork = onLockWork,
                 onDelete = onDelete,
                 callbacks = callbacks,
             )
@@ -363,10 +408,12 @@ private fun ProjectHeader(
 private fun ProjectActionsMenu(
     expanded: Boolean,
     state: ProjectBoardUiState,
+    activeLockDate: LocalDate?,
     onDismiss: () -> Unit,
     onRename: () -> Unit,
     onAddTask: () -> Unit,
     onAddSection: () -> Unit,
+    onLockWork: () -> Unit,
     onDelete: () -> Unit,
     callbacks: ProjectBoardCallbacks,
 ) {
@@ -396,20 +443,14 @@ private fun ProjectActionsMenu(
             onDismiss()
             callbacks.onSetPrivate(!project.isPrivate)
         }
-        MenuItem(
-            stringResource(
-                if (project.todayLockExempt) {
-                    R.string.native_project_todayLockExemptOff
-                } else {
-                    R.string.native_project_todayLockExemptOn
-                },
-            ),
-        ) {
-            onDismiss()
-            callbacks.onSetTodayLockExempt(!project.todayLockExempt)
-        }
         HorizontalDivider()
         if (project.status == ProjectStatus.OPEN) {
+            val lockLabelRes =
+                if (activeLockDate != null) R.string.native_projectLock_extendMenu else R.string.native_projectLock_menu
+            MenuItem(stringResource(lockLabelRes)) {
+                onDismiss()
+                onLockWork()
+            }
             MenuItem(stringResource(R.string.project_complete)) {
                 onDismiss()
                 callbacks.onSetStatus(ProjectStatusAction.COMPLETE)
@@ -614,6 +655,7 @@ private fun BoardTaskRow(
             // the row's own handler stays, empty, so a long hold is never read as a
             // tap. A finished row cannot be picked up, so its long press asks directly.
             onStartSelection = { if (!draggable) onMoveTask(row.task) },
+            onRemoveLabel = callbacks.onRemoveLabel,
         )
         SubtaskDragMarks(row, drag, dependencies)
     }
@@ -703,6 +745,8 @@ private fun ColumnNote(text: String) {
 @Composable
 private fun BoardDialogs(
     state: ProjectBoardUiState,
+    today: LocalDate,
+    activeLockDate: LocalDate?,
     addingTo: BoardColumn?,
     renaming: BoardColumn?,
     deleting: BoardColumn?,
@@ -710,6 +754,7 @@ private fun BoardDialogs(
     addingSection: Boolean,
     renamingProject: Boolean,
     deletingProject: Boolean,
+    lockingProject: Boolean,
     dismissAll: () -> Unit,
     callbacks: ProjectBoardCallbacks,
 ) {
@@ -766,6 +811,15 @@ private fun BoardDialogs(
             title = stringResource(R.string.page_project_confirmDeleteTitle),
             body = stringResource(R.string.page_project_confirmDeleteDesc),
             onConfirm = callbacks.onDelete,
+            onDismiss = dismissAll,
+        )
+    }
+    if (lockingProject && state.project != null) {
+        ProjectLockDialog(
+            projectTitle = state.project.title,
+            today = today,
+            currentLockDate = activeLockDate,
+            onConfirm = callbacks.onLockWork,
             onDismiss = dismissAll,
         )
     }

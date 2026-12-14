@@ -197,6 +197,7 @@ data class PatchProjectRequest(
     val labels: List<String>? = null,
     val isPrivate: Boolean? = null,
     val todayLockExempt: Boolean? = null,
+    val weekLockExempt: Boolean? = null,
     val projectType: String? = null,
 )
 
@@ -210,6 +211,12 @@ data class PatchProjectRequest(
 @Serializable
 data class SetTroikiCategoryRequest(
     val category: String? = null,
+)
+
+/** Locks work on a project until 00:00 of [until] (YYYY-MM-DD in server timezone). */
+@Serializable
+data class LockProjectRequest(
+    val until: String,
 )
 
 @Serializable
@@ -311,6 +318,7 @@ data class PatchUserSettingsRequest(
     val troikiEnabled: Boolean? = null,
     val maxPinnedTasks: Int? = null,
     val maxPinnedProjects: Int? = null,
+    val weekLockEnabled: Boolean? = null,
 )
 
 @Serializable

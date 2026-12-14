@@ -1940,6 +1940,40 @@ paths:
       summary: Complete a project
       tags:
       - projects
+  /api/v1/projects/{id}/lock:
+    post:
+      operationId: postProjectsIdLock
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          format: int64
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DtoLockProjectRequest'
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DtoProjectDTO'
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpapiErrorEnvelope'
+          description: Error
+      security:
+      - bearerAuth:
+        - projects:write
+      summary: Lock or extend work lock on a project
+      tags:
+      - projects
   /api/v1/projects/{id}/pin:
     post:
       operationId: postProjectsIdPin
@@ -4176,6 +4210,54 @@ paths:
       summary: Start a troiki cycle
       tags:
       - troiki
+  /api/v1/week/lock:
+    get:
+      operationId: getWeekLock
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandlersWeekLockStateResp'
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpapiErrorEnvelope'
+          description: Error
+      security:
+      - bearerAuth:
+        - settings:read
+      summary: Weekly focus lock state
+      tags:
+      - settings
+    post:
+      description: Until the next Monday 00:00 in the server timezone, new additions
+        to planState=week are rejected, current-week scheduling is restricted to projects
+        with open week-planned tasks or weekLockExempt, and only tasks in those projects
+        may be completed; such writes answer 409 week_locked. Locking again while
+        a lock runs keeps it. The lock cannot be lifted early.
+      operationId: postWeekLock
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandlersWeekLockResp'
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpapiErrorEnvelope'
+          description: Error
+      security:
+      - bearerAuth:
+        - settings:write
+      summary: Lock the week to its planned projects
+      tags:
+      - settings
   /auth/login:
     post:
       description: Answers with an OTP challenge instead of tokens when TOTP is enabled.
@@ -4776,6 +4858,11 @@ components:
         updatedAt:
           type: string
       type: object
+    DtoLockProjectRequest:
+      properties:
+        until:
+          type: string
+      type: object
     DtoLoginRequest:
       properties:
         clientKind:
@@ -5029,6 +5116,10 @@ components:
           type:
           - "null"
           - boolean
+        weekLockExempt:
+          type:
+          - "null"
+          - boolean
       type: object
     DtoPatchSectionRequest:
       properties:
@@ -5142,6 +5233,12 @@ components:
           - string
         updatedAt:
           type: string
+        weekLockExempt:
+          type: boolean
+        workLockedUntil:
+          type:
+          - "null"
+          - string
       type: object
     DtoRefreshRequest:
       properties:
@@ -6438,6 +6535,10 @@ components:
           type:
           - "null"
           - boolean
+        weekLockEnabled:
+          type:
+          - "null"
+          - boolean
         weeklyUnplannedExcludedLabelIds:
           items:
             format: int64
@@ -6481,6 +6582,12 @@ components:
           - string
         troikiEnabled:
           type: boolean
+        weekLockEnabled:
+          type: boolean
+        weekLockUntil:
+          type:
+          - "null"
+          - string
         weeklyUnplannedExcludedLabelIds:
           items:
             format: int64
@@ -6691,6 +6798,12 @@ components:
           - string
         updatedAt:
           type: string
+        weekLockExempt:
+          type: boolean
+        workLockedUntil:
+          type:
+          - "null"
+          - string
       type: object
     HandlersTroikiSlotDTO:
       properties:
@@ -6727,6 +6840,27 @@ components:
           - "null"
         total:
           type: integer
+      type: object
+    HandlersWeekLockResp:
+      properties:
+        lockedUntil:
+          type: string
+      type: object
+    HandlersWeekLockStateResp:
+      properties:
+        active:
+          type: boolean
+        lockedUntil:
+          type:
+          - "null"
+          - string
+        projectIds:
+          items:
+            format: int64
+            type: integer
+          type:
+          - array
+          - "null"
       type: object
     HandlersWeekSummaryRange:
       properties:

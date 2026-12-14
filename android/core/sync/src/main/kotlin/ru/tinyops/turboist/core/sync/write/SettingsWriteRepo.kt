@@ -14,7 +14,9 @@ import ru.tinyops.turboist.core.model.AutoLabelRule
 import ru.tinyops.turboist.core.model.LinkTitleRule
 import ru.tinyops.turboist.core.model.ProjectSuggestionRule
 import ru.tinyops.turboist.core.model.TodayLock
+import ru.tinyops.turboist.core.model.WeekLock
 import ru.tinyops.turboist.core.model.WireTime
+import ru.tinyops.turboist.core.model.view.ViewWindows
 import ru.tinyops.turboist.core.network.TurboistJson
 import ru.tinyops.turboist.core.network.dto.AutoLabelRuleDto
 import ru.tinyops.turboist.core.network.dto.LinkTitleRuleDto
@@ -60,6 +62,27 @@ class SettingsWriteRepo(
                 db.settings().saveUserSettings(UserSettingsRow(payload = merged, updatedAt = at))
             }
             val opId = writer.enqueue(LockTodayOp, ReplicaEntityKind.USER_SETTINGS)
+            QueuedWrite(opId, NO_TARGET_ROW)
+        }
+
+    /**
+     * Turns on the weekly focus lock until the next Monday 00:00.
+     *
+     * The end written into the stored document is this device's next Monday
+     * 00:00 so the lock holds immediately even offline. A lock already running
+     * keeps its end.
+     */
+    suspend fun lockWeek(): QueuedWrite =
+        writer.transaction {
+            val at = writer.now()
+            val running = ReplicaRules(db, zone).userSettings().weekLockUntil?.takeIf { WeekLock.isActive(it, at) }
+            if (running == null) {
+                val weekEnd = ViewWindows.week(Instant.ofEpochMilli(at), zone).untilExclusive
+                val changed = JsonObject(mapOf("weekLockUntil" to JsonPrimitive(WireTime.format(weekEnd))))
+                val merged = merge(db.settings().userSettings()?.payload, changed)
+                db.settings().saveUserSettings(UserSettingsRow(payload = merged, updatedAt = at))
+            }
+            val opId = writer.enqueue(LockWeekOp, ReplicaEntityKind.USER_SETTINGS)
             QueuedWrite(opId, NO_TARGET_ROW)
         }
 
@@ -247,42 +270,35 @@ class SettingsWriteRepo(
                 db.projects().byLocalId(localId) ?: throw WriteRefused.RowMissing("project", localId)
         }
     }
-
-    /**
-     * The stored document with [changed] written over it.
-     *
-     * A document that cannot be read is replaced rather than repaired: it is a
-     * copy of something the server holds, and the next pull brings a good one.
-     *
-     * @param dropNulls whether a null in [changed] removes the key — which is what
-     *   it means for the interface state, and only for it.
-     */
-    private fun merge(
-        stored: String?,
-        changed: JsonObject,
-        dropNulls: Boolean = false,
-    ): String {
-        val base =
-            stored
-                ?.let { runCatching { TurboistJson.parseToJsonElement(it).jsonObject }.getOrNull() }
-                ?: JsonObject(emptyMap())
-        val out = base.toMutableMap()
-        for ((key, value) in changed) {
-            if (dropNulls && value is JsonNull) {
-                out.remove(key)
-            } else {
-                out[key] = value
-            }
-        }
-        return JsonObject(out).toString()
-    }
-
-    private companion object {
-        /**
-         * The local id an op carries when it changes a document rather than a row.
-         * No row can stand for a preference document, and claiming one would make
-         * exactly one unrelated row look protected from an incoming change.
-         */
-        const val NO_TARGET_ROW: Long = 0L
-    }
 }
+
+/**
+ * The stored document with [changed] written over it.
+ *
+ * A document that cannot be read is replaced rather than repaired: it is a
+ * copy of something the server holds, and the next pull brings a good one.
+ *
+ * @param dropNulls whether a null in [changed] removes the key — which is what
+ *   it means for the interface state, and only for it.
+ */
+private fun merge(
+    stored: String?,
+    changed: JsonObject,
+    dropNulls: Boolean = false,
+): String {
+    val base =
+        stored
+            ?.let { runCatching { TurboistJson.parseToJsonElement(it).jsonObject }.getOrNull() }
+            ?: JsonObject(emptyMap())
+    val out = base.toMutableMap()
+    for ((key, value) in changed) {
+        if (dropNulls && value is JsonNull) {
+            out.remove(key)
+        } else {
+            out[key] = value
+        }
+    }
+    return JsonObject(out).toString()
+}
+
+private const val NO_TARGET_ROW: Long = 0L

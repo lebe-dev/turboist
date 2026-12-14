@@ -55,7 +55,7 @@ func (s *BackupService) readLabels(ctx context.Context) ([]BackupLabel, error) {
 func (s *BackupService) readProjects(ctx context.Context) ([]BackupProject, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, context_id, title, description, color, status, is_pinned, pinned_at,
-				is_private, today_lock_exempt, project_type, troiki_category, created_at, updated_at
+				is_private, today_lock_exempt, week_lock_exempt, work_locked_until, project_type, troiki_category, created_at, updated_at
 		 FROM projects ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -64,18 +64,23 @@ func (s *BackupService) readProjects(ctx context.Context) ([]BackupProject, erro
 	out := make([]BackupProject, 0)
 	for rows.Next() {
 		var p BackupProject
-		var pinned, priv, lockExempt int
-		var pinnedAt, troiki sql.NullString
+		var pinned, priv, lockExempt, weekLockExempt int
+		var pinnedAt, workLockedUntil, troiki sql.NullString
 		if err := rows.Scan(&p.ID, &p.ContextID, &p.Title, &p.Description, &p.Color, &p.Status,
-			&pinned, &pinnedAt, &priv, &lockExempt, &p.ProjectType, &troiki, &p.CreatedAt, &p.UpdatedAt); err != nil {
+			&pinned, &pinnedAt, &priv, &lockExempt, &weekLockExempt, &workLockedUntil, &p.ProjectType, &troiki, &p.CreatedAt, &p.UpdatedAt); err != nil {
 			return nil, err
 		}
 		p.IsPinned = pinned == 1
 		p.IsPrivate = priv == 1
 		p.TodayLockExempt = lockExempt == 1
+		p.WeekLockExempt = weekLockExempt == 1
 		if pinnedAt.Valid {
 			v := pinnedAt.String
 			p.PinnedAt = &v
+		}
+		if workLockedUntil.Valid {
+			v := workLockedUntil.String
+			p.WorkLockedUntil = &v
 		}
 		if troiki.Valid {
 			v := troiki.String

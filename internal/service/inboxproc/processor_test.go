@@ -827,6 +827,39 @@ func TestProcessor_TodayLockDropsAProposedDateOnToday(t *testing.T) {
 	}
 }
 
+func TestProcessor_ProjectLockDropsAnyProposedDate(t *testing.T) {
+	f := newProcFixture(t)
+	d := f.proc.d
+	lock := service.NewProjectLockService(f.projects, f.loc).WithClock(func() time.Time { return f.now })
+	if _, err := lock.Lock(context.Background(), f.garden.ID, f.now.AddDate(0, 0, 7)); err != nil {
+		t.Fatalf("lock project: %v", err)
+	}
+	d.Move = service.NewMoveService(f.tasks, f.projects).WithProjectLock(lock)
+	d.ProjectLock = lock
+	f.proc = NewProcessor(f.proc.cfg, f.llm, d)
+	f.proc.now = func() time.Time { return f.now }
+
+	ctx := context.Background()
+	task := f.inboxTask(t, "Plant tulips")
+	// Even a date far in the future is stripped while the project is work-locked.
+	f.llm.respond = answer(f.sortAnswerDue("2026-10-15"))
+
+	summary, ran := f.proc.RunOnce(ctx)
+	if !ran || summary.Sorted != 1 {
+		t.Fatalf("summary: got %+v ran=%v, want one sorted", summary, ran)
+	}
+	got, _ := f.tasks.Get(ctx, task.ID)
+	if got.ProjectID == nil || *got.ProjectID != f.garden.ID {
+		t.Errorf("project: got %v, want %d", got.ProjectID, f.garden.ID)
+	}
+	if got.DueAt != nil {
+		t.Errorf("due: got %v, want nil while project is work-locked", got.DueAt)
+	}
+	if got.Priority != model.PriorityHigh {
+		t.Errorf("priority: got %s, want high", got.Priority)
+	}
+}
+
 func TestProcessor_TodayLockKeepsAProposedDateForAnotherDay(t *testing.T) {
 	f := newProcFixture(t)
 	f.withTodayLock(t)

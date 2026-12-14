@@ -110,6 +110,7 @@ import ru.tinyops.turboist.core.sync.write.TaskDestination
 import ru.tinyops.turboist.nativeapp.R
 import ru.tinyops.turboist.nativeapp.labels.ui.LABEL_FILL_ALPHA
 import ru.tinyops.turboist.nativeapp.labels.ui.labelTint
+import ru.tinyops.turboist.nativeapp.projects.ui.formatProjectLockDate
 import ru.tinyops.turboist.nativeapp.tasks.BlockerRef
 import ru.tinyops.turboist.nativeapp.tasks.DependencyAdded
 import ru.tinyops.turboist.nativeapp.tasks.MoveProject
@@ -132,6 +133,8 @@ import ru.tinyops.turboist.nativeapp.ui.markdown.Markdown
 import ru.tinyops.turboist.nativeapp.ui.markdown.MarkdownText
 import ru.tinyops.turboist.nativeapp.ui.markdown.WebLink
 import ru.tinyops.turboist.nativeapp.ui.theme.TurboistTheme
+import ru.tinyops.turboist.nativeapp.weeklock.ui.ProvideWeekLockActive
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -191,6 +194,11 @@ data class TaskDetailCallbacks(
     val taskJson: () -> String? = { null },
     /** Makes a label from a name typed into the picker, and puts it on the task. */
     val onCreateLabel: (String) -> Unit = {},
+    /**
+     * Takes one tag off a task shown on this page, a subtask as a rule. `null`
+     * leaves the subtask tags static.
+     */
+    val onRemoveLabel: ((Task, Label) -> Unit)? = null,
 )
 
 /** The field a sheet is currently open for, or nothing when none is. */
@@ -302,54 +310,34 @@ private fun TaskMessageSnackbars(
     messages: Flow<TaskListMessage>,
     snackbars: SnackbarHostState,
 ) {
-    val blocked = stringResource(R.string.task_toast_blockedCannotComplete)
-    val todayLocked = stringResource(R.string.task_toast_todayLocked)
-    val todayLockedComplete = stringResource(R.string.task_toast_todayLockedComplete)
-    val linkExists = stringResource(R.string.native_task_relationExists)
-    val linkCycle = stringResource(R.string.native_task_relationCycle)
-    val failed = stringResource(R.string.task_toast_failedUpdate)
-    val templateCreated = stringResource(R.string.task_actions_createTemplateSuccess)
-    val templateFailed = stringResource(R.string.task_actions_createTemplateFailed)
-    val templateAddFailed = stringResource(R.string.task_actions_useTemplateFailed)
-    val splitFailed = stringResource(R.string.task_toast_failedDecompose)
-    val weekFull = stringResource(R.string.native_task_weekFull)
-    val backlogFull = stringResource(R.string.native_task_backlogFull)
-
-    LaunchedEffect(
-        messages,
-        blocked,
-        todayLocked,
-        todayLockedComplete,
-        linkExists,
-        linkCycle,
-        failed,
-        templateCreated,
-        templateFailed,
-        templateAddFailed,
-        splitFailed,
-        weekFull,
-        backlogFull,
-    ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(messages, context) {
         messages.collect { message ->
-            snackbars.showSnackbar(
-                when (message) {
-                    TaskListMessage.BLOCKED -> blocked
-                    TaskListMessage.TODAY_LOCKED -> todayLocked
-                    TaskListMessage.TODAY_LOCKED_COMPLETE -> todayLockedComplete
-                    TaskListMessage.RELATION_EXISTS -> linkExists
-                    TaskListMessage.RELATION_CYCLE -> linkCycle
-                    TaskListMessage.TEMPLATE_CREATED -> templateCreated
-                    TaskListMessage.TEMPLATE_FAILED -> templateFailed
-                    TaskListMessage.TEMPLATE_ADD_FAILED -> templateAddFailed
-                    TaskListMessage.DECOMPOSE_FAILED -> splitFailed
-                    TaskListMessage.WEEK_LIMIT_REACHED -> weekFull
-                    TaskListMessage.BACKLOG_LIMIT_REACHED -> backlogFull
-                    TaskListMessage.FAILED -> failed
-                },
-            )
+            val resId = TASK_MESSAGE_RES[message] ?: R.string.task_toast_failedUpdate
+            snackbars.showSnackbar(context.getString(resId))
         }
     }
 }
+
+private val TASK_MESSAGE_RES: Map<TaskListMessage, Int> =
+    mapOf(
+        TaskListMessage.BLOCKED to R.string.task_toast_blockedCannotComplete,
+        TaskListMessage.TODAY_LOCKED to R.string.task_toast_todayLocked,
+        TaskListMessage.TODAY_LOCKED_COMPLETE to R.string.task_toast_todayLockedComplete,
+        TaskListMessage.WEEK_LOCKED to R.string.native_task_toast_weekLocked,
+        TaskListMessage.WEEK_LOCKED_COMPLETE to R.string.native_task_toast_weekLockedComplete,
+        TaskListMessage.PROJECT_LOCKED to R.string.native_task_toast_projectLocked,
+        TaskListMessage.PROJECT_LOCKED_COMPLETE to R.string.native_task_toast_projectLockedComplete,
+        TaskListMessage.RELATION_EXISTS to R.string.native_task_relationExists,
+        TaskListMessage.RELATION_CYCLE to R.string.native_task_relationCycle,
+        TaskListMessage.TEMPLATE_CREATED to R.string.task_actions_createTemplateSuccess,
+        TaskListMessage.TEMPLATE_FAILED to R.string.task_actions_createTemplateFailed,
+        TaskListMessage.TEMPLATE_ADD_FAILED to R.string.task_actions_useTemplateFailed,
+        TaskListMessage.DECOMPOSE_FAILED to R.string.task_toast_failedDecompose,
+        TaskListMessage.WEEK_LIMIT_REACHED to R.string.native_task_weekFull,
+        TaskListMessage.BACKLOG_LIMIT_REACHED to R.string.native_task_backlogFull,
+        TaskListMessage.FAILED to R.string.task_toast_failedUpdate,
+    )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -426,6 +414,14 @@ private fun TaskDetailBody(
                     callbacks = callbacks,
                     onOpenMove = { field = TaskField.MOVE },
                 )
+                val projectLockDate =
+                    state.projectWorkLockedUntil?.let { untilMillis ->
+                        Instant.ofEpochMilli(untilMillis)
+                            .atZone(zone)
+                            .toLocalDate()
+                            .takeIf { it.isAfter(today) }
+                    }
+                if (projectLockDate != null) ProjectLockedNotice(projectLockDate)
                 if (state.blockers.isNotEmpty()) BlockedNotice(state.blockers, callbacks.onOpenTask)
 
                 WhenCard(
@@ -437,9 +433,14 @@ private fun TaskDetailBody(
                     onDueDate = callbacks.onDueDate,
                     // Straight under the title and its description the card is
                     // the next part of the same block, not a new section, so it
-                    // does not take a section's full gap — unless a notice sits
+                    // does not take a section's full gap - unless a notice sits
                     // between them.
-                    headingTop = if (state.blockers.isEmpty()) WHEN_HEADING_TOP else SECTION_HEADING_TOP,
+                    headingTop =
+                        if (state.blockers.isEmpty() && projectLockDate == null) {
+                            WHEN_HEADING_TOP
+                        } else {
+                            SECTION_HEADING_TOP
+                        },
                 )
 
                 SectionHeading(stringResource(R.string.native_task_sectionPlanning))
@@ -470,6 +471,7 @@ private fun TaskDetailBody(
                     onToggleComplete = callbacks.onToggleSubtask,
                     onOpen = { callbacks.onOpenTask(it.localId) },
                     onAdd = callbacks.onAddSubtask,
+                    onRemoveLabel = callbacks.onRemoveLabel,
                     dependencies = dependencies,
                     drag = subtaskDrag,
                 )
@@ -970,6 +972,33 @@ private fun PlacementCrumb(
  * it, and tapping one goes there.
  */
 @Composable
+private fun ProjectLockedNotice(unlockDate: LocalDate) {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(R.string.native_projectLock_hint, formatProjectLockDate(unlockDate)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+        }
+    }
+}
+
+@Composable
 private fun BlockedNotice(
     blockers: List<BlockerRef>,
     onOpenTask: (Long) -> Unit,
@@ -1429,19 +1458,21 @@ fun TaskDetailScreen(
     LaunchedEffect(presenter) { presenter.deleted.collect { onBack() } }
 
     ProvideTodayLockActive {
-        TaskDetailScreen(
-            state = state,
-            zone = zone,
-            today = today,
-            moveOptions = moveOptions,
-            messages = presenter.messages,
-            callbacks = detailCallbacks(presenter, zone, onOpenTask, onBack, onOpenProject, onOpenContext),
-            modifier = modifier,
-            harpoon = harpoon,
-            dependencyAdded = presenter.dependencyAdded,
-            nestAdded = presenter.nestAdded,
-            subtaskDetached = presenter.subtaskDetached,
-        )
+        ProvideWeekLockActive {
+            TaskDetailScreen(
+                state = state,
+                zone = zone,
+                today = today,
+                moveOptions = moveOptions,
+                messages = presenter.messages,
+                callbacks = detailCallbacks(presenter, zone, onOpenTask, onBack, onOpenProject, onOpenContext),
+                modifier = modifier,
+                harpoon = harpoon,
+                dependencyAdded = presenter.dependencyAdded,
+                nestAdded = presenter.nestAdded,
+                subtaskDetached = presenter.subtaskDetached,
+            )
+        }
     }
 }
 
@@ -1497,6 +1528,7 @@ private fun detailCallbacks(
             onUndoDetach = presenter::undoDetach,
             taskJson = presenter::taskJson,
             onCreateLabel = presenter::createLabel,
+            onRemoveLabel = presenter::removeLabel,
         )
     }
 

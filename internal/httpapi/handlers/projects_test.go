@@ -43,6 +43,22 @@ func createTestProject(t *testing.T, e *apiEnv, contextID int64, title string) d
 	return result
 }
 
+func createTestProjectWithLabels(t *testing.T, e *apiEnv, contextID int64, title string, labels []string) dto.ProjectDTO {
+	t.Helper()
+	url := fmt.Sprintf("/api/v1/contexts/%d/projects", contextID)
+	resp, body := doReq(t, e.app, e.authedReq(t, http.MethodPost, url, map[string]any{
+		"title": title, "color": "blue", "labels": labels,
+	}))
+	if resp.StatusCode != 201 {
+		t.Fatalf("create project: got %d, want 201; body: %s", resp.StatusCode, body)
+	}
+	var result dto.ProjectDTO
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatalf("parse project: %v", err)
+	}
+	return result
+}
+
 func TestProjectList_Empty(t *testing.T) {
 	e := setupAPIEnv(t)
 	resp, body := doReq(t, e.app, e.authedReq(t, http.MethodGet, "/api/v1/projects/", nil))

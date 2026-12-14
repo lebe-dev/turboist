@@ -73,6 +73,7 @@ data class TaskDetailUiState(
     val doneSubtasks: List<TaskListRow> = emptyList(),
     val knownLabels: List<Label> = emptyList(),
     val priorityLocked: Boolean = false,
+    val projectWorkLockedUntil: Long? = null,
     val refreshing: Boolean = false,
     val blockEdges: List<BlockEdge> = emptyList(),
     /** The labels this device applied lately, most recent first — what the label picker leads with. */
@@ -475,6 +476,22 @@ class TaskDetailPresenter(
     }
 
     /**
+     * Takes one tag off a task shown on this screen, a subtask as a rule.
+     *
+     * The edit carries the labels that stay, so the rest of the task's tags are
+     * untouched; an automatic label removed this way is recorded by the sync
+     * layer, as it is for any other edit of the field.
+     */
+    fun removeLabel(
+        task: Task,
+        label: Label,
+    ) {
+        val edit = labelRemovalEdit(task, label)
+        if (edit == TaskEdit()) return
+        scope.launch { report { actions.edit(task.localId, edit) } }
+    }
+
+    /**
      * Puts a label on the task by name, making the label first when no label
      * carries that name yet.
      *
@@ -517,7 +534,10 @@ class TaskDetailPresenter(
         val completing = task.status != TaskStatus.COMPLETED
         scope.launch {
             report(
-                locked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
+                todayLocked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
+                weekLocked = if (completing) TaskListMessage.WEEK_LOCKED_COMPLETE else TaskListMessage.WEEK_LOCKED,
+                projectLocked =
+                    if (completing) TaskListMessage.PROJECT_LOCKED_COMPLETE else TaskListMessage.PROJECT_LOCKED,
             ) {
                 if (completing) {
                     actions.complete(task.localId)
@@ -630,7 +650,10 @@ class TaskDetailPresenter(
         val completing = task.status != TaskStatus.COMPLETED
         scope.launch {
             report(
-                locked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
+                todayLocked = if (completing) TaskListMessage.TODAY_LOCKED_COMPLETE else TaskListMessage.TODAY_LOCKED,
+                weekLocked = if (completing) TaskListMessage.WEEK_LOCKED_COMPLETE else TaskListMessage.WEEK_LOCKED,
+                projectLocked =
+                    if (completing) TaskListMessage.PROJECT_LOCKED_COMPLETE else TaskListMessage.PROJECT_LOCKED,
             ) {
                 if (completing) {
                     actions.complete(task.localId)
@@ -873,6 +896,7 @@ class TaskDetailPresenter(
             doneSubtasks = withFinishedAncestors(taskListRows(split.done, detail.projectTitles), detail),
             knownLabels = detail.knownLabels,
             priorityLocked = detail.priorityLockedByTroiki,
+            projectWorkLockedUntil = detail.projectWorkLockedUntil,
             refreshing = isRefreshing,
             blockEdges = detail.blockEdges,
         )
@@ -930,7 +954,9 @@ class TaskDetailPresenter(
      */
     private suspend fun report(
         onFailure: TaskListMessage = TaskListMessage.FAILED,
-        locked: TaskListMessage = TaskListMessage.TODAY_LOCKED,
+        todayLocked: TaskListMessage = TaskListMessage.TODAY_LOCKED,
+        weekLocked: TaskListMessage = TaskListMessage.WEEK_LOCKED,
+        projectLocked: TaskListMessage = TaskListMessage.PROJECT_LOCKED,
         write: suspend () -> Unit,
     ): Boolean {
         try {
@@ -940,7 +966,9 @@ class TaskDetailPresenter(
             outgoing.emit(
                 when (refusal) {
                     is WriteRefused.TaskBlocked -> TaskListMessage.BLOCKED
-                    is WriteRefused.TodayLocked -> locked
+                    is WriteRefused.TodayLocked -> todayLocked
+                    is WriteRefused.WeekLocked -> weekLocked
+                    is WriteRefused.ProjectLocked -> projectLocked
                     is WriteRefused.RelationExists -> TaskListMessage.RELATION_EXISTS
                     is WriteRefused.RelationCycle -> TaskListMessage.RELATION_CYCLE
                     is WriteRefused.PlanLimitReached -> refusal.planMessage()

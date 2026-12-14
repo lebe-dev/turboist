@@ -41,6 +41,12 @@ enum class UnsentReason {
     /** The Today focus lock kept the task out of the day. */
     TODAY_LOCKED,
 
+    /** The weekly focus lock kept the task out of the week or week plan. */
+    WEEK_LOCKED,
+
+    /** A project work lock kept the task from being scheduled, week-planned, or completed. */
+    PROJECT_LOCKED,
+
     /** The change could never be turned into a request, so it was never sent. */
     UNSENDABLE,
 
@@ -60,21 +66,26 @@ enum class UnsentReason {
          * older than the server that produced it, and a list that cannot be
          * rendered is worse than one row that reads vaguely.
          */
-        fun of(errorCode: String): UnsentReason =
-            when (errorCode) {
-                ApiErrorCodes.TASK_BLOCKED -> BLOCKED
-                ApiErrorCodes.TODAY_LOCKED -> TODAY_LOCKED
-                ApiErrorCodes.TARGET_GONE, ApiErrorCodes.NOT_FOUND -> TARGET_GONE
-                ApiErrorCodes.LIMIT_EXCEEDED -> LIMIT_REACHED
-                ApiErrorCodes.FORBIDDEN_PLACEMENT -> PLACEMENT_REFUSED
-                ApiErrorCodes.TROIKI_SLOT_FULL -> TROIKI_SLOT_FULL
-                ApiErrorCodes.VALIDATION_FAILED, ApiErrorCodes.RECURRENCE_INVALID -> INVALID
-                ApiErrorCodes.CONFLICT -> CONFLICT
-                ApiErrorCodes.FORBIDDEN -> NOT_ALLOWED
-                ApiErrorCodes.WRITE_UNSENDABLE -> UNSENDABLE
-                ApiErrorCodes.INTERNAL_ERROR -> SERVER_ERROR
-                else -> UNKNOWN
-            }
+        private val BY_CODE: Map<String, UnsentReason> =
+            mapOf(
+                ApiErrorCodes.TASK_BLOCKED to BLOCKED,
+                ApiErrorCodes.TODAY_LOCKED to TODAY_LOCKED,
+                ApiErrorCodes.WEEK_LOCKED to WEEK_LOCKED,
+                ApiErrorCodes.PROJECT_LOCKED to PROJECT_LOCKED,
+                ApiErrorCodes.TARGET_GONE to TARGET_GONE,
+                ApiErrorCodes.NOT_FOUND to TARGET_GONE,
+                ApiErrorCodes.LIMIT_EXCEEDED to LIMIT_REACHED,
+                ApiErrorCodes.FORBIDDEN_PLACEMENT to PLACEMENT_REFUSED,
+                ApiErrorCodes.TROIKI_SLOT_FULL to TROIKI_SLOT_FULL,
+                ApiErrorCodes.VALIDATION_FAILED to INVALID,
+                ApiErrorCodes.RECURRENCE_INVALID to INVALID,
+                ApiErrorCodes.CONFLICT to CONFLICT,
+                ApiErrorCodes.FORBIDDEN to NOT_ALLOWED,
+                ApiErrorCodes.WRITE_UNSENDABLE to UNSENDABLE,
+                ApiErrorCodes.INTERNAL_ERROR to SERVER_ERROR,
+            )
+
+        fun of(errorCode: String): UnsentReason = BY_CODE[errorCode] ?: UNKNOWN
     }
 }
 

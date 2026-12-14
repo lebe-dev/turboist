@@ -23,21 +23,29 @@ func NewProjectRepo(db *sql.DB, labels *ProjectLabelsRepo) *ProjectRepo {
 
 func scanProject(row interface{ Scan(...any) error }) (*model.Project, error) {
 	var p model.Project
-	var pinned, priv, lockExempt int
-	var pinnedAt, troikiCategory sql.NullString
+	var pinned, priv, lockExempt, weekLockExempt int
+	var pinnedAt, workLockedUntil, troikiCategory sql.NullString
 	var createdAt, updatedAt string
-	if err := row.Scan(&p.ID, &p.ContextID, &p.Title, &p.Description, &p.Color, &p.Status, &p.Type, &pinned, &pinnedAt, &priv, &lockExempt, &troikiCategory, &createdAt, &updatedAt); err != nil {
+	if err := row.Scan(&p.ID, &p.ContextID, &p.Title, &p.Description, &p.Color, &p.Status, &p.Type, &pinned, &pinnedAt, &priv, &lockExempt, &weekLockExempt, &workLockedUntil, &troikiCategory, &createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
 	p.IsPinned = pinned == 1
 	p.IsPrivate = priv == 1
 	p.TodayLockExempt = lockExempt == 1
+	p.WeekLockExempt = weekLockExempt == 1
 	if pinnedAt.Valid {
 		t, err := model.ParseUTC(pinnedAt.String)
 		if err != nil {
 			return nil, fmt.Errorf("parse pinned_at: %w", err)
 		}
 		p.PinnedAt = &t
+	}
+	if workLockedUntil.Valid {
+		t, err := model.ParseUTC(workLockedUntil.String)
+		if err != nil {
+			return nil, fmt.Errorf("parse work_locked_until: %w", err)
+		}
+		p.WorkLockedUntil = &t
 	}
 	if troikiCategory.Valid {
 		c := model.TroikiCategory(troikiCategory.String)
@@ -56,7 +64,7 @@ func scanProject(row interface{ Scan(...any) error }) (*model.Project, error) {
 	return &p, nil
 }
 
-const projectColumns = `id, context_id, title, description, color, status, project_type, is_pinned, pinned_at, is_private, today_lock_exempt, troiki_category, created_at, updated_at`
+const projectColumns = `id, context_id, title, description, color, status, project_type, is_pinned, pinned_at, is_private, today_lock_exempt, week_lock_exempt, work_locked_until, troiki_category, created_at, updated_at`
 
 type CreateProject struct {
 	ContextID   int64
@@ -188,6 +196,7 @@ type ProjectUpdate struct {
 	ContextID       *int64
 	IsPrivate       *bool
 	TodayLockExempt *bool
+	WeekLockExempt  *bool
 	Type            *model.ProjectType
 
 	TroikiCategory      *model.TroikiCategory
@@ -226,6 +235,10 @@ func (r *ProjectRepo) Update(ctx context.Context, id int64, u ProjectUpdate) (*m
 	if u.TodayLockExempt != nil {
 		sets = append(sets, "today_lock_exempt = ?")
 		args = append(args, boolInt(*u.TodayLockExempt))
+	}
+	if u.WeekLockExempt != nil {
+		sets = append(sets, "week_lock_exempt = ?")
+		args = append(args, boolInt(*u.WeekLockExempt))
 	}
 	if u.Type != nil {
 		sets = append(sets, "project_type = ?")
@@ -336,6 +349,26 @@ func (r *ProjectRepo) ClearAllTroikiCategories(ctx context.Context) error {
 		return logErr(ctx, op, fmt.Errorf("clear all troiki categories: %w", err))
 	}
 	return nil
+}
+
+func (r *ProjectRepo) LockWorkUntil(ctx context.Context, id int64, until time.Time) (*model.Project, error) {
+	const op = "repo.projects.LockWorkUntil"
+	logQuery(ctx, op, id, until)
+	now := model.FormatUTC(time.Now())
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE projects SET work_locked_until = ?, updated_at = ? WHERE id = ?`,
+		model.FormatUTC(until), now, id)
+	if err != nil {
+		return nil, logErr(ctx, op, fmt.Errorf("lock project work until: %w", err))
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, logErr(ctx, op, err)
+	}
+	if n == 0 {
+		return nil, logErr(ctx, op, ErrNotFound)
+	}
+	return r.Get(ctx, id)
 }
 
 func (r *ProjectRepo) Delete(ctx context.Context, id int64) error {
@@ -493,7 +526,7 @@ func (r *ProjectRepo) ListByLabel(ctx context.Context, labelID int64, page Page)
 	listArgs = append(listArgs, page.Limit, page.Offset)
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT p.id, p.context_id, p.title, p.description, p.color, p.status, p.project_type,
-		        p.is_pinned, p.pinned_at, p.is_private, p.today_lock_exempt, p.troiki_category, p.created_at, p.updated_at
+		        p.is_pinned, p.pinned_at, p.is_private, p.today_lock_exempt, p.week_lock_exempt, p.work_locked_until, p.troiki_category, p.created_at, p.updated_at
 		 FROM projects p
 		 JOIN project_labels pl ON pl.project_id = p.id
 		 WHERE `+where+`

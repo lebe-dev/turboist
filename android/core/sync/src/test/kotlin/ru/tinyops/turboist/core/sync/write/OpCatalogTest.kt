@@ -174,6 +174,7 @@ class OpCatalogTest {
                 PinProjectOp(1),
                 UnpinProjectOp(1),
                 SetProjectTroikiOp(1, "important"),
+                LockProjectOp(1, "2024-03-20"),
                 CreateSectionOp(1, 2, CreateSectionRequest(title = "Doing")),
                 PatchSectionOp(1, PatchSectionRequest(title = "Done")),
                 DeleteSectionOp(1),
@@ -198,6 +199,7 @@ class OpCatalogTest {
                 AttachHarpoonOp(HarpoonTarget.TASK, 1),
                 DetachHarpoonOp(HarpoonTarget.PROJECT, 1),
                 LockTodayOp,
+                LockWeekOp,
             )
     }
 }

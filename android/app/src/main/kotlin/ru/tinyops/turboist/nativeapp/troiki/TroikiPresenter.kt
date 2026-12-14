@@ -144,7 +144,7 @@ class TroikiPresenter(
         locked: ProjectMessage = ProjectMessage.TodayLocked,
         write: suspend () -> Unit,
     ) {
-        scope.launch { outgoing.reporting(locked, write) }
+        scope.launch { outgoing.reporting(locked = locked, write = write) }
     }
 
     private companion object {

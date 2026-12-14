@@ -78,6 +78,13 @@ export const projects = {
 			method: 'POST',
 			body: { category }
 		});
+	},
+
+	lock(client: ApiClient, id: number, until: string): Promise<Project> {
+		return client.fetch(`/api/v1/projects/${id}/lock`, {
+			method: 'POST',
+			body: { until }
+		});
 	}
 };
 

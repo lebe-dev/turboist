@@ -4,12 +4,14 @@ import ru.tinyops.turboist.core.database.TurboistDatabase
 import ru.tinyops.turboist.core.database.entity.ProjectRow
 import ru.tinyops.turboist.core.database.entity.ProjectSectionRow
 import ru.tinyops.turboist.core.database.sync.ReplicaEntityKind
+import ru.tinyops.turboist.core.model.ProjectLock
 import ru.tinyops.turboist.core.model.ProjectStatus
 import ru.tinyops.turboist.core.model.ProjectType
 import ru.tinyops.turboist.core.model.TroikiCategory
 import ru.tinyops.turboist.core.network.dto.CreateProjectRequest
 import ru.tinyops.turboist.core.network.dto.CreateSectionRequest
 import ru.tinyops.turboist.core.network.dto.PatchSectionRequest
+import java.time.LocalDate
 
 /** A project the user is starting. */
 data class NewProject(
@@ -29,6 +31,7 @@ data class ProjectEdit(
     val labels: List<String>? = null,
     val isPrivate: Boolean? = null,
     val todayLockExempt: Boolean? = null,
+    val weekLockExempt: Boolean? = null,
     val type: ProjectType? = null,
 )
 
@@ -101,6 +104,7 @@ class ProjectWriteRepo(
                     contextLocalId = edit.contextLocalId ?: row.contextLocalId,
                     isPrivate = edit.isPrivate ?: row.isPrivate,
                     todayLockExempt = edit.todayLockExempt ?: row.todayLockExempt,
+                    weekLockExempt = edit.weekLockExempt ?: row.weekLockExempt,
                     type = edit.type ?: row.type,
                     updatedAt = at,
                 ),
@@ -117,6 +121,7 @@ class ProjectWriteRepo(
                         labels = edit.labels,
                         isPrivate = edit.isPrivate,
                         todayLockExempt = edit.todayLockExempt,
+                        weekLockExempt = edit.weekLockExempt,
                         projectType = edit.type?.wire,
                     ),
                     ReplicaEntityKind.PROJECT,
@@ -211,6 +216,44 @@ class ProjectWriteRepo(
             val opId =
                 writer.enqueue(
                     SetProjectTroikiOp(projectLocalId, category?.wire),
+                    ReplicaEntityKind.PROJECT,
+                    projectLocalId,
+                )
+            QueuedWrite(opId, projectLocalId)
+        }
+
+    /**
+     * Activates or extends an irreversible work lock on an open project until
+     * 00:00 of [untilDate] in the device's timezone. The server applies its own
+     * timezone on sync and returns the canonical timestamp.
+     */
+    suspend fun lockWork(
+        projectLocalId: Long,
+        untilDate: LocalDate,
+    ): QueuedWrite =
+        writer.transaction {
+            val at = writer.now()
+            val row = requireProject(projectLocalId)
+            if (row.status != ProjectStatus.OPEN) {
+                throw WriteRefused.Invalid("only an open project can be locked")
+            }
+            val zone = rules.zone
+            val untilMillis = ProjectLock.untilMillis(untilDate, zone)
+            val maxUntil = ProjectLock.untilMillis(ProjectLock.maxLockDate(at, zone), zone)
+            if (untilMillis <= at) {
+                throw WriteRefused.Invalid("lock end must be in the future")
+            }
+            if (untilMillis > maxUntil) {
+                throw WriteRefused.Invalid("lock duration cannot exceed one calendar month")
+            }
+            val currentUntil = row.workLockedUntil
+            if (ProjectLock.isActive(currentUntil, at) && currentUntil != null && untilMillis <= currentUntil) {
+                throw WriteRefused.Invalid("cannot lift or shorten an active project work lock")
+            }
+            db.projects().update(row.copy(workLockedUntil = untilMillis, updatedAt = at))
+            val opId =
+                writer.enqueue(
+                    LockProjectOp(projectLocalId, untilDate.toString()),
                     ReplicaEntityKind.PROJECT,
                     projectLocalId,
                 )

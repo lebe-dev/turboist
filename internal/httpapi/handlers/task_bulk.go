@@ -256,9 +256,15 @@ func (h *TaskBulkHandler) groupTasks(c fiber.Ctx) error {
 		return appErr
 	}
 
+	// Grouping never inherits labels: the new parent starts from the label set
+	// the client chose, and the adopted children copy it.
+	labels := req.Labels
+	if labels == nil {
+		labels = []string{}
+	}
 	in := service.GroupInput{
 		Parent:            create,
-		ExplicitLabels:    req.Labels,
+		ExplicitLabels:    labels,
 		RemovedAutoLabels: req.RemovedAutoLabels,
 		ChildIDs:          req.ChildIDs,
 	}
@@ -300,9 +306,19 @@ func toErrDetail(err error) bulkErrDetail {
 	if blocked := taskBlockedErr(err); blocked != nil {
 		return bulkErrDetail{Code: blocked.Code, Message: blocked.Message}
 	}
+	var projectLocked *service.ProjectLockedError
+	if errors.As(err, &projectLocked) {
+		e := httpapi.ErrProjectLocked(model.FormatUTC(projectLocked.Until), projectLocked.ProjectID)
+		return bulkErrDetail{Code: e.Code, Message: e.Message}
+	}
 	var locked *service.TodayLockedError
 	if errors.As(err, &locked) {
 		e := httpapi.ErrTodayLocked(model.FormatUTC(locked.Until), locked.ProjectID)
+		return bulkErrDetail{Code: e.Code, Message: e.Message}
+	}
+	var weekLocked *service.WeekLockedError
+	if errors.As(err, &weekLocked) {
+		e := httpapi.ErrWeekLocked(model.FormatUTC(weekLocked.Until), weekLocked.ProjectID)
 		return bulkErrDetail{Code: e.Code, Message: e.Message}
 	}
 	var appErr *httpapi.AppError

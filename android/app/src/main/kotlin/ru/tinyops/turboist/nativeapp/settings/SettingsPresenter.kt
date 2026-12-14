@@ -20,13 +20,17 @@ import ru.tinyops.turboist.core.model.LinkTitleRule
 import ru.tinyops.turboist.core.model.MAX_MAX_PINNED
 import ru.tinyops.turboist.core.model.MIN_MAX_PINNED
 import ru.tinyops.turboist.core.model.Project
+import ru.tinyops.turboist.core.model.ProjectLock
 import ru.tinyops.turboist.core.model.ProjectSuggestionRule
+import ru.tinyops.turboist.core.model.TodayLock
 import ru.tinyops.turboist.core.model.UserSettings
+import ru.tinyops.turboist.core.model.WeekLock
 import ru.tinyops.turboist.core.model.diagnostics.Faults
 import ru.tinyops.turboist.core.model.isValidLinkTitleTemplate
 import ru.tinyops.turboist.core.model.normalizeLinkTitleDomain
 import ru.tinyops.turboist.core.network.dto.PatchUserSettingsRequest
 import ru.tinyops.turboist.core.sync.write.WriteRefused
+import java.time.Instant
 
 /** Something the settings screen has to say back after an action. */
 sealed interface SettingsMessage {
@@ -161,6 +165,9 @@ data class SettingsUiState(
     val bannerDraft: String? = null,
     val pinnedTasksDraft: String? = null,
     val pinnedProjectsDraft: String? = null,
+    val todayLockActive: Boolean = false,
+    val weekLockActive: Boolean = false,
+    val lockedProjects: List<Project> = emptyList(),
 ) {
     /** What the banner field shows: what is being typed, or the stored text when nothing is. */
     val bannerText: String get() = bannerDraft ?: user.bannerText
@@ -226,6 +233,7 @@ data class SettingsUiState(
  * from it — which matters here more than anywhere, because the phone and the
  * server it talks to are upgraded on different days.
  */
+@Suppress("LongParameterList")
 class SettingsPresenter(
     private val scope: CoroutineScope,
     userSettings: Flow<UserSettings>,
@@ -238,6 +246,7 @@ class SettingsPresenter(
     private val connection: ServerConnection,
     private val release: AppRelease,
     refusedChanges: Flow<Int> = flowOf(0),
+    now: Flow<Instant> = flowOf(Instant.now()),
 ) {
     /** The part of the screen's state that is being typed rather than stored. */
     private data class Local(
@@ -270,7 +279,8 @@ class SettingsPresenter(
 
     /** What the screen renders. */
     val state: StateFlow<SettingsUiState> =
-        combine(stored, local, refusedChanges) { rendered, own, refused ->
+        combine(stored, local, refusedChanges, now) { rendered, own, refused, instant ->
+            val atMillis = instant.toEpochMilli()
             rendered.copy(
                 refusedChangeCount = refused,
                 editor = own.editor,
@@ -283,6 +293,9 @@ class SettingsPresenter(
                 bannerDraft = own.bannerDraft,
                 pinnedTasksDraft = own.pinnedTasksDraft,
                 pinnedProjectsDraft = own.pinnedProjectsDraft,
+                todayLockActive = TodayLock.isActive(rendered.user.todayLockUntil, atMillis),
+                weekLockActive = WeekLock.isActive(rendered.user.weekLockUntil, atMillis),
+                lockedProjects = rendered.knownProjects.filter { ProjectLock.isActive(it.workLockedUntil, atMillis) },
             )
         }.stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), SettingsUiState())
 
@@ -309,6 +322,28 @@ class SettingsPresenter(
     fun setCalendarEnabled(on: Boolean) = patch(PatchUserSettingsRequest(calendarEnabled = on))
 
     fun setCalendarHidePastEvents(on: Boolean) = patch(PatchUserSettingsRequest(calendarHidePastEvents = on))
+
+    fun setWeekLockEnabled(on: Boolean) = patch(PatchUserSettingsRequest(weekLockEnabled = on))
+
+    fun setProjectTodayLockExempt(
+        projectLocalId: Long,
+        exempt: Boolean,
+    ) {
+        scope.launch {
+            if (!report { actions.setProjectLockExemptions(projectLocalId, todayLockExempt = exempt) }) return@launch
+            outgoing.emit(SettingsMessage.Saved)
+        }
+    }
+
+    fun setProjectWeekLockExempt(
+        projectLocalId: Long,
+        exempt: Boolean,
+    ) {
+        scope.launch {
+            if (!report { actions.setProjectLockExemptions(projectLocalId, weekLockExempt = exempt) }) return@launch
+            outgoing.emit(SettingsMessage.Saved)
+        }
+    }
 
     fun setBannerPublished(on: Boolean) = patch(PatchUserSettingsRequest(bannerPublished = on))
 

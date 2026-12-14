@@ -345,6 +345,8 @@ Every failed request answers with the same envelope:
 | `idempotency_in_flight` | 409 |
 | `task_blocked` | 409 (`details.blockerIds` lists the open blockers) |
 | `today_locked` | 409 (`details.lockedUntil`, `details.projectId`; see [Today focus lock](#today-focus-lock)) |
+| `week_locked` | 409 (`details.lockedUntil`, `details.projectId`; see [Week focus lock](#week-focus-lock)) |
+| `project_locked` | 409 (`details.until`, `details.projectId`; see [Project work lock](#project-work-lock)) |
 | `troiki_slot_full` | 409 |
 | `totp_already_enabled` | 409 |
 | `totp_not_enabled` | 409 |
@@ -463,6 +465,20 @@ updated task.
 - `duplicate`, `decompose` and recurrence snapshots do **not** copy relations.
 - Relations are included in backup export/restore with their ids preserved.
 
+### Task labels
+
+Tasks carry a set of labels. Every create route (`POST /api/v1/contexts/:id/tasks`,
+`POST /api/v1/projects/:id/tasks`, `POST /api/v1/inbox/tasks` and
+`POST /api/v1/tasks/:id/subtasks`) accepts `labels` as an array of label names,
+plus `removedAutoLabels` for automatic labels the client refuses.
+
+When `labels` is omitted, the task inherits labels from its destination: a subtask
+inherits its parent task's labels (and stays untagged when the parent has none),
+while any other task in a project inherits that project's labels. A task with
+neither parent nor project starts with no labels. An explicit array, including an
+empty `[]`, is used as given and disables inheritance. Auto-label rules apply on
+top of the inherited set, and the response carries the resulting labels.
+
 ### Task templates
 
 Reusable blueprints — a root task plus an ordered set of subtasks — that can be
@@ -545,6 +561,34 @@ served as `todayLockUntil` in the user settings
 `{"active": bool, "lockedUntil": "…"|null, "projectIds": [...]}`: the projects that may
 still take work for today (those with open work on Today plus the always-allowed ones), so a
 client can refuse a draft before sending it. See [docs/today-lock.md](docs/today-lock.md).
+
+### Week focus lock
+
+`POST /api/v1/week/lock` (scope `settings:write`) locks the current week to projects with open
+`planState = "week"` tasks (plus `weekLockExempt` projects) until the next Monday 00:00 in the
+server timezone, and answers `{"lockedUntil": "…"}`. Locking again while a lock runs keeps it;
+there is no way to lift it early. While it runs, any write that sets `planState = "week"` on a
+task not already in `week`, or places an open task of a non-allowed project (or Inbox) onto a due
+date before `weekLockUntil`, is refused with `409 week_locked`. Backlog planning
+(`planState = "backlog"`) remains allowed. Completing an open task outside the allowed projects
+also answers `409 week_locked`. The end is served as `weekLockUntil` (read-only) alongside
+`weekLockEnabled` in user settings. `GET /api/v1/week/lock` (scope `settings:read`) answers
+`{"active": bool, "lockedUntil": "…"|null, "projectIds": [...]}`.
+
+### Project work lock
+
+`POST /api/v1/projects/:id/lock` (scope `projects:write`, project-scoped tokens restricted to
+allowed projects) activates or extends an irreversible work lock on an open project. The body
+`{"until": "YYYY-MM-DD"}` (or an RFC3339 timestamp) is normalized to 00:00 of the selected date
+in the server timezone and stored as UTC in `workLockedUntil` on the project DTO (read-only via
+`PATCH /api/v1/projects/:id`). The unlock timestamp must be in the future, cannot exceed one
+calendar month from the current moment in the server timezone, and cannot shorten an active lock
+(HTTP 400 on violation). While active, assigning or changing `dueAt`, moving dated tasks into the
+project, reopening dated tasks, setting `planState = "week"`, and completing open tasks in that
+project are refused with `409 project_locked` (`details.until`, `details.projectId`), even when
+`todayLockExempt` or `weekLockExempt` is enabled on the project. Undated task capture, editing
+non-date fields of already-dated tasks, clearing `dueAt`, backlog planning, cancelling, deleting,
+and moving tasks out remain allowed.
 
 ### Harpoon
 

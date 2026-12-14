@@ -11,12 +11,14 @@ import (
 
 // TaskService orchestrates task creation and label management.
 type TaskService struct {
-	tasks      *repo.TaskRepo
-	projects   *repo.ProjectRepo
-	taskLabels *repo.TaskLabelsRepo
-	autoLabels *AutoLabelsService
-	created    TaskCreatedHook
-	todayLock  *TodayLockService
+	tasks       *repo.TaskRepo
+	projects    *repo.ProjectRepo
+	taskLabels  *repo.TaskLabelsRepo
+	autoLabels  *AutoLabelsService
+	created     TaskCreatedHook
+	todayLock   *TodayLockService
+	weekLock    *WeekLockService
+	projectLock *ProjectLockService
 }
 
 // WithTodayLock makes every create ask the Today focus lock first. Returns the
@@ -26,11 +28,39 @@ func (s *TaskService) WithTodayLock(l *TodayLockService) *TaskService {
 	return s
 }
 
+// WithWeekLock makes every create ask the weekly lock first. Returns the
+// service for chaining.
+func (s *TaskService) WithWeekLock(l *WeekLockService) *TaskService {
+	s.weekLock = l
+	return s
+}
+
+// WithProjectLock makes every create ask the project work lock first. Returns
+// the service for chaining.
+func (s *TaskService) WithProjectLock(l *ProjectLockService) *TaskService {
+	s.projectLock = l
+	return s
+}
+
 // CheckTodayLock asks the Today focus lock whether a write may leave a task
 // where after says. For callers that change a task without going through Create
 // (the PATCH handler); nil when no lock is wired.
 func (s *TaskService) CheckTodayLock(ctx context.Context, before *model.Task, after TodayPlacement) error {
 	return s.todayLock.Check(ctx, before, after)
+}
+
+// CheckWeekLock asks the weekly lock whether a write may leave a task where
+// after says. For callers that change a task without going through Create;
+// nil when no lock is wired.
+func (s *TaskService) CheckWeekLock(ctx context.Context, before *model.Task, after WeekPlacement) error {
+	return s.weekLock.Check(ctx, before, after)
+}
+
+// CheckProjectLock asks the project work lock whether a write may leave a task
+// where after says. For callers that change a task without going through Create;
+// nil when no lock is wired.
+func (s *TaskService) CheckProjectLock(ctx context.Context, before *model.Task, after ProjectPlacement) error {
+	return s.projectLock.Check(ctx, before, after)
 }
 
 // TaskCreatedHook is told about every task TaskService.Create made. It must not
@@ -70,25 +100,37 @@ func (s *TaskService) Create(ctx context.Context, in repo.CreateTask, explicitLa
 	const op = "service.TaskService.Create"
 	log := logging.FromContext(ctx)
 	log.DebugContext(ctx, op)
+	if err := s.projectLock.Check(ctx, nil, ProjectPlacement{ProjectID: in.ProjectID, DueAt: in.DueAt, PlanState: in.PlanState, Status: model.TaskStatusOpen}); err != nil {
+		return nil, err
+	}
 	if err := s.todayLock.Check(ctx, nil, TodayPlacement{ProjectID: in.ProjectID, DueAt: in.DueAt, Status: model.TaskStatusOpen}); err != nil {
 		return nil, err
 	}
+	if err := s.weekLock.Check(ctx, nil, WeekPlacement{ProjectID: in.ProjectID, DueAt: in.DueAt, PlanState: in.PlanState, Status: model.TaskStatusOpen}); err != nil {
+		return nil, err
+	}
+	var project *model.Project
 	if in.ProjectID != nil && s.projects != nil {
 		p, err := s.projects.Get(ctx, *in.ProjectID)
 		if err != nil {
 			logRepoErr(ctx, op+": get project", err, slog.Int64("project_id", *in.ProjectID))
 			return nil, err
 		}
+		project = p
 		if p.TroikiCategory != nil {
 			in.Priority = PriorityForCategory(*p.TroikiCategory)
 		}
+	}
+	baseLabels, err := s.baseLabels(ctx, in, project, explicitLabels)
+	if err != nil {
+		return nil, err
 	}
 	t, err := s.tasks.Create(ctx, in)
 	if err != nil {
 		logRepoErr(ctx, op+": create task", err)
 		return nil, err
 	}
-	finalIDs, err := s.autoLabels.Apply(ctx, in.Title, nil, &explicitLabels, removedAutoLabels)
+	finalIDs, err := s.autoLabels.Apply(ctx, in.Title, nil, &baseLabels, removedAutoLabels)
 	if err != nil {
 		// UnknownLabelError is a business-rule rejection from the user's
 		// explicit label set; everything else is unexpected.
@@ -116,6 +158,28 @@ func (s *TaskService) Create(ctx context.Context, in repo.CreateTask, explicitLa
 	log.InfoContext(ctx, "task created", slog.String("op", op), slog.Int64("task_id", t.ID))
 	s.notifyCreated(ctx, t)
 	return t, nil
+}
+
+// baseLabels returns the label names the task starts from. An explicit slice,
+// including an empty one, is used as given. Otherwise a subtask inherits its
+// parent's labels and any other task inherits its project's labels; a parent
+// without labels leaves the subtask without inherited labels.
+func (s *TaskService) baseLabels(ctx context.Context, in repo.CreateTask, project *model.Project, explicit []string) ([]string, error) {
+	if explicit != nil {
+		return explicit, nil
+	}
+	if in.ParentID != nil {
+		parent, err := s.tasks.Get(ctx, *in.ParentID)
+		if err != nil {
+			logRepoErr(ctx, "service.TaskService.Create: get parent", err, slog.Int64("parent_id", *in.ParentID))
+			return nil, err
+		}
+		return labelNames(parent.Labels), nil
+	}
+	if project != nil {
+		return labelNames(project.Labels), nil
+	}
+	return nil, nil
 }
 
 // PatchLabels applies label changes to an existing task.

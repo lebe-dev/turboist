@@ -92,3 +92,12 @@ func TestParseMarkdown(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanTitleDropsBareSiteName(t *testing.T) {
+	u, _ := url.Parse("https://www.youtube.com/watch?v=1")
+	for _, raw := range []string{"- YouTube", "YouTube", "| YouTube"} {
+		if got := cleanTitle(raw, "YouTube", u); got != "" {
+			t.Errorf("cleanTitle(%q) = %q, want empty", raw, got)
+		}
+	}
+}

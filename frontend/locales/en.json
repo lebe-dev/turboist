@@ -65,6 +65,12 @@
 		"navigationDesc": "Workspace navigation menu",
 		"logOut": "Log out",
 		"logOutEverywhere": "Log out everywhere",
+		"logOutTitle": "Log out?",
+		"logOutBody": "You will be signed out of Turboist.",
+		"logOutConfirm": "Log out",
+		"logOutUnsentTitle": "Unsent changes",
+		"logOutUnsentBody": "You have {count} unsent changes. Signing out discards them.",
+		"logOutUnsentConfirm": "Sign out and discard",
 		"unpinAria": "Unpin {name}",
 		"pinAria": "Pin {name}",
 		"createContextFirst": "Create a context first",
@@ -109,6 +115,7 @@
 			"templates": "Templates",
 			"project": "Project",
 			"troiki": "Troiki",
+			"restrictions": "Restrictions",
 			"privacy": "Privacy",
 			"security": "Security",
 			"api": "API",
@@ -265,6 +272,27 @@
 			"toggle": "Enable Troiki System",
 			"updated": "Troiki system updated",
 			"updateFailed": "Failed to update Troiki system"
+		},
+		"restrictions": {
+			"weekLockHeading": "Weekly lock",
+			"weekLockDescription": "Show the weekly lock control on the Planning screen. Disabling this hides the button, while an already active lock stays enforced until Monday.",
+			"weekLockToggle": "Enable weekly lock control",
+			"updated": "Restrictions updated",
+			"updateFailed": "Failed to update restrictions",
+			"statusHeading": "Active locks",
+			"todayLockLabel": "Today lock",
+			"weekLockLabel": "Week lock",
+			"projectLocksLabel": "Locked projects",
+			"statusActiveUntil": "Active until {until}",
+			"statusInactive": "Not active",
+			"exemptionsHeading": "Project exemptions",
+			"exemptionsDescription": "Allow specific projects to bypass the Today or Week lock even when they have no planned tasks.",
+			"exemptionsEmpty": "No open projects.",
+			"todayColumn": "Today",
+			"weekColumn": "Week",
+			"todayExemptAria": "Exempt {project} from Today lock",
+			"weekExemptAria": "Exempt {project} from Week lock",
+			"exemptUpdateFailed": "Failed to update project exemption"
 		},
 		"theme": {
 			"heading": "Theme",
@@ -509,6 +537,7 @@
 					"labels": "Labels",
 					"sections": "Sections",
 					"troiki": "Troiki",
+			"restrictions": "Restrictions",
 					"settings": "Settings",
 					"search": "Search",
 					"calendars": "Calendars"
@@ -756,6 +785,7 @@
 		"recurringLabel": "Recurring task",
 		"noLabels": "no labels",
 		"noLabelsTooltip": "Labels show where you are heading and help agents understand what a task is about",
+		"removeLabel": "Remove tag {name}",
 		"unplannedLabel": "Added outside of planning",
 		"weekPlannedLabel": "Planned for this week",
 		"actions": {
@@ -877,7 +907,11 @@
 			"lockedNotCompletedOnMove": "Moved, but not completed: until midnight only today’s projects can be finished",
 			"idCopied": "Task ID copied",
 			"todayLocked": "Until midnight, today takes only today’s projects and this week’s tasks. Pick another day.",
-			"todayLockedComplete": "Until midnight, only the work of today’s projects can be finished."
+			"todayLockedComplete": "Until midnight, only the work of today’s projects can be finished.",
+			"weekLocked": "This week is locked to planned projects. Pick next week or an exempt project.",
+			"weekLockedComplete": "This week is locked: only tasks from planned or exempt projects can be completed.",
+			"projectLocked": "This project is locked: scheduling and weekly planning are disabled.",
+			"projectLockedComplete": "This project is locked: tasks cannot be completed until the lock ends."
 		},
 		"backlogLabel": "In backlog",
 		"blockedTooltip": "Blocked by an unfinished task",
@@ -991,7 +1025,10 @@
 				"inboxDisabled": "Inbox can't host a grouped parent — pick a project",
 				"submit": "Create and group"
 			},
-			"todayLockedHint": "Until midnight, today takes only today’s projects — or pick another day."
+			"todayLockedHint": "Until midnight, today takes only today’s projects — or pick another day.",
+			"weekLockedHint": "This week is locked to planned projects - pick next week or an exempt project.",
+			"projectLockedHint": "This project is locked until {until} - clear the due date or pick another project.",
+			"fetchingLinkPreview": "Fetching link info..."
 		}
 	},
 	"project": {
@@ -1004,6 +1041,29 @@
 		"archive": "Archive",
 		"unarchive": "Unarchive",
 		"cancel": "Cancel",
+		"lockProject": "Lock project",
+		"extendLock": "Extend lock",
+		"lockedUntil": "Locked until {until}",
+		"lockDialog": {
+			"title": "Lock project",
+			"extendTitle": "Extend project lock",
+			"description": "Block scheduling tasks on any date, adding to the week plan, and completing tasks in this project. Creating undated tasks and planning into the backlog remain allowed.",
+			"irreversibleWarning": "This lock cannot be lifted or shortened early. You can only extend it up to 1 month from today.",
+			"currentLockNotice": "Currently locked until {until}.",
+			"presetsLabel": "Quick presets",
+			"presetEndOfWeek": "End of week",
+			"preset7Days": "7 days",
+			"preset14Days": "14 days",
+			"preset1Month": "1 month",
+			"unlockDateLabel": "Unlock date",
+			"unlockDateHint": "Unlocks at 00:00 on the selected date (max {max}).",
+			"cannotExtendFurther": "This lock is already at the 1-month maximum.",
+			"confirm": "Lock project",
+			"confirmExtend": "Extend lock",
+			"locking": "Locking...",
+			"lockedToast": "Project locked until {until}",
+			"failedToast": "Failed to lock project"
+		},
 		"assignToTroiki": "Assign to Troiki",
 		"removeFromTroiki": "Remove from Troiki",
 		"actionsAriaLabel": "Project actions",
@@ -1162,6 +1222,19 @@
 				"more": "+{count} more",
 				"fromTroiki": "From Troiki",
 				"fromTroikiTooltip": "Planned tasks whose project stands in a Troiki bucket"
+			},
+			"lock": {
+				"button": "Lock week to planned projects",
+				"tooltip": "Weekly lock: until Monday 00:00, current-week dates, week-plan additions, and completions are limited to planned or exempt projects",
+				"activeTooltip": "Week is locked until Monday 00:00 to planned and exempt projects",
+				"confirmTitle": "Lock week to planned projects?",
+				"confirmDescription": "Until Monday 00:00, tasks cannot be added to the week plan, and current-week scheduling or completion is limited to projects already planned for the week or marked exempt. Backlog and next week remain open. The lock cannot be lifted early.",
+				"confirm": "Lock week",
+				"locking": "Locking...",
+				"locked": "Week locked until Monday 00:00 to planned and exempt projects",
+				"failed": "Failed to lock week",
+				"activeBadge": "Week locked",
+				"activeBanner": "Week is locked to planned projects until Monday 00:00."
 			}
 		},
 		"weekSummary": {
@@ -1200,6 +1273,8 @@
 			"weekEmptyTitle": "Nothing planned",
 			"weekEmptyDesc": "Move tasks here from the backlog with the arrow.",
 			"planForWeek": "Plan for next week",
+			"weekLockedBanner": "Week is locked to planned projects until Monday 00:00. Adding to the week plan is disabled; backlog remains open.",
+			"weekLockedHint": "Week is locked - adding to the week plan is disabled",
 			"returnToBacklog": "Return to backlog",
 			"withSubtasks": "{total} tasks including subtasks"
 		},

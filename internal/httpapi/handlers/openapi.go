@@ -345,6 +345,7 @@ func Operations() []openapi.Operation {
 		{Method: post, Path: "/api/v1/projects/:id/unarchive", Tag: tagProjects, Auth: api, Scopes: scopes(pw), Summary: "Unarchive a project", Response: dto.ProjectDTO{}},
 		{Method: post, Path: "/api/v1/projects/:id/pin", Tag: tagProjects, Auth: api, Scopes: scopes(pw), Summary: "Pin a project", Response: dto.ProjectDTO{}},
 		{Method: post, Path: "/api/v1/projects/:id/unpin", Tag: tagProjects, Auth: api, Scopes: scopes(pw), Summary: "Unpin a project", Response: dto.ProjectDTO{}},
+		{Method: post, Path: "/api/v1/projects/:id/lock", Tag: tagProjects, Auth: api, Scopes: scopes(pw), Summary: "Lock or extend work lock on a project", Request: dto.LockProjectRequest{}, Response: dto.ProjectDTO{}},
 		{Method: post, Path: "/api/v1/projects/:id/troiki", Tag: tagTroiki, Auth: api, Scopes: scopes(pw), Summary: "Put a project into a troiki bucket", Request: SetTroikiCategoryRequest{}, Response: dto.ProjectDTO{}},
 
 		// --- contexts
@@ -403,6 +404,11 @@ func Operations() []openapi.Operation {
 		{Method: get, Path: "/api/v1/today/lock", Tag: tagSettings, Auth: api, Scopes: scopes(setr), Summary: "Today focus lock state",
 			Description: "Whether the lock runs, when it ends, and the project ids that may still take work for today while it runs (projects with open work on Today plus the always-allowed ones). Clients use it to refuse a draft before sending it.",
 			Response:    todayLockStateResp{}},
+		{Method: post, Path: "/api/v1/week/lock", Tag: tagSettings, Auth: api, Scopes: scopes(setw), Summary: "Lock the week to its planned projects",
+			Description: "Until the next Monday 00:00 in the server timezone, new additions to planState=week are rejected, current-week scheduling is restricted to projects with open week-planned tasks or weekLockExempt, and only tasks in those projects may be completed; such writes answer 409 week_locked. Locking again while a lock runs keeps it. The lock cannot be lifted early.",
+			Response:    weekLockResp{}},
+		{Method: get, Path: "/api/v1/week/lock", Tag: tagSettings, Auth: api, Scopes: scopes(setr), Summary: "Weekly focus lock state",
+			Response: weekLockStateResp{}},
 		{Method: get, Path: "/api/v1/app-settings", Tag: tagSettings, Auth: api, Scopes: scopes(setr), Summary: "Installation settings", Response: appSettingsResp{}},
 		{Method: put, Path: "/api/v1/app-settings/auto-labels", Tag: tagSettings, Auth: api, Scopes: scopes(setw), Summary: "Replace auto-label rules", Request: autoLabelsPutReq{}, Response: appSettingsResp{}},
 		{Method: put, Path: "/api/v1/app-settings/project-suggestions", Tag: tagSettings, Auth: api, Scopes: scopes(setw), Summary: "Replace project suggestion rules", Request: projectSuggestionsPutReq{}, Response: appSettingsResp{}},

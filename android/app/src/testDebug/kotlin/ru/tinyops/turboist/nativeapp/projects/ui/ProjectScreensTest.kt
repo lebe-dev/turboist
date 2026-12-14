@@ -25,6 +25,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import ru.tinyops.turboist.core.model.Context
 import ru.tinyops.turboist.core.model.Project
+import ru.tinyops.turboist.core.model.ProjectLock
 import ru.tinyops.turboist.core.model.ProjectStatus
 import ru.tinyops.turboist.core.model.ProjectType
 import ru.tinyops.turboist.core.model.Task
@@ -120,7 +121,6 @@ class ProjectScreensTest {
             onTogglePin = { record("togglePin") },
             onSetTroiki = { record("troiki ${it?.wire}") },
             onSetPrivate = { record("private $it") },
-            onSetTodayLockExempt = {},
             onDelete = { record("delete") },
         )
 
@@ -469,6 +469,82 @@ class ProjectScreensTest {
         compose.waitForIdle()
 
         assertEquals(listOf("detach 6"), calls)
+    }
+
+    @Test
+    fun `project header displays lock badge when work lock is active`() {
+        val unlockDate = LocalDate.of(2026, 3, 25)
+        val lockedProject = project(1, "Website").copy(workLockedUntil = ProjectLock.untilMillis(unlockDate, zone))
+        compose.setContent {
+            TurboistTheme {
+                ProjectScreen(
+                    state =
+                        ProjectBoardUiState(
+                            loading = false,
+                            project = lockedProject,
+                            contextName = "Work",
+                            columns =
+                                listOf(
+                                    BoardColumn(
+                                        key = "unfiled",
+                                        sectionLocalId = null,
+                                        title = null,
+                                        position = null,
+                                        open = emptyList(),
+                                        done = emptyList(),
+                                    ),
+                                ),
+                        ),
+                    zone = zone,
+                    today = today,
+                    messages = emptyFlow(),
+                    callbacks = boardCallbacks {},
+                )
+            }
+        }
+
+        val expectedBadge = text(R.string.native_projectLock_badge, formatProjectLockDate(unlockDate))
+        compose.onNodeWithText(expectedBadge).assertIsDisplayed()
+    }
+
+    @Test
+    fun `lock project menu opens confirmation dialog and confirms chosen preset`() {
+        val lockedDates = mutableListOf<LocalDate>()
+        compose.setContent {
+            TurboistTheme {
+                ProjectScreen(
+                    state =
+                        ProjectBoardUiState(
+                            loading = false,
+                            project = project(1, "Website"),
+                            contextName = "Work",
+                            columns =
+                                listOf(
+                                    BoardColumn(
+                                        key = "unfiled",
+                                        sectionLocalId = null,
+                                        title = null,
+                                        position = null,
+                                        open = emptyList(),
+                                        done = emptyList(),
+                                    ),
+                                ),
+                        ),
+                    zone = zone,
+                    today = today,
+                    messages = emptyFlow(),
+                    callbacks = boardCallbacks {}.copy(onLockWork = { lockedDates += it }),
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription(text(R.string.project_actionsAriaLabel)).performClick()
+        compose.onNodeWithText(text(R.string.native_projectLock_menu)).performClick()
+        compose.onNodeWithText(text(R.string.native_projectLock_dialogTitle)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.native_projectLock_preset7Days)).performClick()
+        compose.onNodeWithText(text(R.string.native_projectLock_confirm)).performClick()
+
+        assertEquals(listOf(today.plusDays(7)), lockedDates)
     }
 }
 

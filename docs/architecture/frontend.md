@@ -31,7 +31,7 @@ The client never talks to SQL, IndexedDB or the sync endpoints. It is online-fir
 
 There is no global task store. Task lists are page-owned: a route fetches through `lib/api/endpoints/tasks.ts`, renders from local state, and mutates optimistically through `useListMutator`. Cross-page lists and counters live in `lib/stores/` as rune-based singletons: contexts, projects, labels, settings, app settings, troiki, harpoon, pinned tasks, plan stats, inbox stats, templates, recent items and recent projects.
 
-`configStore` is special: it is the boot aggregate and the mid-session refresh. `load()` writes every slice, including `settings` and `appSettings`; `refresh()` applies only server-owned slices (plus the server-owned `todayLockUntil` part of settings) and skips the rest, because they are edited optimistically and a late server copy would revert a pending PATCH. `userState` is reconciled through `reconcileFromServer`, which stands down while a local write is unacknowledged.
+`configStore` is special: it is the boot aggregate and the mid-session refresh. `load()` writes every slice, including `settings` and `appSettings`; `refresh()` applies only server-owned slices (plus the server-owned `todayLockUntil` and `weekLockUntil` parts of settings) and skips the rest, because they are edited optimistically and a late server copy would revert a pending PATCH. `userState` is reconciled through `reconcileFromServer`, which stands down while a local write is unacknowledged.
 
 Page-level data uses `lib/hooks/`:
 

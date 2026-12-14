@@ -405,6 +405,25 @@ class TaskDetailPresenterTest {
         }
 
     @Test
+    fun `taking a tag off a subtask sends its other labels and nothing else`() =
+        runTest {
+            val presenter = open(task(1))
+            val subtask =
+                task(
+                    2,
+                    parentLocalId = 1,
+                    labels = listOf(label(1, "money"), label(2, "health"), label(3, "work")),
+                )
+
+            presenter.removeLabel(subtask, label(2, "health"))
+            runCurrent()
+
+            val edit = actions.edits.single()
+            assertEquals(listOf("labels"), edit.touchedFields())
+            assertEquals(listOf("money", "work"), edit.labels)
+        }
+
+    @Test
     fun `planning is its own write, not a field edit`() =
         runTest {
             // The plan state carries the open work beneath the task with it, which

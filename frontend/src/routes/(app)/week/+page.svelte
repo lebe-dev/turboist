@@ -2,6 +2,7 @@
 	import CalendarIcon from 'phosphor-svelte/lib/Calendar';
 	import FunnelIcon from 'phosphor-svelte/lib/Funnel';
 	import ChartBarIcon from 'phosphor-svelte/lib/ChartBar';
+	import LockSimpleIcon from 'phosphor-svelte/lib/LockSimple';
 	import { Button } from '$lib/components/ui/button';
 	import { t, locale } from '$lib/i18n';
 	import { views as viewsApi } from '$lib/api/endpoints/views';
@@ -40,6 +41,7 @@
 	import { useInvalidation } from '$lib/hooks/useInvalidation.svelte';
 	import { untrack } from 'svelte';
 	import { settingsStore } from '$lib/stores/settings.svelte';
+	import { weekLockStore } from '$lib/stores/weekLock.svelte';
 
 
 	const ONLY_PLANNED_KEY = 'turboist:week:only-planned';
@@ -149,6 +151,7 @@
 	);
 	const daysPassed = $derived(daysBetweenKeys(weekRange.startKey, nowStore.todayKey));
 	const daysLeftCount = $derived(daysPassed >= 1 ? 7 - daysPassed : 0);
+	const weekLocked = $derived(weekLockStore.isActive(nowStore.now));
 
 	function dueInWeek(t: Task): boolean {
 		const dt = parseIso(t.dueAt);
@@ -251,8 +254,27 @@
 		{#if limit !== null}
 			<LimitBadge count={plannedTotal} {limit} />
 		{/if}
+		{#if weekLocked}
+			<span
+				data-testid="week-lock-badge"
+				class="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary"
+			>
+				<LockSimpleIcon class="size-3.5" weight="fill" />
+				<span>{$t('page.week.lock.activeBadge')}</span>
+			</span>
+		{/if}
 	{/snippet}
 	{#snippet banner()}
+		{#if weekLocked}
+			<div
+				role="status"
+				data-testid="week-lock-banner"
+				class="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground"
+			>
+				<LockSimpleIcon class="size-4 shrink-0 text-primary" weight="fill" />
+				<span>{$t('page.week.lock.activeBanner')}</span>
+			</div>
+		{/if}
 		{#if exceeded && limit !== null}
 			<LimitReachedBanner
 				message={$t('page.week.limitReached', { values: { total: plannedTotal, limit } })}

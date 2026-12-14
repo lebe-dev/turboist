@@ -25,11 +25,14 @@
 	import TroikiTriggerIcon from '$lib/components/app/TroikiTriggerIcon.svelte';
 	import HarpoonJumpButton from '$lib/components/app/HarpoonJumpButton.svelte';
 	import { toast } from 'svelte-sonner';
-	import { t } from '$lib/i18n';
+	import { locale, t } from '$lib/i18n';
+	import { configStore } from '$lib/stores/config.svelte';
+	import { nowStore } from '$lib/stores/now.svelte';
 	import { settingsStore } from '$lib/stores/settings.svelte';
 	import { harpoonStore } from '$lib/stores/harpoon.svelte';
 	import { taskSelectionStore } from '$lib/stores/taskSelection.svelte';
 	import { troikiStore } from '$lib/stores/troiki.svelte';
+	import { formatProjectLockUntil, isProjectLocked } from '$lib/utils/projectLock';
 	import { describeError } from '$lib/utils/taskActions';
 	import type { Project, TroikiCategory } from '$lib/api/types';
 
@@ -47,6 +50,7 @@
 		onDelete,
 		onSetTroiki,
 		onTogglePrivate,
+		onLock,
 		onCreateBug,
 		hasCollapsible = false,
 		allSubtasksCollapsed = false,
@@ -68,6 +72,7 @@
 		onDelete?: () => void;
 		onSetTroiki?: (category: TroikiCategory | null) => void;
 		onTogglePrivate?: () => void;
+		onLock?: () => void;
 		onCreateBug?: () => void;
 	} = $props();
 
@@ -118,6 +123,16 @@
 	}
 
 	const isHarpooned = $derived(harpoonStore.isHarpooned('project', project.id));
+	const workLocked = $derived(isProjectLocked(project, nowStore.now));
+	const workLockedUntilLabel = $derived(
+		workLocked
+			? formatProjectLockUntil(
+					project.workLockedUntil,
+					$locale,
+					configStore.value?.timezone ?? null
+				)
+			: ''
+	);
 
 	async function toggleHarpoon(): Promise<void> {
 		try {
@@ -164,6 +179,16 @@
 			{/if}
 			{#if project.status !== 'open'}
 				<Badge variant="outline">{$t(STATUS_KEY[project.status])}</Badge>
+			{/if}
+			{#if workLocked}
+				<Badge
+					variant="outline"
+					class="shrink-0 gap-1 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+					data-testid="project-work-lock-badge"
+				>
+					<LockSimpleIcon class="size-3" weight="fill" />
+					{$t('project.lockedUntil', { values: { until: workLockedUntilLabel } })}
+				</Badge>
 			{/if}
 		</div>
 		<div class="flex shrink-0 flex-wrap items-center gap-2">
@@ -247,6 +272,12 @@
 							{:else}
 								<LockSimpleIcon class="size-4" /> {$t('common.markPrivate')}
 							{/if}
+						</DropdownMenu.Item>
+					{/if}
+					{#if onLock && project.status === 'open'}
+						<DropdownMenu.Item onclick={onLock} data-testid="project-lock-menu-item">
+							<LockSimpleIcon class="size-4" />
+							{workLocked ? $t('project.extendLock') : $t('project.lockProject')}
 						</DropdownMenu.Item>
 					{/if}
 					{#if onSetTroiki && project.status === 'open' && settingsStore.troikiEnabled}

@@ -181,8 +181,7 @@
     <string name="native_today_completed">Completed today</string>
     <string name="native_project_finished">Completed</string>
     <string name="native_project_dragScrollDown">Hold here to scroll to more tasks</string>
-    <string name="native_project_todayLockExemptOn">Always allow on Today</string>
-    <string name="native_project_todayLockExemptOff">Stop allowing on Today</string>
+    <!-- Project lock exemptions live in Settings -> Restrictions. -->
     <string name="native_project_statusUnknown">Unknown status</string>
     <string name="native_project_pinLimit">You can pin only %1$d projects. Unpin one first.</string>
     <string name="native_project_troikiFull">That part of the daily plan already holds %1$d projects.</string>
@@ -232,6 +231,8 @@
     <string name="native_unsent_reason_invalid">The server did not accept the details of this change.</string>
     <string name="native_unsent_reason_conflict">Something else had already changed it.</string>
     <string name="native_unsent_reason_notAllowed">This session was not allowed to make this change.</string>
+    <string name="native_unsent_reason_weekLocked">The week is locked to its planned projects.</string>
+    <string name="native_unsent_reason_projectLocked">This project is work-locked.</string>
     <string name="native_unsent_reason_unsendable">This change could not be turned into a request, so it was never sent.</string>
     <string name="native_unsent_reason_serverError">The server failed on it repeatedly.</string>
     <string name="native_unsent_reason_unknown">The server refused it.</string>
@@ -282,6 +283,8 @@
     <string name="native_unsent_op_statePatch">Interface state change</string>
     <string name="native_unsent_op_troikiStart">Start the daily plan</string>
     <string name="native_unsent_op_todayLock">Lock today to its projects</string>
+    <string name="native_unsent_op_weekLock">Lock week to its planned projects</string>
+    <string name="native_unsent_op_projectLock">Lock project work</string>
     <string name="native_task_bulkMovedTodayLocked">%1$s moved; %2$s kept out of today by the focus lock</string>
     <string name="native_task_bulkCompletedTodayLocked">%1$s completed; %2$s left open — until midnight only today\'s projects can be finished</string>
     <!-- A planning budget the installation sets. Saying what to do about it is
@@ -350,13 +353,74 @@
     <string name="native_settings_section_general">General</string>
     <string name="native_settings_section_workspace">Workspace</string>
     <string name="native_settings_section_rules">Rules and labels</string>
+    <string name="native_settings_section_restrictions">Restrictions</string>
     <string name="native_settings_section_security">Security and sign-in</string>
     <!-- %1$s is the language, %2$s the theme. -->
     <string name="native_settings_section_generalSummary">%1$s · Theme: %2$s</string>
     <string name="native_settings_section_workspaceSummary">Today banner, menu, Troiki, calendar</string>
     <string name="native_settings_section_rulesSummary">Auto-labels, project suggestions, exclusions</string>
+    <string name="native_settings_section_restrictionsSummary">Week lock, active locks, project exemptions</string>
     <string name="native_settings_section_securitySummary">Passkey, 2FA, sessions, API tokens</string>
     <string name="native_settings_section_deviceSummary">Sync, server, the copy on this device</string>
+
+    <string name="native_settings_restrictions_weekLockHeading">Weekly focus lock</string>
+    <string name="native_settings_restrictions_weekLockToggle">Enable weekly lock button</string>
+    <string name="native_settings_restrictions_weekLockDescription">Shows a lock control on the Planning screen. Once activated, current-week scheduling and completion stay restricted to planned or exempt projects until Monday.</string>
+    <string name="native_settings_restrictions_statusHeading">Active locks</string>
+    <string name="native_settings_restrictions_todayLockTitle">Today focus lock</string>
+    <string name="native_settings_restrictions_weekLockTitle">Weekly focus lock</string>
+    <string name="native_settings_restrictions_lockActive">Active until %1$s</string>
+    <string name="native_settings_restrictions_lockInactive">Inactive</string>
+    <string name="native_settings_restrictions_exemptionsHeading">Project exemptions</string>
+    <string name="native_settings_restrictions_exemptionsDescription">Allow projects to bypass active focus locks even when they have no planned tasks.</string>
+    <string name="native_settings_restrictions_exemptToday">Today</string>
+    <string name="native_settings_restrictions_exemptWeek">Week</string>
+    <string name="native_settings_restrictions_noProjects">No open projects</string>
+
+    <string name="native_weekLock_button">Lock week</string>
+    <string name="native_weekLock_tooltip">Lock this week to planned projects</string>
+    <string name="native_weekLock_activeTooltip">Week locked to planned projects</string>
+    <string name="native_weekLock_confirmTitle">Lock this week?</string>
+    <string name="native_weekLock_confirmDescription">Until Monday, you can only schedule into this week or complete tasks in projects with week-planned tasks or week exemptions. Adding tasks to the week plan will be frozen.</string>
+    <string name="native_weekLock_confirm">Lock week</string>
+    <string name="native_weekLock_locked">Week locked until Monday</string>
+    <string name="native_weekLock_failed">Could not lock the week</string>
+    <string name="native_weekLock_banner">Week is locked to planned projects</string>
+    <string name="native_weekLock_moveHint">Week lock is on until Monday: a task dated this week can only go to a project with week-planned work or a week exemption.</string>
+    <string name="native_weekLock_planDisabledHint">Week plan is frozen while the week is locked.</string>
+    <string name="native_quickAdd_weekFocusTitle">Week locked</string>
+    <string name="native_quickAdd_weekFocusBody">until Monday, current-week tasks are limited to planned or exempt projects</string>
+    <string name="native_quickAdd_weekConflictTitle">%1$s is not in this week\'s plan</string>
+    <string name="native_quickAdd_weekConflictBody">The week is locked until Monday. Schedule for next week or pick a week-planned project.</string>
+    <string name="native_quickAdd_weekConflictNextMonday">Next Monday</string>
+    <string name="native_quickAdd_pickerWeekFocusNote">Week lock is on - only projects planned for the week or marked exempt accept tasks for this week.</string>
+    <string name="native_task_toast_weekLocked">Week is locked to planned projects</string>
+    <string name="native_task_toast_weekLockedComplete">Until Monday, only tasks in week-planned or exempt projects can be completed</string>
+    <string name="native_projectLock_badge">Locked until %1$s</string>
+    <string name="native_projectLock_menu">Lock project</string>
+    <string name="native_projectLock_extendMenu">Extend lock</string>
+    <string name="native_projectLock_dialogTitle">Lock project?</string>
+    <string name="native_projectLock_extendTitle">Extend project lock?</string>
+    <string name="native_projectLock_warning">Until %1$s, you cannot assign due dates, add tasks to the week plan, or complete tasks in \"%2$s\". Undated task capture remains allowed. This lock cannot be lifted or shortened early.</string>
+    <string name="native_projectLock_maxReached">This project is already locked up to the 1-month maximum.</string>
+    <string name="native_projectLock_presetEndOfWeek">End of week</string>
+    <string name="native_projectLock_preset7Days">7 days</string>
+    <string name="native_projectLock_preset14Days">14 days</string>
+    <string name="native_projectLock_preset30Days">30 days</string>
+    <string name="native_projectLock_pickDate">Pick date</string>
+    <string name="native_projectLock_selectedDate">Unlock date: %1$s</string>
+    <string name="native_projectLock_confirm">Lock project</string>
+    <string name="native_projectLock_confirmExtend">Extend lock</string>
+    <string name="native_projectLock_hint">This project is locked until %1$s. Due dates, week planning, and task completion are disabled.</string>
+    <string name="native_quickAdd_projectLockTitle">%1$s is locked until %2$s</string>
+    <string name="native_quickAdd_projectLockBody">Clear the due date to capture an undated task, or pick another project.</string>
+    <string name="native_quickAdd_projectLockClearDate">Clear date</string>
+    <string name="native_task_toast_projectLocked">This project is work-locked</string>
+    <string name="native_task_toast_projectLockedComplete">Tasks in a locked project cannot be completed</string>
+    <string name="native_task_bulkCompletedProjectLocked">%1$s completed; %2$s left open - project is work-locked</string>
+    <string name="native_task_bulkMovedProjectLocked">%1$s moved; %2$s skipped - destination project is work-locked</string>
+    <string name="native_settings_restrictions_projectLocksHeading">Project work locks</string>
+    <string name="native_settings_restrictions_projectLockUntil">Locked until %1$s</string>
     <!-- %1$s is the version of this build. -->
     <string name="native_settings_section_aboutSummary">Version %1$s · Terms and privacy</string>
     <string name="native_settings_templatesSummary">Tasks with subtasks, ready to reuse</string>
@@ -419,6 +483,8 @@
     <string name="native_labels_showAll">%1$d more</string>
     <string name="native_labels_showFewer">Fewer</string>
     <string name="native_labels_create">Create label “%1$s”</string>
+    <!-- The one action a tapped tag offers on a task row. -->
+    <string name="native_labels_remove">Remove tag</string>
 
     <!-- The When card on the task screen: one summary line that opens into its four rows. -->
     <string name="native_task_whenEmpty">Not scheduled</string>

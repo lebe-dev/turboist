@@ -2,6 +2,7 @@ package linktitle
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +21,8 @@ import (
 const (
 	// maxPageBytes is how much of a page is read looking for its <head>.
 	maxPageBytes = 1 << 20
+	// maxOEmbedBytes bounds the JSON payload read from YouTube's oEmbed API.
+	maxOEmbedBytes = 64 << 10
 	// maxRedirects caps the redirect chain of one fetch.
 	maxRedirects = 5
 	// fetchTimeout bounds one direct fetch end to end.
@@ -151,11 +154,24 @@ func newDirectFetcher(rt http.RoundTripper) *DirectFetcher {
 	}}
 }
 
-// Fetch reads the page's <head> and returns what it says about itself.
+// Fetch reads the page's <head> (or YouTube oEmbed metadata) and returns what
+// it says about itself.
 func (f *DirectFetcher) Fetch(ctx context.Context, u *url.URL) (Page, error) {
 	if err := ValidateURL(u); err != nil {
 		return Page{}, &FetchError{Err: err}
 	}
+	if isYouTubeHost(u.Hostname()) {
+		if page, ok := f.fetchYouTubeOEmbed(ctx, u); ok {
+			return page, nil
+		}
+		if ctx.Err() != nil {
+			return Page{}, &FetchError{Transient: true, Err: ctx.Err()}
+		}
+	}
+	return f.fetchHTML(ctx, u)
+}
+
+func (f *DirectFetcher) fetchHTML(ctx context.Context, u *url.URL) (Page, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return Page{}, &FetchError{Err: err}
@@ -186,7 +202,63 @@ func (f *DirectFetcher) Fetch(ctx context.Context, u *url.URL) (Page, error) {
 	if err != nil {
 		return Page{}, &FetchError{Err: fmt.Errorf("decode charset: %w", err)}
 	}
-	return parseHead(body, u), nil
+	page := parseHead(body, u)
+	// When YouTube serves its generic shell ("- YouTube"), drop the homepage
+	// boilerplate description so only the clean link remains.
+	if isYouTubeHost(u.Hostname()) && page.Title == "" {
+		page.Description = ""
+	}
+	return page, nil
+}
+
+func isYouTubeHost(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	return host == "youtu.be" || host == "youtube.com" || strings.HasSuffix(host, ".youtube.com")
+}
+
+func (f *DirectFetcher) fetchYouTubeOEmbed(ctx context.Context, u *url.URL) (Page, bool) {
+	oembedURL := "https://www.youtube.com/oembed?url=" + url.QueryEscape(u.String()) + "&format=json"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, oembedURL, nil)
+	if err != nil {
+		return Page{}, false
+	}
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Accept", "application/json")
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return Page{}, false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return Page{}, false
+	}
+	var payload struct {
+		Title      string `json:"title"`
+		AuthorName string `json:"author_name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxOEmbedBytes)).Decode(&payload); err != nil {
+		return Page{}, false
+	}
+	title := formatYouTubeTitle(payload.Title, payload.AuthorName)
+	if title == "" {
+		return Page{}, false
+	}
+	return Page{
+		Title:    title,
+		SiteName: "YouTube",
+	}, true
+}
+
+func formatYouTubeTitle(title, author string) string {
+	title = trimSpaceCollapse(title)
+	author = trimSpaceCollapse(author)
+	if title == "" {
+		return ""
+	}
+	if author != "" && !strings.Contains(strings.ToLower(title), strings.ToLower(author)) {
+		title += " - " + author
+	}
+	return truncateRunes(title, maxTitleRunes)
 }
 
 type acceptLanguageKey struct{}

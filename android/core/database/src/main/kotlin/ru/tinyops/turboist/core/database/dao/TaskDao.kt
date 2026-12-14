@@ -84,6 +84,25 @@ abstract class TaskDao {
     ): List<Long>
 
     /**
+     * The projects with open work planned for the week plus projects exempt
+     * from the weekly lock. Inbox and projectless tasks name nothing.
+     */
+    @Query(
+        "SELECT projectLocalId FROM tasks WHERE status = 'open' AND projectLocalId IS NOT NULL " +
+            "AND planState = 'week' " +
+            "UNION SELECT localId FROM projects WHERE weekLockExempt = 1",
+    )
+    abstract suspend fun weekProjectLocalIds(): List<Long>
+
+    /** Observing variant of [weekProjectLocalIds] for reactive UI hints. */
+    @Query(
+        "SELECT projectLocalId FROM tasks WHERE status = 'open' AND projectLocalId IS NOT NULL " +
+            "AND planState = 'week' " +
+            "UNION SELECT localId FROM projects WHERE weekLockExempt = 1",
+    )
+    abstract fun observeWeekProjectLocalIds(): Flow<List<Long>>
+
+    /**
      * Every server id the replica currently holds for this table.
      *
      * A complete seed names every row the server has; anything here that the seed

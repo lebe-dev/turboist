@@ -50,6 +50,15 @@ interface SettingsApi {
         @Header(ApiHeaders.IDEMPOTENCY_KEY) idempotencyKey: String? = null,
     ): Response<JsonObject>
 
+    /**
+     * Turns on the weekly focus lock until the next Monday 00:00 in the
+     * server's timezone.
+     */
+    @POST("api/v1/week/lock")
+    suspend fun lockWeek(
+        @Header(ApiHeaders.IDEMPOTENCY_KEY) idempotencyKey: String? = null,
+    ): Response<JsonObject>
+
     @GET("api/v1/app-settings")
     suspend fun appSettings(): AppSettingsDto
 

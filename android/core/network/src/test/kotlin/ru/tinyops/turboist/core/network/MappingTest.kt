@@ -221,6 +221,34 @@ class MappingTest {
     }
 
     @Test
+    fun `the weekly lock fields and project exemption map cleanly`() {
+        val dto =
+            TurboistJson.decodeFromString(
+                UserSettingsDto.serializer(),
+                """{"weekLockEnabled":true,"weekLockUntil":"2024-03-11T00:00:00.000Z"}""",
+            )
+        val settings = dto.toUserSettings()
+        assertEquals(true, settings.weekLockEnabled)
+        assertEquals(1_710_115_200_000L, settings.weekLockUntil)
+        assertEquals(false, UserSettingsDto().toUserSettings().weekLockEnabled)
+        assertNull(UserSettingsDto(weekLockUntil = "bad").toUserSettings().weekLockUntil)
+        assertEquals(true, ProjectDto(id = 1, weekLockExempt = true).toProject().weekLockExempt)
+        assertEquals(false, ProjectDto(id = 1).toProject().weekLockExempt)
+    }
+
+    @Test
+    fun `project workLockedUntil maps as an instant and defaults to null`() {
+        val dto =
+            TurboistJson.decodeFromString(
+                ProjectDto.serializer(),
+                """{"id":1,"workLockedUntil":"2024-03-20T00:00:00.000Z"}""",
+            )
+        assertEquals(1_710_892_800_000L, dto.toProject().workLockedUntil)
+        assertNull(ProjectDto(id = 1).toProject().workLockedUntil)
+        assertNull(ProjectDto(id = 1, workLockedUntil = "invalid").toProject().workLockedUntil)
+    }
+
+    @Test
     fun `a pinning cap written before the setting existed falls back to the default`() {
         val settings = UserSettingsDto(maxPinnedTasks = 0, maxPinnedProjects = 25).toUserSettings()
 

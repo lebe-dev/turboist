@@ -83,6 +83,8 @@ export interface LinkPreviewSchedulerOptions {
 	request: (url: string) => Promise<LinkPreviewResponse>;
 	/** Capability and feature gate, checked before a request is scheduled. */
 	enabled: () => boolean;
+	/** Called when the in-flight request loading state changes. */
+	onLoadingChange?: (loading: boolean) => void;
 	debounceMs?: number;
 }
 
@@ -94,6 +96,8 @@ export interface LinkPreviewScheduler {
 	sync(): void;
 	/** Drop the pending debounce and ignore any in-flight answer. */
 	cancel(): void;
+	/** Whether a preview network request is currently in flight for the active draft. */
+	isLoading(): boolean;
 }
 
 /**
@@ -111,10 +115,26 @@ export function createLinkPreviewScheduler(
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let current: string | null = null;
 	let inFlight: string | null = null;
+	let inFlightId: number | null = null;
+	let requestSeq = 0;
+	let loading = false;
 	let attempted: string | null = null;
 	let applied: string | null = null;
 	let settled: { url: string; metadata: QuickAddMetadata } | null = null;
 	let epoch = 0;
+
+	function setLoading(next: boolean): void {
+		if (loading === next) return;
+		loading = next;
+		options.onLoadingChange?.(next);
+	}
+
+	function finishRequest(requestId: number): void {
+		if (inFlightId !== requestId) return;
+		inFlight = null;
+		inFlightId = null;
+		setLoading(false);
+	}
 
 	function clearTimer(): void {
 		if (timer === null) return;
@@ -129,11 +149,16 @@ export function createLinkPreviewScheduler(
 	}
 
 	function issue(url: string, issuedEpoch: number): void {
+		requestSeq += 1;
+		const requestId = requestSeq;
 		attempted = url;
 		inFlight = url;
+		inFlightId = requestId;
+		setLoading(true);
 		void Promise.resolve()
 			.then(() => options.request(url))
 			.then((response) => {
+				finishRequest(requestId);
 				if (issuedEpoch !== epoch) return;
 				if (response.url !== url) return;
 				if (options.getRequestUrl() !== url) return;
@@ -148,7 +173,7 @@ export function createLinkPreviewScheduler(
 				// errors: the link is saved as typed.
 			})
 			.finally(() => {
-				if (inFlight === url) inFlight = null;
+				finishRequest(requestId);
 			});
 	}
 
@@ -157,6 +182,9 @@ export function createLinkPreviewScheduler(
 		if (url !== current) {
 			current = url;
 			clearTimer();
+			inFlight = null;
+			inFlightId = null;
+			setLoading(false);
 			// A different link is a different draft state; the same link can
 			// still be filled again after the user replaced the draft.
 			applied = null;
@@ -172,6 +200,7 @@ export function createLinkPreviewScheduler(
 		const issuedEpoch = epoch;
 		timer = setTimeout(() => {
 			timer = null;
+			if (!options.enabled()) return;
 			issue(url, issuedEpoch);
 		}, debounceMs);
 	}
@@ -181,10 +210,16 @@ export function createLinkPreviewScheduler(
 		clearTimer();
 		current = null;
 		inFlight = null;
+		inFlightId = null;
 		attempted = null;
 		applied = null;
 		settled = null;
+		setLoading(false);
 	}
 
-	return { sync, cancel };
+	function isLoading(): boolean {
+		return loading;
+	}
+
+	return { sync, cancel, isLoading };
 }

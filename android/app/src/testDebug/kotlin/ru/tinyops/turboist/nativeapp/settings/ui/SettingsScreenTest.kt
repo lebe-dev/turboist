@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -23,6 +24,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import ru.tinyops.turboist.core.model.AppSettings
 import ru.tinyops.turboist.core.model.AutoLabelRule
+import ru.tinyops.turboist.core.model.Project
+import ru.tinyops.turboist.core.model.ProjectStatus
 import ru.tinyops.turboist.core.model.ProjectSuggestionRule
 import ru.tinyops.turboist.core.model.UserSettings
 import ru.tinyops.turboist.nativeapp.R
@@ -255,6 +258,88 @@ class SettingsScreenTest {
 
         compose.onNodeWithText(text(R.string.legal_tos_title)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(text(R.string.legal_privacy_title)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `restrictions section toggles week lock and per-project exemptions`() {
+        var weekLockEnabled: Boolean? = null
+        val todayToggles = mutableListOf<Pair<Long, Boolean>>()
+        val weekToggles = mutableListOf<Pair<Long, Boolean>>()
+        val project =
+            Project(
+                localId = 10L,
+                contextLocalId = 1L,
+                title = "Home",
+                status = ProjectStatus.OPEN,
+                createdAt = 0L,
+                updatedAt = 0L,
+            )
+
+        showSection(
+            section = SettingsSection.RESTRICTIONS,
+            state =
+                SettingsUiState(
+                    loading = false,
+                    user = UserSettings(weekLockEnabled = false),
+                    knownProjects = listOf(project),
+                    todayLockActive = false,
+                    weekLockActive = false,
+                ),
+            callbacks =
+                SettingsCallbacks(
+                    onSetWeekLockEnabled = { weekLockEnabled = it },
+                    onSetProjectTodayLockExempt = { id, exempt -> todayToggles += id to exempt },
+                    onSetProjectWeekLockExempt = { id, exempt -> weekToggles += id to exempt },
+                ),
+        )
+
+        compose.onNodeWithText(text(R.string.native_settings_restrictions_weekLockToggle)).performClick()
+        compose.onNodeWithContentDescription("Home ${text(R.string.native_settings_restrictions_exemptToday)}")
+            .performScrollTo()
+            .performClick()
+        compose.onNodeWithContentDescription("Home ${text(R.string.native_settings_restrictions_exemptWeek)}")
+            .performScrollTo()
+            .performClick()
+
+        assertEquals(true, weekLockEnabled)
+        assertEquals(listOf(10L to true), todayToggles)
+        assertEquals(listOf(10L to true), weekToggles)
+    }
+
+    @Test
+    fun `restrictions section displays read-only active project work locks when present`() {
+        val unlockDate = java.time.LocalDate.of(2026, 4, 1)
+        val unlockMillis = unlockDate.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val lockedProject =
+            Project(
+                localId = 10L,
+                serverId = 10L,
+                contextLocalId = 1L,
+                title = "Paused Project",
+                workLockedUntil = unlockMillis,
+                createdAt = 0,
+                updatedAt = 0,
+            )
+        showSection(
+            section = SettingsSection.RESTRICTIONS,
+            state =
+                SettingsUiState(
+                    loading = false,
+                    knownProjects = listOf(lockedProject),
+                    lockedProjects = listOf(lockedProject),
+                ),
+        )
+
+        compose.onNodeWithText(text(R.string.native_settings_restrictions_projectLocksHeading))
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onAllNodesWithText("Paused Project")[0].performScrollTo().assertIsDisplayed()
+        val expectedUntil =
+            text(
+                R.string.native_settings_restrictions_projectLockUntil,
+                ru.tinyops.turboist.nativeapp.projects.ui.formatProjectLockDate(unlockDate),
+            )
+        compose.onNodeWithText(expectedUntil).performScrollTo().assertIsDisplayed()
     }
 
     private fun showRoot(
