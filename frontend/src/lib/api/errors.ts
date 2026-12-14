@@ -13,6 +13,7 @@ export type ApiErrorCode =
 	| 'recurrence_invalid'
 	| 'task_blocked'
 	| 'today_locked'
+	| 'week_locked'
 	| 'calendar_reauth_required'
 	| 'inbox_processing_disabled'
 	| 'inbox_processing_nothing_pending'

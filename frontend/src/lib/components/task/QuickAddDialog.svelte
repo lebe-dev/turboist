@@ -12,6 +12,8 @@
 	import { todayProjectsStore } from '$lib/stores/todayProjects.svelte';
 	import { todayLockStore } from '$lib/stores/todayLock.svelte';
 	import { wouldTodayLockRefuse } from '$lib/utils/todayLock';
+	import { weekLockStore } from '$lib/stores/weekLock.svelte';
+	import { wouldWeekLockRefuse } from '$lib/utils/weekLock';
 	import { labelsStore } from '$lib/stores/labels.svelte';
 	import { configStore } from '$lib/stores/config.svelte';
 	import { appSettingsStore } from '$lib/stores/appSettings.svelte';
@@ -300,6 +302,26 @@
 			})
 	);
 	const weekRange = $derived(weekRangeKeys(nowStore.now, configStore.value?.timezone ?? null));
+	const weekLockAllowedProjectIds = $derived(weekLockStore.allowedProjectIds);
+	$effect(() => {
+		if (!open) {
+			weekLockStore.forgetAllowed();
+			return;
+		}
+		if (isWrap || !untrack(() => weekLockStore.isActive(nowStore.now))) return;
+		void weekLockStore.refreshAllowed();
+	});
+	const weekLockConflict = $derived(
+		!isWrap &&
+			wouldWeekLockRefuse({
+				lockActive: weekLockStore.isActive(nowStore.now),
+				dueKey: dueDate,
+				weekEndKey: weekRange.endKey,
+				projectId: projectId ? Number(projectId) : null,
+				weekProjectIds: weekLockAllowedProjectIds
+			})
+	);
+	const lockConflict = $derived(todayLockConflict || weekLockConflict);
 	const calendarLocale = $derived($locale === 'ru' ? 'ru-RU' : 'en-US');
 
 	let datePopoverOpen = $state(false);
@@ -423,7 +445,7 @@
 
 	async function submit(e: Event) {
 		e.preventDefault();
-		if (titleLines.length === 0 || submitting || todayLockConflict) return;
+		if (titleLines.length === 0 || submitting || lockConflict) return;
 		submitting = true;
 		try {
 			// The dialog applies no project rules on its own: the destination comes
@@ -694,6 +716,15 @@
 							<LockSimpleIcon class="size-3.5 shrink-0" weight="fill" />
 							<span>{$t('dialog.quickAdd.todayLockedHint')}</span>
 						</p>
+					{:else if weekLockConflict}
+						<p
+							class="mt-2 flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400"
+							role="status"
+							data-testid="week-lock-hint"
+						>
+							<LockSimpleIcon class="size-3.5 shrink-0" weight="fill" />
+							<span>{$t('dialog.quickAdd.weekLockedHint')}</span>
+						</p>
 					{/if}
 
 					{#if todayProjects.length > 0}
@@ -916,7 +947,7 @@
 							size="sm"
 							disabled={titleLines.length === 0 ||
 								submitting ||
-								todayLockConflict ||
+								lockConflict ||
 								(isWrap && !projectId)}
 						>
 							{#if isWrap}

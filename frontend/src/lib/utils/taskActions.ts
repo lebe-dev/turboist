@@ -52,6 +52,7 @@ export function describeError(err: unknown, fallback: string): string {
 		// A write the Today focus lock refused: it would have taken a task from a
 		// project that is not on Today (or from the inbox) into the day.
 		if (err.code === 'today_locked') return tr('task.toast.todayLocked');
+		if (err.code === 'week_locked') return tr('task.toast.weekLocked');
 		return err.message || fallback;
 	}
 	if (err instanceof Error) return err.message;
@@ -69,6 +70,8 @@ export function describeError(err: unknown, fallback: string): string {
 export function describeCompleteError(err: unknown, fallback: string): string {
 	if (err instanceof ApiError && err.code === 'today_locked')
 		return tr('task.toast.todayLockedComplete');
+	if (err instanceof ApiError && err.code === 'week_locked')
+		return tr('task.toast.weekLockedComplete');
 	return describeError(err, fallback);
 }
 
@@ -500,7 +503,7 @@ export async function moveTaskToProject(
 				updated = await tasksApi.complete(client, updated.id);
 				completedHere = true;
 			} catch (err) {
-				if (!(err instanceof ApiError && err.code === 'today_locked')) throw err;
+				if (!(err instanceof ApiError && (err.code === 'today_locked' || err.code === 'week_locked'))) throw err;
 				toast.warning(tr('task.toast.lockedNotCompletedOnMove'));
 			}
 		}

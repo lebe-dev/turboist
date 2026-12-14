@@ -115,6 +115,7 @@
 			"templates": "Templates",
 			"project": "Project",
 			"troiki": "Troiki",
+			"restrictions": "Restrictions",
 			"privacy": "Privacy",
 			"security": "Security",
 			"api": "API",
@@ -271,6 +272,26 @@
 			"toggle": "Enable Troiki System",
 			"updated": "Troiki system updated",
 			"updateFailed": "Failed to update Troiki system"
+		},
+		"restrictions": {
+			"weekLockHeading": "Weekly lock",
+			"weekLockDescription": "Show the weekly lock control on the Planning screen. Disabling this hides the button, while an already active lock stays enforced until Monday.",
+			"weekLockToggle": "Enable weekly lock control",
+			"updated": "Restrictions updated",
+			"updateFailed": "Failed to update restrictions",
+			"statusHeading": "Active locks",
+			"todayLockLabel": "Today lock",
+			"weekLockLabel": "Week lock",
+			"statusActiveUntil": "Active until {until}",
+			"statusInactive": "Not active",
+			"exemptionsHeading": "Project exemptions",
+			"exemptionsDescription": "Allow specific projects to bypass the Today or Week lock even when they have no planned tasks.",
+			"exemptionsEmpty": "No open projects.",
+			"todayColumn": "Today",
+			"weekColumn": "Week",
+			"todayExemptAria": "Exempt {project} from Today lock",
+			"weekExemptAria": "Exempt {project} from Week lock",
+			"exemptUpdateFailed": "Failed to update project exemption"
 		},
 		"theme": {
 			"heading": "Theme",
@@ -515,6 +536,7 @@
 					"labels": "Labels",
 					"sections": "Sections",
 					"troiki": "Troiki",
+			"restrictions": "Restrictions",
 					"settings": "Settings",
 					"search": "Search",
 					"calendars": "Calendars"
@@ -884,7 +906,9 @@
 			"lockedNotCompletedOnMove": "Moved, but not completed: until midnight only today’s projects can be finished",
 			"idCopied": "Task ID copied",
 			"todayLocked": "Until midnight, today takes only today’s projects and this week’s tasks. Pick another day.",
-			"todayLockedComplete": "Until midnight, only the work of today’s projects can be finished."
+			"todayLockedComplete": "Until midnight, only the work of today’s projects can be finished.",
+			"weekLocked": "This week is locked to planned projects. Pick next week or an exempt project.",
+			"weekLockedComplete": "This week is locked: only tasks from planned or exempt projects can be completed."
 		},
 		"backlogLabel": "In backlog",
 		"blockedTooltip": "Blocked by an unfinished task",
@@ -999,6 +1023,7 @@
 				"submit": "Create and group"
 			},
 			"todayLockedHint": "Until midnight, today takes only today’s projects — or pick another day.",
+			"weekLockedHint": "This week is locked to planned projects - pick next week or an exempt project.",
 			"fetchingLinkPreview": "Fetching link info..."
 		}
 	},
@@ -1170,6 +1195,19 @@
 				"more": "+{count} more",
 				"fromTroiki": "From Troiki",
 				"fromTroikiTooltip": "Planned tasks whose project stands in a Troiki bucket"
+			},
+			"lock": {
+				"button": "Lock week to planned projects",
+				"tooltip": "Weekly lock: until Monday 00:00, current-week dates, week-plan additions, and completions are limited to planned or exempt projects",
+				"activeTooltip": "Week is locked until Monday 00:00 to planned and exempt projects",
+				"confirmTitle": "Lock week to planned projects?",
+				"confirmDescription": "Until Monday 00:00, tasks cannot be added to the week plan, and current-week scheduling or completion is limited to projects already planned for the week or marked exempt. Backlog and next week remain open. The lock cannot be lifted early.",
+				"confirm": "Lock week",
+				"locking": "Locking...",
+				"locked": "Week locked until Monday 00:00 to planned and exempt projects",
+				"failed": "Failed to lock week",
+				"activeBadge": "Week locked",
+				"activeBanner": "Week is locked to planned projects until Monday 00:00."
 			}
 		},
 		"weekSummary": {
@@ -1208,6 +1246,8 @@
 			"weekEmptyTitle": "Nothing planned",
 			"weekEmptyDesc": "Move tasks here from the backlog with the arrow.",
 			"planForWeek": "Plan for next week",
+			"weekLockedBanner": "Week is locked to planned projects until Monday 00:00. Adding to the week plan is disabled; backlog remains open.",
+			"weekLockedHint": "Week is locked - adding to the week plan is disabled",
 			"returnToBacklog": "Return to backlog",
 			"withSubtasks": "{total} tasks including subtasks"
 		},

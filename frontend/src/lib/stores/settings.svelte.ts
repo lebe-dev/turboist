@@ -20,6 +20,7 @@ const EMPTY: UserSettings = {
 	calendarEnabled: false,
 	calendarHidePastEvents: true,
 	troikiEnabled: false,
+	weekLockEnabled: false,
 	maxPinnedTasks: DEFAULT_MAX_PINNED,
 	maxPinnedProjects: DEFAULT_MAX_PINNED
 };
@@ -73,6 +74,10 @@ class SettingsStore {
 
 	get troikiEnabled(): boolean {
 		return this.value.troikiEnabled ?? false;
+	}
+
+	get weekLockEnabled(): boolean {
+		return this.value.weekLockEnabled ?? false;
 	}
 
 	get maxPinnedTasks(): number {
@@ -137,6 +142,11 @@ class SettingsStore {
 	async setTroikiEnabled(v: boolean): Promise<void> {
 		this.value = { ...this.value, troikiEnabled: v };
 		await settingsApi.patch(getApiClient(), { troikiEnabled: v });
+	}
+
+	async setWeekLockEnabled(v: boolean): Promise<void> {
+		this.value = { ...this.value, weekLockEnabled: v };
+		await settingsApi.patch(getApiClient(), { weekLockEnabled: v });
 	}
 
 	// Unlike the toggles above these are not written optimistically: the server

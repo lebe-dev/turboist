@@ -50,6 +50,10 @@
 	import { usePageLoad } from '$lib/hooks/usePageLoad.svelte';
 	import { useInvalidation } from '$lib/hooks/useInvalidation.svelte';
 	import { settingsStore } from '$lib/stores/settings.svelte';
+	import { todayLockStore } from '$lib/stores/todayLock.svelte';
+	import { weekLockStore } from '$lib/stores/weekLock.svelte';
+	import { wouldTodayLockRefuse } from '$lib/utils/todayLock';
+	import { wouldWeekLockRefuse } from '$lib/utils/weekLock';
 	import { currentTaskStore } from '$lib/stores/currentTask.svelte';
 	import { recentItemsStore } from '$lib/stores/recentItems.svelte';
 	import { t, locale } from '$lib/i18n';
@@ -347,6 +351,36 @@
 	const isTomorrow = $derived(dueDate === tomorrowKey);
 	const isCustomDate = $derived(!!dueDate && !isToday && !isTomorrow);
 	const weekRange = $derived(weekRangeKeys(nowStore.now, configStore.value?.timezone ?? null));
+	const originalDueKey = $derived.by(() => {
+		const dt = task?.dueAt ? parseIso(task.dueAt) : null;
+		return dt ? dayKeyInTz(dt, configStore.value?.timezone ?? null) : '';
+	});
+	$effect(() => {
+		if (todayLockStore.isActive(nowStore.now)) void todayLockStore.refreshAllowed();
+		if (weekLockStore.isActive(nowStore.now)) void weekLockStore.refreshAllowed();
+	});
+	const todayLockConflict = $derived(
+		task?.status === 'open' &&
+			(!originalDueKey || originalDueKey > todayKey) &&
+			wouldTodayLockRefuse({
+				lockActive: todayLockStore.isActive(nowStore.now),
+				dueKey: dueDate,
+				todayKey,
+				projectId: task.projectId,
+				todayProjectIds: todayLockStore.allowedProjectIds
+			})
+	);
+	const weekLockConflict = $derived(
+		task?.status === 'open' &&
+			(!originalDueKey || originalDueKey >= weekRange.endKey) &&
+			wouldWeekLockRefuse({
+				lockActive: weekLockStore.isActive(nowStore.now),
+				dueKey: dueDate,
+				weekEndKey: weekRange.endKey,
+				projectId: task.projectId,
+				weekProjectIds: weekLockStore.allowedProjectIds
+			})
+	);
 	const calendarLocale = $derived($locale === 'ru' ? 'ru-RU' : 'en-US');
 
 	// Non-reactive flag — guards against auto-save during initial hydration
@@ -811,6 +845,25 @@ async function save(): Promise<void> {
 						</div>
 					{/if}
 				</div>
+				{#if todayLockConflict}
+					<p
+						class="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400"
+						role="status"
+						data-testid="task-today-lock-hint"
+					>
+						<LockSimpleIcon class="size-3.5 shrink-0" weight="fill" />
+						<span>{$t('dialog.quickAdd.todayLockedHint')}</span>
+					</p>
+				{:else if weekLockConflict}
+					<p
+						class="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400"
+						role="status"
+						data-testid="task-week-lock-hint"
+					>
+						<LockSimpleIcon class="size-3.5 shrink-0" weight="fill" />
+						<span>{$t('dialog.quickAdd.weekLockedHint')}</span>
+					</p>
+				{/if}
 			</div>
 			<div class="relative pl-2">
 				{#if !description && !descriptionFocused}
@@ -1027,6 +1080,25 @@ async function save(): Promise<void> {
 					</button>
 				{/if}
 				</div>
+				{#if todayLockConflict}
+					<p
+						class="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400"
+						role="status"
+						data-testid="task-today-lock-hint"
+					>
+						<LockSimpleIcon class="size-3.5 shrink-0" weight="fill" />
+						<span>{$t('dialog.quickAdd.todayLockedHint')}</span>
+					</p>
+				{:else if weekLockConflict}
+					<p
+						class="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400"
+						role="status"
+						data-testid="task-week-lock-hint"
+					>
+						<LockSimpleIcon class="size-3.5 shrink-0" weight="fill" />
+						<span>{$t('dialog.quickAdd.weekLockedHint')}</span>
+					</p>
+				{/if}
 			</div>
 
 			<div class="grid grid-cols-2 gap-5 sm:contents">
