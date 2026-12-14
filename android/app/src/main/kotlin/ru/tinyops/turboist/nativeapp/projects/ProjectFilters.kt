@@ -12,6 +12,10 @@ import ru.tinyops.turboist.core.model.TroikiCategory
  * stands, which is why they are one list rather than two: at any moment the user
  * is looking at exactly one slice of the workspace, and offering two independent
  * pickers would let them build slices that answer nothing.
+ *
+ * Finished projects are never part of a general slice: All and the two kinds of
+ * work hold only projects still worth working on, while completed and cancelled
+ * projects are found in their own filters.
  */
 enum class ProjectFilter {
     ALL,
@@ -24,9 +28,9 @@ enum class ProjectFilter {
 
     fun matches(project: Project): Boolean =
         when (this) {
-            ALL -> true
-            GENERIC -> project.type == ProjectType.GENERIC
-            SOFTWARE -> project.type == ProjectType.SOFTWARE
+            ALL -> project.isWorthWorkingOn()
+            GENERIC -> project.type == ProjectType.GENERIC && project.isWorthWorkingOn()
+            SOFTWARE -> project.type == ProjectType.SOFTWARE && project.isWorthWorkingOn()
             ARCHIVED -> project.status == ProjectStatus.ARCHIVED
             CANCELLED -> project.status == ProjectStatus.CANCELLED
             COMPLETED -> project.status == ProjectStatus.COMPLETED
@@ -34,12 +38,15 @@ enum class ProjectFilter {
 
     /**
      * True while the filter is about the kind of work rather than about where a
-     * project stands. Those are the slices that still hold a mix of open and
-     * finished projects, and so the ones where the daily plan is worth sorting
-     * by — inside a slice of finished projects it would order nothing.
+     * project stands. Those are the slices that hold open and archived projects
+     * together, and so the ones where the daily plan is worth sorting by - inside
+     * a slice of finished projects it would order nothing.
      */
     val spansStatuses: Boolean get() = this == ALL || this == GENERIC || this == SOFTWARE
 }
+
+/** True for a project still worth working on, which excludes the finished ones. */
+private fun Project.isWorthWorkingOn(): Boolean = status != ProjectStatus.COMPLETED && status != ProjectStatus.CANCELLED
 
 /**
  * The order projects are listed in, which is the web client's own.
