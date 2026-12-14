@@ -887,3 +887,72 @@ func TestTaskRepo_CountBacklog_IgnoresSubtasks(t *testing.T) {
 		t.Errorf("backlog count: got %d, want 0 (only top-level tasks are counted)", got)
 	}
 }
+
+func TestTaskRepo_WeekProjectIDs(t *testing.T) {
+	f := newTaskFixture(t)
+	ctx := context.Background()
+
+	projWeek, err := f.projects.Create(ctx, CreateProject{ContextID: f.contextID, Title: "week", Color: "blue"})
+	if err != nil {
+		t.Fatalf("create week project: %v", err)
+	}
+	projExempt, err := f.projects.Create(ctx, CreateProject{ContextID: f.contextID, Title: "exempt", Color: "green"})
+	if err != nil {
+		t.Fatalf("create exempt project: %v", err)
+	}
+	yes := true
+	if _, err := f.projects.Update(ctx, projExempt.ID, ProjectUpdate{WeekLockExempt: &yes}); err != nil {
+		t.Fatalf("set exempt: %v", err)
+	}
+	projBacklog, err := f.projects.Create(ctx, CreateProject{ContextID: f.contextID, Title: "backlog", Color: "grey"})
+	if err != nil {
+		t.Fatalf("create backlog project: %v", err)
+	}
+
+	// Open task with plan_state = 'week' includes projWeek.
+	if _, err := f.tasks.Create(ctx, CreateTask{
+		Placement: Placement{ContextID: &f.contextID, ProjectID: &projWeek.ID},
+		Title:     "planned",
+		PlanState: model.PlanStateWeek,
+	}); err != nil {
+		t.Fatalf("create week task: %v", err)
+	}
+	// Completed task in projBacklog with plan_state = 'week' does not include it.
+	doneTask, err := f.tasks.Create(ctx, CreateTask{
+		Placement: Placement{ContextID: &f.contextID, ProjectID: &projBacklog.ID},
+		Title:     "done",
+		PlanState: model.PlanStateWeek,
+	})
+	if err != nil {
+		t.Fatalf("create done task: %v", err)
+	}
+	completed := model.TaskStatusCompleted
+	now := time.Now().UTC()
+	if _, err := f.tasks.Update(ctx, doneTask.ID, TaskUpdate{Status: &completed, CompletedAt: &now}); err != nil {
+		t.Fatalf("complete task: %v", err)
+	}
+	// Open backlog task in projBacklog does not include it.
+	if _, err := f.tasks.Create(ctx, CreateTask{
+		Placement: Placement{ContextID: &f.contextID, ProjectID: &projBacklog.ID},
+		Title:     "backlog",
+		PlanState: model.PlanStateBacklog,
+	}); err != nil {
+		t.Fatalf("create backlog task: %v", err)
+	}
+	// Projectless task with plan_state = 'week' is ignored.
+	if _, err := f.tasks.Create(ctx, CreateTask{
+		Placement: Placement{ContextID: &f.contextID},
+		Title:     "bare context",
+		PlanState: model.PlanStateWeek,
+	}); err != nil {
+		t.Fatalf("create bare context task: %v", err)
+	}
+
+	ids, err := f.tasks.WeekProjectIDs(ctx)
+	if err != nil {
+		t.Fatalf("WeekProjectIDs: %v", err)
+	}
+	if len(ids) != 2 || ids[0] != projWeek.ID || ids[1] != projExempt.ID {
+		t.Errorf("WeekProjectIDs: got %v, want [%d %d]", ids, projWeek.ID, projExempt.ID)
+	}
+}

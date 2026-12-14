@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/lebe-dev/turboist/internal/model"
 )
@@ -344,5 +345,45 @@ func TestUserRepo_GetSettings_MaxPinnedRoundTrip(t *testing.T) {
 	}
 	if got.MaxPinnedProjects != model.MaxMaxPinned {
 		t.Errorf("maxPinnedProjects: got %d, want %d", got.MaxPinnedProjects, model.MaxMaxPinned)
+	}
+}
+
+func TestUserRepo_LockWeekUntil(t *testing.T) {
+	db := setupTestDB(t)
+	r := NewUserRepo(db)
+	ctx := context.Background()
+	if _, err := r.Create(ctx, "admin", "hash"); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	now := time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
+	until := time.Date(2026, 11, 15, 21, 0, 0, 0, time.UTC)
+
+	got, err := r.LockWeekUntil(ctx, 1, until, now)
+	if err != nil {
+		t.Fatalf("lock week: %v", err)
+	}
+	if !got.Equal(until) {
+		t.Errorf("locked until: got %v, want %v", got, until)
+	}
+
+	// Second call while active preserves the existing timestamp.
+	later := until.Add(24 * time.Hour)
+	got2, err := r.LockWeekUntil(ctx, 1, later, now.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("second lock week: %v", err)
+	}
+	if !got2.Equal(until) {
+		t.Errorf("active lock overwritten: got %v, want %v", got2, until)
+	}
+
+	// Once expired, a new lock overwrites the old timestamp.
+	after := until.Add(time.Hour)
+	got3, err := r.LockWeekUntil(ctx, 1, later, after)
+	if err != nil {
+		t.Fatalf("expired lock week: %v", err)
+	}
+	if !got3.Equal(later) {
+		t.Errorf("expired lock not replaced: got %v, want %v", got3, later)
 	}
 }

@@ -338,6 +338,37 @@ func (r *UserRepo) LockTodayUntil(ctx context.Context, id int64, until, now time
 	return effective, nil
 }
 
+// LockWeekUntil starts the weekly lock, ending at until, unless a lock is
+// already running at now — in which case the running one is kept. A stored value
+// that is not a timestamp counts as no lock and is overwritten. It returns the
+// end that is in force afterwards.
+func (r *UserRepo) LockWeekUntil(ctx context.Context, id int64, until, now time.Time) (time.Time, error) {
+	nowText := model.FormatUTC(now)
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE users
+		    SET settings = json_set(CASE WHEN json_valid(settings) THEN settings ELSE '{}' END,
+		                            '$.weekLockUntil', ?),
+		        updated_at = ?
+		  WHERE id = ?
+		    AND (NOT json_valid(settings)
+		         OR json_extract(settings, '$.weekLockUntil') IS NULL
+		         OR json_extract(settings, '$.weekLockUntil') NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z'
+		         OR json_extract(settings, '$.weekLockUntil') <= ?)`,
+		model.FormatUTC(until), nowText, id, nowText)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("lock week: %w", err)
+	}
+	s, err := r.GetSettings(ctx, id)
+	if err != nil {
+		return time.Time{}, err
+	}
+	effective, err := model.ParseUTC(s.WeekLockUntil)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("lock week: read back: %w", err)
+	}
+	return effective, nil
+}
+
 type TOTPState struct {
 	Secret       string
 	Enabled      bool
