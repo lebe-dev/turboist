@@ -8,7 +8,10 @@ import { nowStore } from '$lib/stores/now.svelte';
 import { settingsStore } from '$lib/stores/settings.svelte';
 import { appSettingsStore } from '$lib/stores/appSettings.svelte';
 import { setApiClient, type ApiClient } from '$lib/api/client';
+import { linkPreview } from '$lib/api/endpoints/linkPreview';
 import { today as todayApi } from '$lib/api/endpoints/today';
+import type { LinkPreviewResponse } from '$lib/api/types';
+import { PREVIEW_DEBOUNCE_MS } from '$lib/utils/linkPreview';
 import QuickAddDialog from './QuickAddDialog.svelte';
 
 afterEach(async () => {
@@ -644,5 +647,315 @@ describe('QuickAddDialog bug projects', () => {
 
 		expect(chips.textContent).toContain('Toolbox');
 		expect(chips.textContent).not.toContain('Garden');
+	});
+});
+
+describe('QuickAddDialog link preview', () => {
+	const project = (id: number, title: string) =>
+		({
+			id,
+			title,
+			status: 'active',
+			isPinned: false,
+			pinnedAt: null,
+			labels: []
+		}) as unknown as Parameters<typeof projectsStore.setItems>[0][number];
+
+	const label = (id: number, name: string) => ({
+		id,
+		name,
+		color: 'blue',
+		description: '',
+		isFavourite: false,
+		isPrivate: false,
+		createdAt: '2026-01-01T00:00:00Z',
+		updatedAt: '2026-01-01T00:00:00Z'
+	});
+
+	function deferred<T>() {
+		let resolve!: (value: T) => void;
+		let reject!: (reason?: unknown) => void;
+		const promise = new Promise<T>((res, rej) => {
+			resolve = res;
+			reject = rej;
+		});
+		return { promise, resolve, reject };
+	}
+
+	function previewResponse(
+		url: string,
+		title: string,
+		description: string
+	): LinkPreviewResponse {
+		return { url, title, description, fallback: false };
+	}
+
+	function enableLinkTitles(extra: Partial<typeof appSettingsStore.value> = {}) {
+		appSettingsStore.setValue({
+			...appSettingsStore.value,
+			...extra,
+			linkTitles: { enabled: true, template: '', rules: [] }
+		});
+	}
+
+	async function flushAsync() {
+		await Promise.resolve();
+		await Promise.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+	}
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		setApiClient({} as ApiClient);
+		enableLinkTitles();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		appSettingsStore.clear();
+		projectsStore.clear();
+		labelsStore.clear();
+	});
+
+	it('fetches preview after debounce for a bare public https URL and fills title and description', async () => {
+		const url = 'https://github.com/org/repo';
+		const previewSpy = vi
+			.spyOn(linkPreview, 'preview')
+			.mockResolvedValue(previewResponse(url, 'Org Repo', 'A useful repository'));
+
+		render(QuickAddDialog, { props: { open: true } });
+		await flushAsync();
+
+		const titleInput = screen.getByLabelText('Task names') as HTMLTextAreaElement;
+		await fireEvent.input(titleInput, { target: { value: url } });
+
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS - 1);
+		expect(previewSpy).not.toHaveBeenCalled();
+
+		await vi.advanceTimersByTimeAsync(1);
+		await flushAsync();
+
+		expect(previewSpy).toHaveBeenCalledOnce();
+		expect(previewSpy).toHaveBeenCalledWith(expect.anything(), url);
+		expect(titleInput.value).toBe('Org Repo');
+		expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe(
+			`A useful repository\n\n${url}`
+		);
+	});
+
+	it.each([
+		['prose with link', 'Read https://github.com/org/repo'],
+		['multi-line input', 'https://github.com/org/repo\nSecond task'],
+		['non-https URL', 'http://github.com/org/repo'],
+		['non-public host', 'https://localhost/tasks']
+	])('ignores %s and does not request preview', async (_kind, value) => {
+		const previewSpy = vi.spyOn(linkPreview, 'preview');
+
+		render(QuickAddDialog, { props: { open: true } });
+		await flushAsync();
+
+		const titleInput = screen.getByLabelText('Task names') as HTMLTextAreaElement;
+		await fireEvent.input(titleInput, { target: { value } });
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS + 100);
+		await flushAsync();
+
+		expect(previewSpy).not.toHaveBeenCalled();
+	});
+
+	it('schedules preview automatically when opened with a prefilled bare public https URL', async () => {
+		const url = 'https://docs.example.org/guide';
+		const previewSpy = vi
+			.spyOn(linkPreview, 'preview')
+			.mockResolvedValue(previewResponse(url, 'Guide', 'Documentation overview'));
+
+		render(QuickAddDialog, { props: { open: true, defaultTitle: url } });
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		await flushAsync();
+
+		expect(previewSpy).toHaveBeenCalledOnce();
+		expect(previewSpy).toHaveBeenCalledWith(expect.anything(), url);
+		expect((screen.getByLabelText('Task names') as HTMLTextAreaElement).value).toBe('Guide');
+		expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe(
+			`Documentation overview\n\n${url}`
+		);
+	});
+
+	it('shows the loading indicator only while the request is in flight and hides it on response', async () => {
+		const url = 'https://slow.example.org/post';
+		const pending = deferred<LinkPreviewResponse>();
+		vi.spyOn(linkPreview, 'preview').mockReturnValue(pending.promise);
+
+		render(QuickAddDialog, { props: { open: true } });
+		await flushAsync();
+
+		const titleInput = screen.getByLabelText('Task names') as HTMLTextAreaElement;
+		await fireEvent.input(titleInput, { target: { value: url } });
+
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS - 1);
+		expect(screen.queryByTestId('quick-add-link-preview-loading')).toBeNull();
+
+		await vi.advanceTimersByTimeAsync(1);
+		await flushAsync();
+		const indicator = screen.getByTestId('quick-add-link-preview-loading');
+		expect(indicator.textContent).toContain('Fetching link info...');
+
+		pending.resolve(previewResponse(url, 'Slow Post', 'Loaded'));
+		await flushAsync();
+		expect(screen.queryByTestId('quick-add-link-preview-loading')).toBeNull();
+	});
+
+	it('hides the loading indicator silently when the preview request fails', async () => {
+		const url = 'https://offline.example.org/post';
+		const pending = deferred<LinkPreviewResponse>();
+		vi.spyOn(linkPreview, 'preview').mockReturnValue(pending.promise);
+
+		render(QuickAddDialog, { props: { open: true, defaultTitle: url } });
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		await flushAsync();
+		expect(screen.getByTestId('quick-add-link-preview-loading')).toBeTruthy();
+
+		pending.reject(new Error('network error'));
+		await flushAsync();
+		expect(screen.queryByTestId('quick-add-link-preview-loading')).toBeNull();
+		expect((screen.getByLabelText('Task names') as HTMLTextAreaElement).value).toBe(url);
+	});
+
+	it('does not request preview when link titles are disabled in settings', async () => {
+		appSettingsStore.setValue({
+			...appSettingsStore.value,
+			linkTitles: { enabled: false, template: '', rules: [] }
+		});
+		const previewSpy = vi.spyOn(linkPreview, 'preview');
+
+		render(QuickAddDialog, {
+			props: { open: true, defaultTitle: 'https://github.com/org/repo' }
+		});
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS + 100);
+		await flushAsync();
+
+		expect(previewSpy).not.toHaveBeenCalled();
+	});
+
+	it('preserves user-edited description on preview arrival and appends source URL on submit', async () => {
+		const url = 'https://github.com/org/repo';
+		const pending = deferred<LinkPreviewResponse>();
+		vi.spyOn(linkPreview, 'preview').mockReturnValue(pending.promise);
+		const onSubmit = vi.fn();
+
+		render(QuickAddDialog, { props: { open: true, defaultTitle: url, onSubmit } });
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		await flushAsync();
+
+		const descInput = screen.getByLabelText('Description') as HTMLTextAreaElement;
+		await fireEvent.input(descInput, { target: { value: 'My custom note' } });
+
+		pending.resolve(previewResponse(url, 'Org Repo', 'Fetched summary'));
+		await flushAsync();
+
+		expect((screen.getByLabelText('Task names') as HTMLTextAreaElement).value).toBe('Org Repo');
+		expect(descInput.value).toBe('My custom note');
+
+		const dialog = screen.getByRole('dialog');
+		await fireEvent.submit(dialog.querySelector('form')!);
+		await flushAsync();
+
+		expect(onSubmit).toHaveBeenCalledOnce();
+		expect(onSubmit.mock.calls[0][0].title).toBe('Org Repo');
+		expect(onSubmit.mock.calls[0][0].description).toBe(`My custom note\n\n${url}`);
+	});
+
+	it('cancels in-flight preview on submit without blocking and ignores late response', async () => {
+		const url = 'https://github.com/org/repo';
+		const pending = deferred<LinkPreviewResponse>();
+		vi.spyOn(linkPreview, 'preview').mockReturnValue(pending.promise);
+		const onSubmit = vi.fn();
+
+		render(QuickAddDialog, { props: { open: true, defaultTitle: url, onSubmit } });
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		await flushAsync();
+		expect(screen.getByTestId('quick-add-link-preview-loading')).toBeTruthy();
+
+		const dialog = screen.getByRole('dialog');
+		await fireEvent.submit(dialog.querySelector('form')!);
+		await flushAsync();
+
+		expect(onSubmit).toHaveBeenCalledOnce();
+		expect(onSubmit.mock.calls[0][0].title).toBe(url);
+		expect(screen.queryByTestId('quick-add-link-preview-loading')).toBeNull();
+
+		pending.resolve(previewResponse(url, 'Late Title', 'Late description'));
+		await flushAsync();
+		expect(onSubmit).toHaveBeenCalledOnce();
+	});
+
+	it('cancels in-flight preview when swapping fields', async () => {
+		const url = 'https://github.com/org/repo';
+		const pending = deferred<LinkPreviewResponse>();
+		vi.spyOn(linkPreview, 'preview').mockReturnValue(pending.promise);
+
+		render(QuickAddDialog, {
+			props: { open: true, defaultTitle: url, defaultDescription: 'Draft note' }
+		});
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		await flushAsync();
+		expect(screen.getByTestId('quick-add-link-preview-loading')).toBeTruthy();
+
+		await fireEvent.click(screen.getByTestId('quick-add-swap'));
+		await flushAsync();
+		expect(screen.queryByTestId('quick-add-link-preview-loading')).toBeNull();
+
+		pending.resolve(previewResponse(url, 'Late Title', 'Late description'));
+		await flushAsync();
+
+		expect((screen.getByLabelText('Task names') as HTMLTextAreaElement).value).toBe('Draft note');
+		expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe(url);
+	});
+
+	it('cancels in-flight preview when the dialog closes', async () => {
+		const url = 'https://github.com/org/repo';
+		const pending = deferred<LinkPreviewResponse>();
+		vi.spyOn(linkPreview, 'preview').mockReturnValue(pending.promise);
+
+		const { rerender } = render(QuickAddDialog, {
+			props: { open: true, defaultTitle: url }
+		});
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		await flushAsync();
+		expect(screen.getByTestId('quick-add-link-preview-loading')).toBeTruthy();
+
+		await rerender({ open: false, defaultTitle: '' });
+		await flushAsync();
+
+		pending.resolve(previewResponse(url, 'Late Title', 'Late description'));
+		await flushAsync();
+
+		await rerender({ open: true, defaultTitle: '' });
+		await flushAsync();
+		expect(screen.queryByTestId('quick-add-link-preview-loading')).toBeNull();
+		expect((screen.getByLabelText('Task names') as HTMLTextAreaElement).value).toBe('');
+	});
+
+	it('keeps domain-based auto-label and project suggestions matching after preview replaces the title', async () => {
+		const url = 'https://github.com/org/repo';
+		labelsStore.setItems([label(3, 'code')]);
+		projectsStore.setItems([project(1, 'Engineering')]);
+		enableLinkTitles({
+			autoLabels: [{ mask: 'github.com', labelIds: [3], ignoreCase: true }],
+			projectSuggestions: [{ mask: 'github.com', projectIds: [1], ignoreCase: true }]
+		});
+		vi.spyOn(linkPreview, 'preview').mockResolvedValue(
+			previewResponse(url, 'Release notes', 'Version 2.0')
+		);
+
+		render(QuickAddDialog, { props: { open: true, defaultTitle: url } });
+		await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+		await flushAsync();
+
+		expect((screen.getByLabelText('Task names') as HTMLTextAreaElement).value).toBe(
+			'Release notes'
+		);
+		expect(screen.getByRole('button', { name: 'Reject auto-label code' })).toBeTruthy();
+		const hint = screen.getByText('Suggested projects:');
+		expect(hint.parentElement!.textContent).toContain('Engineering');
 	});
 });
