@@ -418,6 +418,92 @@ describe('QuickAddDialog weekly lock hint', () => {
 	});
 });
 
+describe('QuickAddDialog project work lock hint', () => {
+	function inDays(d: number): string {
+		return new Date(Date.now() + d * 24 * 3_600_000).toISOString();
+	}
+
+	function project(id: number, title: string, workLockedUntil: string | null = null) {
+		return {
+			id,
+			contextId: 1,
+			title,
+			description: '',
+			color: '#3b82f6' as const,
+			status: 'open' as const,
+			projectType: 'generic' as const,
+			isPinned: false,
+			pinnedAt: null,
+			isPrivate: false,
+			labels: [],
+			troikiCategory: null,
+			workLockedUntil,
+			createdAt: '',
+			updatedAt: ''
+		};
+	}
+
+	afterEach(() => {
+		projectsStore.clear();
+	});
+
+	it('warns and disables submit when drafting a dated task for a locked project', async () => {
+		projectsStore.setItems([project(1, 'Paused', inDays(10)), project(2, 'Active', null)]);
+
+		render(QuickAddDialog, {
+			props: {
+				open: true,
+				defaultTitle: 'Task',
+				defaultProjectId: 1,
+				defaultDueDate: nowStore.todayKey
+			}
+		});
+
+		const hint = await screen.findByTestId('project-lock-hint');
+		expect(hint.textContent).toContain('This project is locked until');
+		const button = screen.getByRole('button', { name: 'Add task' }) as HTMLButtonElement;
+		expect(button.disabled).toBe(true);
+	});
+
+	it('allows creating an undated task in a locked project', async () => {
+		projectsStore.setItems([project(1, 'Paused', inDays(10))]);
+
+		render(QuickAddDialog, {
+			props: {
+				open: true,
+				defaultTitle: 'Idea',
+				defaultProjectId: 1,
+				defaultDueDate: ''
+			}
+		});
+
+		await screen.findByRole('dialog');
+		expect(screen.queryByTestId('project-lock-hint')).toBeNull();
+		const button = screen.getByRole('button', { name: 'Add task' }) as HTMLButtonElement;
+		expect(button.disabled).toBe(false);
+	});
+
+	it('blocks a dated task in a locked project even when todayLockExempt is true', async () => {
+		projectsStore.setItems([
+			{ ...project(1, 'Paused', inDays(10)), todayLockExempt: true } as ReturnType<typeof project>
+		]);
+
+		render(QuickAddDialog, {
+			props: {
+				open: true,
+				defaultTitle: 'Task',
+				defaultProjectId: 1,
+				defaultDueDate: '2999-01-01'
+			}
+		});
+
+		const hint = await screen.findByTestId('project-lock-hint');
+		expect(hint.textContent).toContain('This project is locked until');
+		const button = screen.getByRole('button', { name: 'Add task' }) as HTMLButtonElement;
+		expect(button.disabled).toBe(true);
+	});
+});
+
 describe('QuickAddDialog swap button', () => {
 	it('exchanges the two fields', async () => {
 		render(QuickAddDialog, {

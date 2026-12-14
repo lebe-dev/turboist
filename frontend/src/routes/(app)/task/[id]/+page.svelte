@@ -54,6 +54,7 @@
 	import { weekLockStore } from '$lib/stores/weekLock.svelte';
 	import { wouldTodayLockRefuse } from '$lib/utils/todayLock';
 	import { wouldWeekLockRefuse } from '$lib/utils/weekLock';
+	import { formatProjectLockUntil, wouldProjectLockRefuse } from '$lib/utils/projectLock';
 	import { currentTaskStore } from '$lib/stores/currentTask.svelte';
 	import { recentItemsStore } from '$lib/stores/recentItems.svelte';
 	import { t, locale } from '$lib/i18n';
@@ -359,6 +360,27 @@
 		if (todayLockStore.isActive(nowStore.now)) void todayLockStore.refreshAllowed();
 		if (weekLockStore.isActive(nowStore.now)) void weekLockStore.refreshAllowed();
 	});
+	const project = $derived(
+		task?.projectId ? projectsStore.items.find((p) => p.id === task!.projectId) : null
+	);
+	const projectLockConflict = $derived(
+		task?.status === 'open' &&
+			dueDate !== originalDueKey &&
+			wouldProjectLockRefuse({
+				project,
+				dueKey: dueDate,
+				now: nowStore.now
+			})
+	);
+	const projectLockUntilLabel = $derived(
+		projectLockConflict
+			? formatProjectLockUntil(
+					project?.workLockedUntil,
+					$locale,
+					configStore.value?.timezone ?? null
+				)
+			: ''
+	);
 	const todayLockConflict = $derived(
 		task?.status === 'open' &&
 			(!originalDueKey || originalDueKey > todayKey) &&
@@ -388,9 +410,6 @@
 	let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const allLabels = $derived([...labelsStore.favourites, ...labelsStore.rest]);
-	const project = $derived(
-		task?.projectId ? projectsStore.items.find((p) => p.id === task!.projectId) : null
-	);
 	const autoLabelNames = $derived.by(() => {
 		const byId = new Map(allLabels.map((l) => [l.id, l.name]));
 		const names: string[] = [];
@@ -845,7 +864,20 @@ async function save(): Promise<void> {
 						</div>
 					{/if}
 				</div>
-				{#if todayLockConflict}
+				{#if projectLockConflict}
+					<p
+						class="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400"
+						role="status"
+						data-testid="task-project-lock-hint"
+					>
+						<LockSimpleIcon class="size-3.5 shrink-0" weight="fill" />
+						<span
+							>{$t('dialog.quickAdd.projectLockedHint', {
+								values: { until: projectLockUntilLabel }
+							})}</span
+						>
+					</p>
+				{:else if todayLockConflict}
 					<p
 						class="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400"
 						role="status"
@@ -1080,7 +1112,20 @@ async function save(): Promise<void> {
 					</button>
 				{/if}
 				</div>
-				{#if todayLockConflict}
+				{#if projectLockConflict}
+					<p
+						class="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400"
+						role="status"
+						data-testid="task-project-lock-hint"
+					>
+						<LockSimpleIcon class="size-3.5 shrink-0" weight="fill" />
+						<span
+							>{$t('dialog.quickAdd.projectLockedHint', {
+								values: { until: projectLockUntilLabel }
+							})}</span
+						>
+					</p>
+				{:else if todayLockConflict}
 					<p
 						class="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400"
 						role="status"

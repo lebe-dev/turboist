@@ -115,6 +115,8 @@ export interface Project {
 	todayLockExempt?: boolean;
 	/** Marked as always allowed in the current week while the weekly lock runs. */
 	weekLockExempt?: boolean;
+	/** When the per-project work lock ends (ISO-8601 UTC), or null if unlocked. */
+	workLockedUntil?: string | null;
 	createdAt: string;
 	updatedAt: string;
 }
