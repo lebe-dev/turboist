@@ -17,6 +17,7 @@ type TaskService struct {
 	autoLabels *AutoLabelsService
 	created    TaskCreatedHook
 	todayLock  *TodayLockService
+	weekLock   *WeekLockService
 }
 
 // WithTodayLock makes every create ask the Today focus lock first. Returns the
@@ -26,11 +27,25 @@ func (s *TaskService) WithTodayLock(l *TodayLockService) *TaskService {
 	return s
 }
 
+// WithWeekLock makes every create ask the weekly lock first. Returns the
+// service for chaining.
+func (s *TaskService) WithWeekLock(l *WeekLockService) *TaskService {
+	s.weekLock = l
+	return s
+}
+
 // CheckTodayLock asks the Today focus lock whether a write may leave a task
 // where after says. For callers that change a task without going through Create
 // (the PATCH handler); nil when no lock is wired.
 func (s *TaskService) CheckTodayLock(ctx context.Context, before *model.Task, after TodayPlacement) error {
 	return s.todayLock.Check(ctx, before, after)
+}
+
+// CheckWeekLock asks the weekly lock whether a write may leave a task where
+// after says. For callers that change a task without going through Create;
+// nil when no lock is wired.
+func (s *TaskService) CheckWeekLock(ctx context.Context, before *model.Task, after WeekPlacement) error {
+	return s.weekLock.Check(ctx, before, after)
 }
 
 // TaskCreatedHook is told about every task TaskService.Create made. It must not
@@ -71,6 +86,9 @@ func (s *TaskService) Create(ctx context.Context, in repo.CreateTask, explicitLa
 	log := logging.FromContext(ctx)
 	log.DebugContext(ctx, op)
 	if err := s.todayLock.Check(ctx, nil, TodayPlacement{ProjectID: in.ProjectID, DueAt: in.DueAt, Status: model.TaskStatusOpen}); err != nil {
+		return nil, err
+	}
+	if err := s.weekLock.Check(ctx, nil, WeekPlacement{ProjectID: in.ProjectID, DueAt: in.DueAt, PlanState: in.PlanState, Status: model.TaskStatusOpen}); err != nil {
 		return nil, err
 	}
 	var project *model.Project

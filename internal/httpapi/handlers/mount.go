@@ -32,6 +32,7 @@ type Handlers struct {
 	Settings        *SettingsHandler
 	Harpoon         *HarpoonHandler
 	TodayLock       *TodayLockHandler
+	WeekLock        *WeekLockHandler
 	AppSettings     *AppSettingsHandler
 	InboxProcessing *InboxProcessingHandler
 	Sync            *SyncHandler
@@ -83,6 +84,7 @@ func Mount(app *fiber.App, deps httpapi.Deps, h Handlers) fiber.Router {
 	h.Settings.Register(api)
 	h.Harpoon.Register(api)
 	h.TodayLock.Register(api)
+	h.WeekLock.Register(api)
 	h.AppSettings.Register(api)
 	h.InboxProcessing.Register(api)
 	h.Sync.Register(api.Group("/sync"))

@@ -18,6 +18,7 @@ const (
 	CodeTroikiSlotFull         = "troiki_slot_full"
 	CodeTaskBlocked            = "task_blocked"
 	CodeTodayLocked            = "today_locked"
+	CodeWeekLocked             = "week_locked"
 	CodeTOTPInvalidCode        = "totp_invalid_code"
 	CodeTOTPAlreadyEnabled     = "totp_already_enabled"
 	CodeTOTPNotEnabled         = "totp_not_enabled"
@@ -150,6 +151,12 @@ func ErrTaskBlocked(msg string, blockerIDs []int64) *AppError {
 // the inbox or a bare context.
 func ErrTodayLocked(lockedUntil string, projectID *int64) *AppError {
 	return newErr(409, CodeTodayLocked, "today is locked to the projects already planned for it",
+		map[string]any{"lockedUntil": lockedUntil, "projectId": projectID})
+}
+
+// ErrWeekLocked signals a write or completion the weekly lock refused.
+func ErrWeekLocked(lockedUntil string, projectID *int64) *AppError {
+	return newErr(409, CodeWeekLocked, "week is locked to the projects planned for it",
 		map[string]any{"lockedUntil": lockedUntil, "projectId": projectID})
 }
 

@@ -39,6 +39,7 @@ type CompleteService struct {
 	relations *repo.TaskRelationsRepo
 	loc       *time.Location
 	todayLock *TodayLockService
+	weekLock  *WeekLockService
 }
 
 // WithTodayLock makes a completion ask the Today focus lock first: while the lock
@@ -47,6 +48,13 @@ type CompleteService struct {
 // service for chaining.
 func (s *CompleteService) WithTodayLock(l *TodayLockService) *CompleteService {
 	s.todayLock = l
+	return s
+}
+
+// WithWeekLock makes a completion and uncompletion ask the weekly lock first.
+// Returns the service for chaining.
+func (s *CompleteService) WithWeekLock(l *WeekLockService) *CompleteService {
+	s.weekLock = l
 	return s
 }
 
@@ -118,6 +126,9 @@ func (s *CompleteService) complete(
 	// by the first one.
 	if !lockAllowed && t.Status == model.TaskStatusOpen {
 		if err := s.todayLock.CheckCompletion(ctx, t); err != nil {
+			return nil, err
+		}
+		if err := s.weekLock.CheckCompletion(ctx, t); err != nil {
 			return nil, err
 		}
 	}
@@ -333,6 +344,11 @@ func (s *CompleteService) Uncomplete(ctx context.Context, taskID int64) (*model.
 	after := PlacementOf(t)
 	after.Status = model.TaskStatusOpen
 	if err := s.todayLock.Check(ctx, t, after); err != nil {
+		return nil, err
+	}
+	weekAfter := WeekPlacementOf(t)
+	weekAfter.Status = model.TaskStatusOpen
+	if err := s.weekLock.Check(ctx, t, weekAfter); err != nil {
 		return nil, err
 	}
 	reopened, err := s.tasks.ReopenAndPinProjectPriority(ctx, taskID)

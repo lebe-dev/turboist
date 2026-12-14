@@ -311,6 +311,11 @@ func toErrDetail(err error) bulkErrDetail {
 		e := httpapi.ErrTodayLocked(model.FormatUTC(locked.Until), locked.ProjectID)
 		return bulkErrDetail{Code: e.Code, Message: e.Message}
 	}
+	var weekLocked *service.WeekLockedError
+	if errors.As(err, &weekLocked) {
+		e := httpapi.ErrWeekLocked(model.FormatUTC(weekLocked.Until), weekLocked.ProjectID)
+		return bulkErrDetail{Code: e.Code, Message: e.Message}
+	}
 	var appErr *httpapi.AppError
 	if errors.As(err, &appErr) {
 		return bulkErrDetail{Code: appErr.Code, Message: appErr.Message}
