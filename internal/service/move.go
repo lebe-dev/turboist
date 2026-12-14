@@ -20,6 +20,7 @@ type MoveService struct {
 	tasks     *repo.TaskRepo
 	projects  *repo.ProjectRepo
 	todayLock *TodayLockService
+	weekLock  *WeekLockService
 }
 
 // WithTodayLock makes every move ask the Today focus lock first: moving a task
@@ -27,6 +28,13 @@ type MoveService struct {
 // into the day. Returns the service for chaining.
 func (s *MoveService) WithTodayLock(l *TodayLockService) *MoveService {
 	s.todayLock = l
+	return s
+}
+
+// WithWeekLock makes every move ask the weekly lock first. Returns the service
+// for chaining.
+func (s *MoveService) WithWeekLock(l *WeekLockService) *MoveService {
+	s.weekLock = l
 	return s
 }
 
@@ -38,7 +46,7 @@ func (s *MoveService) Move(ctx context.Context, taskID int64, target repo.Placem
 	const op = "service.MoveService.Move"
 	log := logging.FromContext(ctx)
 	log.DebugContext(ctx, op, slog.Int64("task_id", taskID))
-	if s.todayLock != nil {
+	if s.todayLock != nil || s.weekLock != nil {
 		before, err := s.tasks.Get(ctx, taskID)
 		if err != nil {
 			logRepoErr(ctx, op+": get task", err, slog.Int64("task_id", taskID))
@@ -47,6 +55,11 @@ func (s *MoveService) Move(ctx context.Context, taskID int64, target repo.Placem
 		after := PlacementOf(before)
 		after.ProjectID = target.ProjectID
 		if err := s.todayLock.Check(ctx, before, after); err != nil {
+			return nil, err
+		}
+		weekAfter := WeekPlacementOf(before)
+		weekAfter.ProjectID = target.ProjectID
+		if err := s.weekLock.Check(ctx, before, weekAfter); err != nil {
 			return nil, err
 		}
 	}

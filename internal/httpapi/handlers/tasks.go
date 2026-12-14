@@ -271,6 +271,17 @@ func (h *TaskHandler) patch(c fiber.Ctx) error {
 		}
 		return httpapi.ErrInternal("check today lock").WithCause(err)
 	}
+	weekAfter := service.WeekPlacementOf(t)
+	weekAfter.DueAt = after.DueAt
+	if u.PlanState != nil {
+		weekAfter.PlanState = *u.PlanState
+	}
+	if err := h.taskSvc.CheckWeekLock(c.Context(), t, weekAfter); err != nil {
+		if locked := weekLockedErr(c, opTaskPatch, err); locked != nil {
+			return locked
+		}
+		return httpapi.ErrInternal("check week lock").WithCause(err)
+	}
 
 	u.IncPostponeCount = shouldIncPostpone(t, u, time.Now())
 
@@ -709,6 +720,9 @@ func (h *TaskHandler) decompose(c fiber.Ctx) error {
 // handleTaskCreateErr maps TaskService.Create errors to API errors.
 func handleTaskCreateErr(c fiber.Ctx, err error) *httpapi.AppError {
 	if locked := todayLockedErr(c, "handler.Task.Create", err); locked != nil {
+		return locked
+	}
+	if locked := weekLockedErr(c, "handler.Task.Create", err); locked != nil {
 		return locked
 	}
 	var ule *service.UnknownLabelError

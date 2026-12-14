@@ -226,6 +226,10 @@ func resolveAppError(err error) *AppError {
 	if errors.As(err, &locked) {
 		return ErrTodayLocked(model.FormatUTC(locked.Until), locked.ProjectID)
 	}
+	var weekLocked *service.WeekLockedError
+	if errors.As(err, &weekLocked) {
+		return ErrWeekLocked(model.FormatUTC(weekLocked.Until), weekLocked.ProjectID)
+	}
 	var appErr *AppError
 	if errors.As(err, &appErr) {
 		if appErr != nil {

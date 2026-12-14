@@ -340,6 +340,7 @@ func (h *ProjectHandler) patch(c fiber.Ctx) error {
 		ContextID:       req.ContextID,
 		IsPrivate:       req.IsPrivate,
 		TodayLockExempt: req.TodayLockExempt,
+		WeekLockExempt:  req.WeekLockExempt,
 		Type:            projectType,
 	})
 	if err != nil {

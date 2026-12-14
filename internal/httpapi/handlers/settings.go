@@ -47,6 +47,11 @@ type settingsResp struct {
 	// turned on. A moment already past means no lock runs. Read-only here: it is
 	// set through POST /today/lock.
 	TodayLockUntil *string `json:"todayLockUntil"`
+	// WeekLockEnabled controls whether the weekly lock button is shown on Planning.
+	WeekLockEnabled bool `json:"weekLockEnabled"`
+	// WeekLockUntil is when the weekly lock ends, or null if it was never
+	// turned on. Read-only here: it is set through POST /week/lock.
+	WeekLockUntil *string `json:"weekLockUntil"`
 }
 
 type settingsPatchReq struct {
@@ -63,6 +68,7 @@ type settingsPatchReq struct {
 	TroikiEnabled                   *bool    `json:"troikiEnabled"`
 	MaxPinnedTasks                  *int     `json:"maxPinnedTasks"`
 	MaxPinnedProjects               *int     `json:"maxPinnedProjects"`
+	WeekLockEnabled                 *bool    `json:"weekLockEnabled"`
 }
 
 // supportedLocales is the whitelist accepted by PATCH /settings. Empty string
@@ -125,6 +131,8 @@ func toResp(s *model.UserSettings) settingsResp {
 		MaxPinnedTasks:                  s.MaxPinnedTasks,
 		MaxPinnedProjects:               s.MaxPinnedProjects,
 		TodayLockUntil:                  todayLockUntilOrNil(s.TodayLockUntil),
+		WeekLockEnabled:                 s.WeekLockEnabled,
+		WeekLockUntil:                   todayLockUntilOrNil(s.WeekLockUntil),
 	}
 }
 
@@ -215,6 +223,9 @@ func (h *SettingsHandler) patch(c fiber.Ctx) error {
 	}
 	if req.MaxPinnedProjects != nil {
 		current.MaxPinnedProjects = *req.MaxPinnedProjects
+	}
+	if req.WeekLockEnabled != nil {
+		current.WeekLockEnabled = *req.WeekLockEnabled
 	}
 	if err := h.users.SetSettings(c.Context(), userID, current); err != nil {
 		return httpapi.ErrInternal("save settings").WithCause(err)
