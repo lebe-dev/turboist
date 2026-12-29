@@ -49,7 +49,11 @@ export function groupPanelProjects(
 			return project ? [project] : [];
 		});
 	const recent = available(
-		history.filter(({ kind }) => kind === 'project').map(({ id }) => id)
+		history.flatMap((entry) => {
+			if (entry.kind === 'project') return [entry.id];
+			if (entry.kind === 'task' && typeof entry.projectId === 'number') return [entry.projectId];
+			return [];
+		})
 	).slice(0, RECENT_LIMIT);
 	const used = new Set(recent.map(({ id }) => id));
 	const today = available(todayIds).filter(({ id }) => !used.has(id));

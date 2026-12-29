@@ -15,6 +15,20 @@ Android client.
 `/` still opens the full search page, and the Android search screen stays as it was:
 the switcher is for reaching one thing quickly, the search page is for browsing results.
 
+## Page shortcuts
+
+On the web, the iOS shell and the desktop app, the app shell switches pages directly
+from anywhere, inputs included:
+
+| Key | Page |
+|---|---|
+| `⌘/Ctrl+1` | Today |
+| `⌘/Ctrl+2` | Tomorrow |
+| `⌘/Ctrl+3` | Week |
+
+The shortcuts ignore Alt and Shift, and override the browser's tab-switch binding while
+the app is focused. The Android client does not use these shortcuts.
+
 ## What it shows
 
 - **Nothing typed:** the tasks and projects you opened most recently on this device,

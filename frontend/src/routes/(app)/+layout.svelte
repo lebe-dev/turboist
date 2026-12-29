@@ -882,6 +882,19 @@
 			sidebarStore.toggle();
 			return;
 		}
+		if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
+			const routes: Record<string, '/today' | '/tomorrow' | '/week'> = {
+				'1': '/today',
+				'2': '/tomorrow',
+				'3': '/week'
+			};
+			const route = routes[e.key];
+			if (route) {
+				e.preventDefault();
+				void goto(resolve(route));
+				return;
+			}
+		}
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
 		const target = e.target as HTMLElement | null;
 		if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {

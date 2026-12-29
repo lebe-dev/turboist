@@ -11,6 +11,7 @@ Turboist is a task management app for the rest of us.
 - Mask-based project suggestions on task creation (up to 3, A-Z)
 - Inbox with overflow handling
 - Quick switcher (`⌘/Ctrl+P` or a top-bar button) - jump to a recent or matching task/project, or add a task to the Inbox or for today (in the current part of the day) into one of the two last opened projects; works offline on Android - [docs/quick-switcher.md](docs/quick-switcher.md)
+- Page shortcuts - `⌘/Ctrl+1` Today, `⌘/Ctrl+2` Tomorrow, `⌘/Ctrl+3` Week on the web, iOS shell and desktop
 - Optional Inbox processing - an OpenAI-compatible model (OpenRouter by default) files Inbox tasks into projects and labels them, with an editable prompt, a decision journal and one-click revert
 - Link titles - paste an `https://` link as a task title and the server names the task after the page (`Статья "…"`, per-domain templates such as `Посмотреть "…"` for YouTube), also from the Android / PWA share sheet - [docs/link-titles.md](docs/link-titles.md)
 - Day phases (morning / day / evening / anytime)
