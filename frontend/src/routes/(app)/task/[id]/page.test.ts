@@ -7,7 +7,8 @@ const api = vi.hoisted(() => ({
 	get: vi.fn(),
 	complete: vi.fn(),
 	uncomplete: vi.fn(),
-	update: vi.fn()
+	update: vi.fn(),
+	remove: vi.fn()
 }));
 vi.mock('$app/state', () => ({ page: { params: { id: '7' } } }));
 vi.mock('$lib/api/client', async (importOriginal) => ({
@@ -19,6 +20,7 @@ vi.mock('$lib/api/endpoints/tasks', () => ({ tasks: api }));
 vi.mock('$lib/stores/sound.svelte', () => ({ soundStore: { playTaskStatus: vi.fn() } }));
 vi.mock('$lib/stores/followUp.svelte', () => ({ followUpStore: { push: vi.fn() } }));
 
+import { goto } from '$app/navigation';
 import { labelsStore } from '$lib/stores/labels.svelte';
 import { projectsStore } from '$lib/stores/projects.svelte';
 import { recentItemsStore } from '$lib/stores/recentItems.svelte';
@@ -299,4 +301,50 @@ describe('task detail recents', () => {
 
 		await waitFor(() => expect(recentItemsStore.entries[0]?.projectId).toBeNull());
 	});
+});
+
+describe('task detail delete redirect', () => {
+	beforeEach(() => {
+		vi.resetAllMocks();
+		api.remove.mockResolvedValue(undefined);
+	});
+
+	async function deleteFromMenu(): Promise<void> {
+		const trigger = await screen.findByRole('button', { name: 'Task actions' });
+		await fireEvent.click(trigger);
+		const deleteItem = await screen.findByRole('menuitem', { name: 'Delete' });
+		await fireEvent.click(deleteItem);
+		const confirmButton = await screen.findByRole('button', { name: 'Delete' });
+		await fireEvent.click(confirmButton);
+	}
+
+	it('redirects to the parent task when deleting a subtask in a project', async () => {
+		api.get.mockResolvedValue(task({ id: 7, parentId: 42, projectId: 3 }));
+		render(TaskPage);
+
+		await deleteFromMenu();
+
+		await waitFor(() => expect(api.remove).toHaveBeenCalledWith(expect.anything(), 7));
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/task/42'));
+	}, 20_000);
+
+	it('redirects to the project when deleting a top-level task in a project', async () => {
+		api.get.mockResolvedValue(task({ id: 7, parentId: null, projectId: 3 }));
+		render(TaskPage);
+
+		await deleteFromMenu();
+
+		await waitFor(() => expect(api.remove).toHaveBeenCalledWith(expect.anything(), 7));
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/project/3'));
+	}, 20_000);
+
+	it('redirects to the inbox when deleting a task with no parent or project', async () => {
+		api.get.mockResolvedValue(task({ id: 7, inboxId: 1, parentId: null, projectId: null }));
+		render(TaskPage);
+
+		await deleteFromMenu();
+
+		await waitFor(() => expect(api.remove).toHaveBeenCalledWith(expect.anything(), 7));
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/inbox'));
+	}, 20_000);
 });

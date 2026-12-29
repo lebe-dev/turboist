@@ -72,6 +72,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -118,6 +119,7 @@ import ru.tinyops.turboist.nativeapp.tasks.NestAdded
 import ru.tinyops.turboist.nativeapp.tasks.RecurrenceWording
 import ru.tinyops.turboist.nativeapp.tasks.SubtaskDetached
 import ru.tinyops.turboist.nativeapp.tasks.TaskAddress
+import ru.tinyops.turboist.nativeapp.tasks.TaskDeletionDestination
 import ru.tinyops.turboist.nativeapp.tasks.TaskDetailPresenter
 import ru.tinyops.turboist.nativeapp.tasks.TaskDetailUiState
 import ru.tinyops.turboist.nativeapp.tasks.TaskDetailViewModel
@@ -1442,6 +1444,7 @@ fun TaskDetailScreen(
     modifier: Modifier = Modifier,
     onOpenProject: (Long) -> Unit = {},
     onOpenContext: (Long) -> Unit = {},
+    onAfterDelete: (TaskDeletionDestination) -> Unit = { onBack() },
     harpoon: @Composable () -> Unit = {},
     viewModel: TaskDetailViewModel = hiltViewModel(),
 ) {
@@ -1455,7 +1458,8 @@ fun TaskDetailScreen(
 
     // A deleted task has nothing left to show, so the screen leaves rather than
     // sitting on an empty frame the user has to back out of themselves.
-    LaunchedEffect(presenter) { presenter.deleted.collect { onBack() } }
+    val currentOnAfterDelete by rememberUpdatedState(onAfterDelete)
+    LaunchedEffect(presenter) { presenter.deleted.collect { currentOnAfterDelete(it) } }
 
     ProvideTodayLockActive {
         ProvideWeekLockActive {

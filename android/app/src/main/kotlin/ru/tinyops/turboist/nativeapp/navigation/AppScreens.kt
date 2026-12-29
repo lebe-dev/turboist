@@ -26,6 +26,7 @@ import ru.tinyops.turboist.nativeapp.settings.ui.SettingsSectionScreen
 import ru.tinyops.turboist.nativeapp.switcher.RecentRef
 import ru.tinyops.turboist.nativeapp.switcher.ui.QuickSwitcherHost
 import ru.tinyops.turboist.nativeapp.tasks.TaskAddress
+import ru.tinyops.turboist.nativeapp.tasks.TaskDeletionDestination
 import ru.tinyops.turboist.nativeapp.tasks.ui.CompletedScreen
 import ru.tinyops.turboist.nativeapp.tasks.ui.InboxScreen
 import ru.tinyops.turboist.nativeapp.tasks.ui.NextWeekScreen
@@ -110,6 +111,7 @@ class AppScreens(
                 onBack = navigation.back,
                 onOpenProject = navigation.openProject,
                 onOpenContext = navigation.openContext,
+                onAfterDelete = navigation.afterDelete,
                 harpoon = harpoon,
             )
         },
@@ -248,4 +250,5 @@ data class TaskNavigation(
     val openProject: (Long) -> Unit,
     val openContext: (Long) -> Unit,
     val back: () -> Unit,
+    val afterDelete: (TaskDeletionDestination) -> Unit = { back() },
 )

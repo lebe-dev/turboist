@@ -574,31 +574,59 @@ class TaskDetailPresenterTest {
         }
 
     @Test
-    fun `deleting the task tells the screen there is nothing left to show`() =
+    fun `deleting the task tells the screen to go back when it has no parent or project`() =
         runTest {
-            val presenter = open(task(1))
-            var left = 0
-            backgroundScope.launch { presenter.deleted.collect { left++ } }
+            val presenter = open(task(1, parentLocalId = null, projectLocalId = null))
+            val destinations = mutableListOf<TaskDeletionDestination>()
+            backgroundScope.launch { presenter.deleted.collect { destinations += it } }
 
             presenter.delete()
             runCurrent()
 
             assertEquals(listOf("delete 1"), actions.calls)
-            assertEquals(1, left)
+            assertEquals(listOf<TaskDeletionDestination>(TaskDeletionDestination.Back), destinations)
+        }
+
+    @Test
+    fun `deleting a subtask redirects to its parent task even when inside a project`() =
+        runTest {
+            val presenter = open(task(1, parentLocalId = 42L, projectLocalId = 7L))
+            val destinations = mutableListOf<TaskDeletionDestination>()
+            backgroundScope.launch { presenter.deleted.collect { destinations += it } }
+
+            presenter.delete()
+            runCurrent()
+
+            assertEquals(listOf("delete 1"), actions.calls)
+            assertEquals(listOf<TaskDeletionDestination>(TaskDeletionDestination.ParentTask(42L)), destinations)
+        }
+
+    @Test
+    fun `deleting a task inside a project redirects to its project`() =
+        runTest {
+            val presenter = open(task(1, parentLocalId = null, projectLocalId = 7L))
+            val destinations = mutableListOf<TaskDeletionDestination>()
+            backgroundScope.launch { presenter.deleted.collect { destinations += it } }
+
+            presenter.delete()
+            runCurrent()
+
+            assertEquals(listOf("delete 1"), actions.calls)
+            assertEquals(listOf<TaskDeletionDestination>(TaskDeletionDestination.Project(7L)), destinations)
         }
 
     @Test
     fun `a delete the write path refuses leaves the screen where it is`() =
         runTest {
             val presenter = open(task(1))
-            var left = 0
-            backgroundScope.launch { presenter.deleted.collect { left++ } }
+            val destinations = mutableListOf<TaskDeletionDestination>()
+            backgroundScope.launch { presenter.deleted.collect { destinations += it } }
             actions.refuseWith = WriteRefused.RowMissing("task", 1)
 
             presenter.delete()
             runCurrent()
 
-            assertEquals(0, left)
+            assertTrue(destinations.isEmpty())
         }
 
     @Test
