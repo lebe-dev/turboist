@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { filterDestinationGroups, type DestinationGroup } from './panelDestinations';
+import type { Project } from '$lib/api/types';
+import type { RecentEntry } from '$lib/utils/quickSwitcher';
+import {
+	filterDestinationGroups,
+	groupPanelProjects,
+	type DestinationGroup
+} from './panelDestinations';
 
 const groups: DestinationGroup[] = [
 	{ id: 'inbox', label: '', items: [{ value: '', title: 'Inbox' }] },
@@ -49,5 +55,45 @@ describe('filterDestinationGroups', () => {
 
 	it('finds nothing when the query matches no row', () => {
 		expect(filterDestinationGroups(groups, 'zzz')).toEqual([]);
+	});
+});
+
+describe('groupPanelProjects', () => {
+	const proj = (id: number) => ({ id, title: `Project ${id}` }) as Project;
+	const projectEntry = (id: number): RecentEntry => ({
+		kind: 'project',
+		id,
+		title: `Project ${id}`,
+		labels: []
+	});
+	const taskEntry = (id: number, projectId?: number | null): RecentEntry => ({
+		kind: 'task',
+		id,
+		title: `Task ${id}`,
+		labels: [],
+		projectId
+	});
+
+	it('includes projects from recent task entries in recency order', () => {
+		const projects = [1, 2, 3, 4].map(proj);
+		const history: RecentEntry[] = [
+			taskEntry(10, 4),
+			taskEntry(11, null),
+			projectEntry(2),
+			taskEntry(12, 4),
+			taskEntry(13, 1)
+		];
+		const result = groupPanelProjects(projects, history, [3]);
+		expect(result.recent.map((p) => p.id)).toEqual([4, 2, 1]);
+		expect(result.today.map((p) => p.id)).toEqual([3]);
+		expect(result.other).toEqual([]);
+	});
+
+	it('ignores missing projects referenced by recent tasks', () => {
+		const projects = [1, 2].map(proj);
+		const history: RecentEntry[] = [taskEntry(10, 999), taskEntry(11, 2)];
+		const result = groupPanelProjects(projects, history, []);
+		expect(result.recent.map((p) => p.id)).toEqual([2]);
+		expect(result.other.map((p) => p.id)).toEqual([1]);
 	});
 });
