@@ -4,6 +4,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -19,6 +20,7 @@ import ru.tinyops.turboist.nativeapp.search.SearchNavigation
 import ru.tinyops.turboist.nativeapp.settings.SettingsSection
 import ru.tinyops.turboist.nativeapp.settings.ui.SettingsDestinations
 import ru.tinyops.turboist.nativeapp.tasks.TaskAddress
+import ru.tinyops.turboist.nativeapp.tasks.TaskDeletionDestination
 
 /**
  * The graph shown to a signed-in user.
@@ -57,12 +59,36 @@ fun AppNavHost(
     val openProject: (Project) -> Unit = { project -> navController.navigate(ProjectRoute(project.localId)) }
     val openContext: (Context) -> Unit = { context -> navController.navigate(ContextRoute(context.localId)) }
     val openLabel: (Label) -> Unit = { label -> navController.navigate(LabelRoute(label.localId)) }
+    val leaveAfterDelete: (TaskDeletionDestination) -> Unit = { destination ->
+        when (destination) {
+            is TaskDeletionDestination.ParentTask -> {
+                val previous = navController.previousBackStackEntry
+                val alreadyParent =
+                    previous != null &&
+                        previous.destination.hasRoute<TaskRoute>() &&
+                        previous.toRoute<TaskRoute>().taskLocalId == destination.taskLocalId
+                navController.popBackStack()
+                if (!alreadyParent) navController.navigate(TaskRoute(destination.taskLocalId))
+            }
+            is TaskDeletionDestination.Project -> {
+                val previous = navController.previousBackStackEntry
+                val alreadyProject =
+                    previous != null &&
+                        previous.destination.hasRoute<ProjectRoute>() &&
+                        previous.toRoute<ProjectRoute>().projectLocalId == destination.projectLocalId
+                navController.popBackStack()
+                if (!alreadyProject) navController.navigate(ProjectRoute(destination.projectLocalId))
+            }
+            TaskDeletionDestination.Back -> leave()
+        }
+    }
     val taskNavigation =
         TaskNavigation(
             openTask = openTaskById,
             openProject = { localId -> navController.navigate(ProjectRoute(localId)) },
             openContext = { localId -> navController.navigate(ContextRoute(localId)) },
             back = leave,
+            afterDelete = leaveAfterDelete,
         )
 
     // Where every row of settings and of its sections leads. One value for all

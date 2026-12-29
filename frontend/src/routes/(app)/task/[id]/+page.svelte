@@ -576,7 +576,13 @@
 			hydrate(updated);
 		},
 		remove(_id: number) {
-			void goto(resolve('/inbox'));
+			if (task?.parentId != null) {
+				void goto(resolve('/(app)/task/[id]', { id: String(task.parentId) }));
+			} else if (task?.projectId != null) {
+				void goto(resolve('/(app)/project/[id]', { id: String(task.projectId) }));
+			} else {
+				void goto(resolve('/inbox'));
+			}
 		}
 	};
 

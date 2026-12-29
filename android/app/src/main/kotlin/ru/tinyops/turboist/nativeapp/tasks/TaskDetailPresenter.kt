@@ -61,6 +61,23 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
+/**
+ * Where the task detail screen goes once the task it was showing is deleted.
+ *
+ * A subtask belongs under its parent task, and a top-level project task belongs
+ * in its project. Anything else leaves by going back where the user came from.
+ */
+sealed interface TaskDeletionDestination {
+    /** Return to the parent task. */
+    data class ParentTask(val taskLocalId: Long) : TaskDeletionDestination
+
+    /** Return to the project. */
+    data class Project(val projectLocalId: Long) : TaskDeletionDestination
+
+    /** Return to the previous screen. */
+    data object Back : TaskDeletionDestination
+}
+
 /** Everything the task detail screen renders. */
 data class TaskDetailUiState(
     val loading: Boolean = true,
@@ -298,7 +315,7 @@ class TaskDetailPresenter(
     private val candidates = MutableStateFlow<List<TaskRelationCandidate>>(emptyList())
     private var searching: Job? = null
     private val outgoing = MutableSharedFlow<TaskListMessage>(extraBufferCapacity = 4)
-    private val removals = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val removals = MutableSharedFlow<TaskDeletionDestination>(extraBufferCapacity = 1)
     private val dependencies = MutableSharedFlow<DependencyAdded>(extraBufferCapacity = 1)
     private val nests = MutableSharedFlow<NestAdded>(extraBufferCapacity = 1)
     private val detachments = MutableSharedFlow<SubtaskDetached>(extraBufferCapacity = 1)
@@ -363,8 +380,8 @@ class TaskDetailPresenter(
     /** What the screen says back, once each. */
     val messages: SharedFlow<TaskListMessage> = outgoing.asSharedFlow()
 
-    /** Fires once the task this screen was showing has been deleted, so the screen can leave. */
-    val deleted: SharedFlow<Unit> = removals.asSharedFlow()
+    /** Fires once the task this screen was showing has been deleted, with where the screen should go next. */
+    val deleted: SharedFlow<TaskDeletionDestination> = removals.asSharedFlow()
 
     /** Fires when a dropped subtask was made to wait for another, so the screen can offer an undo. */
     val dependencyAdded: SharedFlow<DependencyAdded> = dependencies.asSharedFlow()
@@ -628,12 +645,20 @@ class TaskDetailPresenter(
         scope.launch { report { actions.move(task.localId, destination) } }
     }
 
-    /** Removes the task and, on success, tells the screen it has nothing left to show. */
+    /** Removes the task and, on success, tells the screen where to go next. */
     fun delete() {
         val task = state.value.task ?: return
+        val parentLocalId = task.parentLocalId
+        val projectLocalId = task.projectLocalId
+        val destination =
+            when {
+                parentLocalId != null -> TaskDeletionDestination.ParentTask(parentLocalId)
+                projectLocalId != null -> TaskDeletionDestination.Project(projectLocalId)
+                else -> TaskDeletionDestination.Back
+            }
         scope.launch {
             val removed = report { actions.delete(task.localId) }
-            if (removed) removals.emit(Unit)
+            if (removed) removals.emit(destination)
         }
     }
 
